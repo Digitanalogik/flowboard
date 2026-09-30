@@ -9,3 +9,7 @@ export function filterTasks(tasks: Task[], filters: Filters): Task[] {
     (!needle || task.title.toLocaleLowerCase().includes(needle) || task.description.toLocaleLowerCase().includes(needle))
   );
 }
+
+export function filtersActive(filters: Filters): boolean {
+  return Object.values(filters).some(Boolean);
+}

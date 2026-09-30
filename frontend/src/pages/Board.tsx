@@ -13,12 +13,12 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { projectTasks, resolveDropTarget, taskIndex, type DropTarget } from '../dragAndDrop';
 import { filterTasks } from '../filterTasks';
-import type { Filters, Task, TaskInput } from '../types';
+import { useBoardFilters } from '../hooks/useBoardFilters';
+import type { Task, TaskInput } from '../types';
+import { FilterBar } from '../components/FilterBar';
 import { KanbanColumn } from '../components/KanbanColumn';
 import { Modal } from '../components/Modal';
 import { TaskCardPreview } from '../components/TaskCard';
@@ -35,7 +35,6 @@ interface SettlingDrop {
 
 export function Board({ notify }: { notify: (message: string, error?: boolean) => void }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
   const [editor, setEditor] = useState<{ task?: Task; stateId: string } | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -46,9 +45,8 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
   const states = statesQuery.data ?? [];
   const assignees = assigneesQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
-  const filters: Filters = { search: params.get('q') ?? '', stateId: params.get('state') ?? '', assigneeId: params.get('assignee') ?? '', priority: params.get('priority') ?? '' };
+  const { filters, filtered, applyFilter, clearFilters } = useBoardFilters();
   const visibleTasks = useMemo(() => filterTasks(tasks, filters), [tasks, filters.search, filters.stateId, filters.assigneeId, filters.priority]);
-  const filtered = Object.values(filters).some(Boolean);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -70,11 +68,6 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
     }
   }, [tasks, settlingDrop]);
 
-  function setFilter(key: string, value: string) {
-    const next = new URLSearchParams(params);
-    value ? next.set(key, value) : next.delete(key);
-    setParams(next, { replace: true });
-  }
   const refresh = () => client.invalidateQueries({ queryKey: ['tasks'] });
   const move = useMutation({
     mutationFn: ({ id, stateId, targetIndex }: { id: string; stateId: string; targetIndex: number }) => api.moveTask(id, stateId, targetIndex),
@@ -163,15 +156,14 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
 
   const shownStates = filters.stateId ? states.filter((state) => state.id === filters.stateId) : states;
   return <>
-    <section className="filter-bar" aria-label="Task filters">
-      <div className="search-field"><Search size={18} /><input aria-label="Search title and description" placeholder="Search tasks…" value={filters.search} onChange={(e) => setFilter('q', e.target.value)} /></div>
-      <select aria-label="Filter by state" value={filters.stateId} onChange={(e) => setFilter('state', e.target.value)}><option value="">All states</option>{states.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}</select>
-      <select aria-label="Filter by assignee" value={filters.assigneeId} onChange={(e) => setFilter('assignee', e.target.value)}><option value="">All assignees</option><option value="unassigned">Unassigned</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>
-      <select aria-label="Filter by priority" value={filters.priority} onChange={(e) => setFilter('priority', e.target.value)}><option value="">All priorities</option>{['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((priority) => <option key={priority}>{priority}</option>)}</select>
-      {filtered && <button className="button ghost compact-button" onClick={() => setParams({}, { replace: true })}><X size={16} />Clear filters</button>}
-      <span className="filter-result"><SlidersHorizontal size={15} />{visibleTasks.length} shown</span>
-    </section>
-    {filtered && <p className="filter-note">Active filters are stored in the URL. Dragging is paused until filters are cleared to keep persistent ordering unambiguous.</p>}
+    <FilterBar
+      filters={filters}
+      states={states.map((state) => ({ id: state.id, name: state.name }))}
+      assignees={assignees.map((person) => ({ id: person.id, name: person.name }))}
+      shownCount={visibleTasks.length}
+      onFilterChange={applyFilter}
+      onClear={clearFilters}
+    />
     <DndContext
       sensors={sensors}
       collisionDetection={closestCorners}
