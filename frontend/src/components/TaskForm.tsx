@@ -9,8 +9,8 @@ export function TaskForm({ task, defaultStateId, states, assignees, busy, onSubm
   busy: boolean;
   onSubmit: (input: TaskInput) => Promise<void>;
   onCancel: () => void;
-  onArchive?: () => Promise<void>;
-  onDelete?: () => Promise<void>;
+  onArchive?: () => void;
+  onDelete?: () => void;
 }) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');

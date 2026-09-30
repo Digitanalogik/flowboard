@@ -17,16 +17,12 @@ import { api } from '../api';
 import { projectTasks, resolveDropTarget, taskIndex, type DropTarget } from '../dragAndDrop';
 import { filterTasks } from '../filterTasks';
 import { useBoardFilters } from '../hooks/useBoardFilters';
-import type { Task, TaskInput } from '../types';
+import { useTaskMutations } from '../hooks/useTaskMutations';
+import type { Task } from '../types';
 import { FilterBar } from '../components/FilterBar';
 import { KanbanColumn } from '../components/KanbanColumn';
-import { Modal } from '../components/Modal';
 import { TaskCardPreview } from '../components/TaskCard';
-import { TaskForm } from '../components/TaskForm';
-
-function inputFromTask(task: Task, assigneeId = task.assigneeId): TaskInput {
-  return { title: task.title, description: task.description, stateId: task.stateId, assigneeId, priority: task.priority, dueDate: task.dueDate };
-}
+import { TaskEditor } from '../components/TaskEditor';
 
 interface SettlingDrop {
   id: string;
@@ -90,11 +86,7 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
     },
     onSettled: refresh,
   });
-  const create = useMutation({ mutationFn: api.createTask, onSuccess: async () => { await refresh(); setEditor(null); notify('Task created.'); } });
-  const update = useMutation({ mutationFn: ({ id, input }: { id: string; input: TaskInput }) => api.updateTask(id, input), onSuccess: async () => { await refresh(); setEditor(null); notify('Task updated.'); } });
-  const archive = useMutation({ mutationFn: api.archiveTask, onSuccess: async () => { await refresh(); setEditor(null); notify('Task moved to Archive.'); } });
-  const remove = useMutation({ mutationFn: api.deleteTask, onSuccess: async () => { await refresh(); setEditor(null); notify('Task permanently deleted.'); } });
-  const assign = useMutation({ mutationFn: ({ task, assigneeId }: { task: Task; assigneeId: string | null }) => api.updateTask(task.id, inputFromTask(task, assigneeId)), onSuccess: refresh, onError: (e) => notify(e instanceof Error ? e.message : 'Assignment failed', true) });
+  const { assign } = useTaskMutations(notify);
 
   function dragStart(event: DragStartEvent) {
     const id = String(event.active.id);
@@ -180,6 +172,6 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
         {activeTask ? <TaskCardPreview task={activeTask} /> : null}
       </DragOverlay>
     </DndContext>
-    {editor && <Modal title={editor.task ? 'Edit task' : 'Create task'} onClose={() => setEditor(null)} wide><TaskForm task={editor.task} defaultStateId={editor.stateId} states={states} assignees={assignees} busy={create.isPending || update.isPending || archive.isPending || remove.isPending} onCancel={() => setEditor(null)} onSubmit={async (input) => { editor.task ? await update.mutateAsync({ id: editor.task.id, input }) : await create.mutateAsync(input); }} onArchive={editor.task ? async () => { if (window.confirm('Archive this task? You can restore it later.')) await archive.mutateAsync(editor.task!.id); } : undefined} onDelete={editor.task ? async () => { await remove.mutateAsync(editor.task!.id); } : undefined} /></Modal>}
+    {editor && <TaskEditor task={editor.task} defaultStateId={editor.stateId} states={states} assignees={assignees} notify={notify} onClose={() => setEditor(null)} />}
   </>;
 }
