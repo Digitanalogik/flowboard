@@ -1,0 +1,40 @@
+import type { Assignee, Task, TaskInput, WorkflowState } from './types';
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { message?: string | string[] };
+    const detail = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+    throw new ApiError(detail ?? `Request failed (${response.status})`, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  states: () => request<WorkflowState[]>('/states'),
+  createState: (input: { name: string; color: string }) => request<WorkflowState>('/states', { method: 'POST', body: JSON.stringify(input) }),
+  updateState: (id: string, input: { name?: string; color?: string }) => request<WorkflowState>(`/states/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  reorderStates: (stateIds: string[]) => request<WorkflowState[]>('/states/reorder', { method: 'PATCH', body: JSON.stringify({ stateIds }) }),
+  deleteState: (id: string, moveTasksToStateId?: string) => request<void>(`/states/${id}`, { method: 'DELETE', body: JSON.stringify({ moveTasksToStateId }) }),
+
+  assignees: () => request<Assignee[]>('/assignees'),
+  createAssignee: (input: { name: string; avatarColor: string }) => request<Assignee>('/assignees', { method: 'POST', body: JSON.stringify(input) }),
+  updateAssignee: (id: string, input: { name: string; avatarColor: string }) => request<Assignee>(`/assignees/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteAssignee: (id: string) => request<void>(`/assignees/${id}`, { method: 'DELETE' }),
+
+  tasks: (archived = false) => request<Task[]>(`/tasks?archived=${archived}`),
+  createTask: (input: TaskInput) => request<Task>('/tasks', { method: 'POST', body: JSON.stringify(input) }),
+  updateTask: (id: string, input: TaskInput) => request<Task>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  moveTask: (id: string, stateId: string, targetIndex: number) => request<Task>(`/tasks/${id}/move`, { method: 'PATCH', body: JSON.stringify({ stateId, targetIndex }) }),
+  archiveTask: (id: string) => request<Task>(`/tasks/${id}/archive`, { method: 'POST' }),
+  restoreTask: (id: string) => request<Task>(`/tasks/${id}/restore`, { method: 'POST' }),
+  deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: 'DELETE' }),
+};

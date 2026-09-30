@@ -1,0 +1,178 @@
+# Flowboard
+
+Flowboard is a compact, production-shaped Kanban work-management application. It supports persistent drag-and-drop ordering, configurable workflow columns, assignees, combined filters, soft archiving, permanent deletion, and light/dark themes in a single shared workspace.
+
+## Quick start
+
+Prerequisites: Docker Engine with Docker Compose v2.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Open <http://localhost:3000>. The REST API is available at <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, and Swagger UI at <http://localhost:8080/api/docs>.
+
+The backend waits for PostgreSQL health, runs committed TypeORM migrations, and only then starts serving requests. The initial migration idempotently creates the four required columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
+
+Stop the stack with `docker compose down`. The named `kanban-data` volume preserves all records across ordinary restarts. Use `docker compose down -v` only when you intentionally want a fresh database.
+
+## Kubernetes / local LAN
+
+A security-hardened Kustomize deployment is included for the local kubeadm cluster. Its LAN overlay exposes only the frontend at `http://10.15.10.4:30001`; the API remains behind the same-origin Nginx proxy and PostgreSQL remains internal.
+
+See [`KUBERNETES.md`](KUBERNETES.md) for image import, Secret creation, render/dry-run, deployment, firewall, smoke-test, backup, restore, update and rollback instructions.
+
+## Architecture
+
+```text
+Browser :3000
+  └─ Nginx (static React app + /api reverse proxy)
+       └─ NestJS :8080
+            └─ TypeORM migrations/repositories
+                 └─ PostgreSQL :5432 (named volume)
+```
+
+- **Frontend:** React 19, TypeScript, Vite, TanStack Query, dnd-kit, React Router, and plain maintainable CSS. Server data is cached and invalidated centrally. Task moves are optimistic; failed requests restore the previous cache and show an error.
+- **Backend:** NestJS REST API with DTO validation, Swagger/OpenAPI, Helmet, explicit CORS origins, and TypeORM.
+- **Database:** PostgreSQL UUID entities and a committed migration. Ordering uses contiguous zero-based integer positions. Multi-row reorder, task move, state deletion/migration, archive/restore, and assignee deletion run in transactions.
+- **Production UI:** a multi-stage frontend image produces static assets served by Nginx. Nginx supplies SPA fallback and proxies `/api` to the Compose service name `backend`, keeping browser traffic same-origin.
+
+## Product behavior and rules
+
+- A task belongs to one workflow state and at most one assignee. `Unassigned` is a real null relation, not a placeholder person.
+- Card drag-and-drop moves between states and reorders within a state. A viewport-level drag overlay keeps the card under the pointer, while the board projects a translucent placeholder into the detected destination and highlights that column. On release, the destination projection remains authoritative until the optimistic cache update takes ownership, so the drop animation cannot target the stale source position. Pointer and keyboard dragging are supported. The backend recalculates authoritative positions. Dragging pauses while filters are active because a partial list cannot express an unambiguous full-list order.
+- Board filters use AND semantics and are stored in URL query parameters. Text search covers title and description case-insensitively.
+- `Done` is seeded with a persistent `isCompletionState` marker. Renaming it does not make completed tasks appear overdue.
+- Deleting a state that has active tasks requires a destination. All tasks, including archived ones, move to that destination in the same transaction. If an empty state contains only archived tasks and no destination is supplied, they move deterministically to the first remaining state. This keeps every task's required foreign key valid and makes restore reliable.
+- Deleting an assignee sets their tasks to unassigned; tasks are never deleted.
+- Archive sets `archivedAt` and removes a task from the active board. Restore appends it to its valid column. Permanent delete uses HTTP 204 and is irreversible in normal application behavior.
+- State names are unique case-insensitively and cannot be blank. The final state cannot be deleted.
+
+## Repository layout
+
+```text
+.
+├── compose.yaml
+├── .env.example
+├── KUBERNETES.md
+├── kubernetes/
+│   ├── base/              # workloads, Services, PVC, probes, policies
+│   ├── overlays/lan-nodeport/
+│   └── scripts/           # external smoke test and database backup
+├── backend/
+│   ├── src/database/       # entities, data source, migration
+│   ├── src/tasks/          # task API and transactional service
+│   ├── src/states/         # workflow API and migration rules
+│   ├── src/assignees/      # people API and safe deletion
+│   ├── test/               # service/validation tests
+│   └── Dockerfile
+└── frontend/
+    ├── src/components/     # dialogs, cards, columns, managers
+    ├── src/pages/          # board and archive
+    ├── nginx.conf
+    └── Dockerfile
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`. Compose recognizes:
+
+| Variable         | Default in Compose      | Purpose                                                 |
+| ---------------- | ----------------------- | ------------------------------------------------------- |
+| `DB_NAME`        | `kanban`                | PostgreSQL database                                     |
+| `DB_USER`        | `kanban`                | PostgreSQL user                                         |
+| `DB_PASSWORD`    | `kanban_local_password` | PostgreSQL password; change it for non-throwaway use    |
+| `DB_EXPOSE_PORT` | `5432`                  | Host database port                                      |
+| `BACKEND_PORT`   | `3000`                  | Host API port                                           |
+| `FRONTEND_PORT`  | `8080`                  | Host web port                                           |
+| `CORS_ORIGINS`   | `http://localhost:3000` | Comma-separated exact browser origins allowed by NestJS |
+
+Do not commit `.env`. Production browser requests use Nginx's same-origin proxy, so CORS mainly supports local frontend development.
+
+## Local development
+
+Use Node.js 22 or newer and npm. Start only PostgreSQL first:
+
+```bash
+cp .env.example .env
+docker compose up -d database
+```
+
+### Backend
+
+The local defaults are database host `localhost`, port `5432`, user/password/database `kanban`. When using the example password, export the corresponding values (or use your shell/environment manager):
+
+```bash
+cd backend
+npm install
+DB_HOST=localhost DB_PORT=5432 DB_NAME=kanban DB_USER=kanban \
+DB_PASSWORD=replace_with_a_local_password npm run migration:run
+DB_HOST=localhost DB_PORT=5432 DB_NAME=kanban DB_USER=kanban \
+DB_PASSWORD=replace_with_a_local_password npm run start:dev
+```
+
+The API listens at `http://localhost:8080/api`. `CORS_ORIGINS` defaults to both local frontend ports. Never enable TypeORM synchronization; schema changes belong in migrations.
+
+Migration commands:
+
+```bash
+cd backend
+npm run migration:run
+npm run migration:revert
+```
+
+### Frontend
+
+With the backend on port 8080:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. Vite proxies `/api` to `http://localhost:8080`, so application code uses the same relative URLs in development and production.
+
+## Builds and tests
+
+```bash
+cd backend
+npm run build
+npm test
+
+cd ../frontend
+npm run build
+npm test
+```
+
+Backend tests exercise DTO validation plus creation, invalid relations, transactional moving/reordering, archive/restore, and permanent deletion. Frontend tests verify search/filter behavior, before/after drop-index calculation, cross-column placeholder projection, and the complete overlay-to-mutation drag feedback flow.
+
+For an end-to-end infrastructure check:
+
+```bash
+docker compose config
+docker compose up --build -d
+docker compose ps
+curl --fail http://localhost:8080/api/health
+curl --fail http://localhost:3000/api/health
+docker compose restart
+curl --fail http://localhost:3000/api/health
+```
+
+Create a task through the UI before `docker compose restart` to confirm named-volume persistence visually.
+
+## REST API summary
+
+- `GET /api/health`
+- `GET|POST /api/states`, `PATCH /api/states/reorder`, `PATCH|DELETE /api/states/:id`
+- `GET|POST /api/assignees`, `PATCH|DELETE /api/assignees/:id`
+- `GET|POST /api/tasks`, `GET|PATCH|DELETE /api/tasks/:id`
+- `PATCH /api/tasks/:id/move`
+- `POST /api/tasks/:id/archive`, `POST /api/tasks/:id/restore`
+
+The interactive schema and request models are at `/api/docs`.
+
+## Deliberate scope
+
+This benchmark implements the complete single-workspace core. Authentication, authorization, multiple boards, WebSockets, attachments, activity history, and WIP limits are intentionally outside scope. Archive data is returned as a single ordered list rather than server-paginated; pagination is the natural next step for very large archives.

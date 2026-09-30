@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flowboard
+
+resources:
+  - ../../base
+
+patches:
+  - path: frontend-nodeport.patch.yaml
+
+configMapGenerator:
+  - name: flowboard-backend-config
+    behavior: merge
+    literals:
+      - CORS_ORIGINS=http://10.15.10.4:30001
+
+images:
+  - name: localhost/elenium/flowboard-backend
+    newName: localhost/elenium/flowboard-backend
+    newTag: 1.0.2
+  - name: localhost/elenium/flowboard-frontend
+    newName: localhost/elenium/flowboard-frontend
+    newTag: 1.0.2

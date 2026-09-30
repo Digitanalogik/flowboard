@@ -1,0 +1,14 @@
+.env
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+kubernetes/secret.yaml
+flowboard-backup-*.dump
+rendered-*.yaml
+.DS_Store
+.idea/
+.vscode/
