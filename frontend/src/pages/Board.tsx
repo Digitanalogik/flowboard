@@ -252,7 +252,7 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
       onDragEnd={dragEnd}
     >
       <main ref={boardRef} className="board" aria-label="Kanban board">
-        {shownStates.map((state) => <KanbanColumn key={state.id} state={state} tasks={boardTasks.filter((task) => task.stateId === state.id).sort((a, b) => a.position - b.position)} assignees={assignees} dragDisabled={filtered || busy || move.isPending} busy={busy || Boolean(activeTaskId)} activeTaskId={activeTaskId} isDropTarget={dropTarget?.stateId === state.id} onAdd={() => setEditor({ stateId: state.id })} onEdit={(task) => setEditor({ task, stateId: task.stateId })} onAssign={(task, assigneeId) => assign.mutate({ task, assigneeId })} />)}
+        {shownStates.map((state) => <KanbanColumn key={state.id} state={state} tasks={boardTasks.filter((task) => task.stateId === state.id).sort((a, b) => a.position - b.position)} assignees={assignees} dragDisabled={filtered || busy || move.isPending} busy={busy || Boolean(activeTaskId)} activeTaskId={activeTaskId} isDropTarget={projectionTarget?.stateId === state.id} onAdd={() => setEditor({ stateId: state.id })} onEdit={(task) => setEditor({ task, stateId: task.stateId })} onAssign={(task, assigneeId) => assign.mutate({ task, assigneeId })} />)}
       </main>
       <DragOverlay className="task-drag-overlay" dropAnimation={null} zIndex={1000}>
         {activeTask ? <TaskCardPreview task={activeTask} /> : null}

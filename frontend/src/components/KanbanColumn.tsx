@@ -6,6 +6,8 @@ import { TaskCard } from './TaskCard';
 
 // React already renders the projected order, including its placeholder. Applying
 // the default displacement strategy as well would move neighbouring cards twice.
+// TaskCard deliberately does not apply useSortable's transform either: the
+// DragOverlay owns the moving visual while this list owns the stable layout.
 const projectedOrderStrategy: SortingStrategy = () => null;
 
 export function KanbanColumn({ state, tasks, assignees, dragDisabled, busy, activeTaskId, isDropTarget, onAdd, onEdit, onAssign }: {

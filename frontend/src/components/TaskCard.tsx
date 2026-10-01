@@ -1,4 +1,3 @@
-import { CSS } from '@dnd-kit/utilities';
 import { useSortable } from '@dnd-kit/sortable';
 import { Calendar, GripVertical, UserRound } from 'lucide-react';
 import type { ButtonHTMLAttributes, Ref } from 'react';
@@ -52,7 +51,7 @@ export function TaskCard({ task, assignees, dragDisabled, busy, dragPlaceholder 
   onEdit: () => void;
   onAssign: (assigneeId: string | null) => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id: task.id, data: { type: 'task', task }, disabled: dragDisabled,
     animateLayoutChanges: () => false, transition: null,
   });
@@ -60,7 +59,6 @@ export function TaskCard({ task, assignees, dragDisabled, busy, dragPlaceholder 
   return <article
     ref={setNodeRef}
     data-task-id={task.id}
-    style={{ transform: CSS.Transform.toString(transform), transition }}
     className={`task-card ${isDragging || dragPlaceholder ? 'drag-placeholder' : ''}`}
   >
     <TaskCardContents task={task} assignees={assignees} dragDisabled={dragDisabled} busy={busy} dragHandleRef={setActivatorNodeRef} dragHandleProps={dragHandleProps} onEdit={onEdit} onAssign={onAssign} />

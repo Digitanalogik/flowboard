@@ -87,15 +87,26 @@ test('pointer tracks across columns; release keeps the displayed slot through a 
   await page.mouse.up();
   // Sample every animation frame immediately after release, while HTTP is held.
   const frames = await page.evaluate(async () => {
-    const samples: { state: string | null; overlays: number }[] = [];
+    const columnGeometry = () => Array.from(document.querySelectorAll<HTMLElement>('.kanban-column')).map((column) => {
+      const rect = column.getBoundingClientRect();
+      return { id: column.dataset.stateId, x: rect.x, y: rect.y, transform: getComputedStyle(column).transform };
+    });
+    const samples: { state: string | null; overlays: number; targetHighlighted: boolean; columns: ReturnType<typeof columnGeometry> }[] = [];
     for (let i = 0; i < 20; i++) {
       await new Promise(requestAnimationFrame);
       samples.push({ state: document.querySelector('[data-task-id="a"]')?.closest('[data-state-id]')?.getAttribute('data-state-id') ?? null,
-        overlays: document.querySelectorAll('.drag-overlay-card').length });
+        overlays: document.querySelectorAll('.drag-overlay-card').length,
+        targetHighlighted: document.querySelector('[data-state-id="doing"]')?.classList.contains('column-over') ?? false,
+        columns: columnGeometry() });
     }
     return samples;
   });
   expect(frames.every((frame) => frame.state === 'doing' && frame.overlays === 0)).toBe(true);
+  expect(frames.every((frame) => frame.targetHighlighted)).toBe(true);
+  const initialColumns = frames[0].columns;
+  expect(frames.every((frame) => frame.columns.every((column, index) =>
+    column.x === initialColumns[index].x && column.y === initialColumns[index].y && column.transform === 'none',
+  ))).toBe(true);
   expect(moves).toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
   await expect(page.locator('[data-task-id="a"]')).not.toHaveClass(/drag-placeholder/);
   release();
