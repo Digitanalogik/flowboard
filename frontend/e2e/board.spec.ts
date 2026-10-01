@@ -84,6 +84,7 @@ test('pointer tracks across columns; release keeps the displayed slot through a 
   const following = (await page.locator('.task-drag-overlay').boundingBox())!;
   expect(Math.abs(point.x + 15 - following.x - offset.x)).toBeLessThan(2);
   expect(Math.abs(point.y + 10 - following.y - offset.y)).toBeLessThan(2);
+  const boardYBeforeRelease = (await page.locator('.board').boundingBox())!.y;
   await page.mouse.up();
   // Sample every animation frame immediately after release, while HTTP is held.
   const frames = await page.evaluate(async () => {
@@ -91,11 +92,12 @@ test('pointer tracks across columns; release keeps the displayed slot through a 
       const rect = column.getBoundingClientRect();
       return { id: column.dataset.stateId, x: rect.x, y: rect.y, transform: getComputedStyle(column).transform };
     });
-    const samples: { state: string | null; overlays: number; targetHighlighted: boolean; columns: ReturnType<typeof columnGeometry> }[] = [];
+    const samples: { state: string | null; overlays: number; boardY: number | null; targetHighlighted: boolean; columns: ReturnType<typeof columnGeometry> }[] = [];
     for (let i = 0; i < 20; i++) {
       await new Promise(requestAnimationFrame);
       samples.push({ state: document.querySelector('[data-task-id="a"]')?.closest('[data-state-id]')?.getAttribute('data-state-id') ?? null,
         overlays: document.querySelectorAll('.drag-overlay-card').length,
+        boardY: document.querySelector<HTMLElement>('.board')?.getBoundingClientRect().y ?? null,
         targetHighlighted: document.querySelector('[data-state-id="doing"]')?.classList.contains('column-over') ?? false,
         columns: columnGeometry() });
     }
@@ -103,6 +105,7 @@ test('pointer tracks across columns; release keeps the displayed slot through a 
   });
   expect(frames.every((frame) => frame.state === 'doing' && frame.overlays === 0)).toBe(true);
   expect(frames.every((frame) => frame.targetHighlighted)).toBe(true);
+  expect(frames.every((frame) => frame.boardY === boardYBeforeRelease)).toBe(true);
   const initialColumns = frames[0].columns;
   expect(frames.every((frame) => frame.columns.every((column, index) =>
     column.x === initialColumns[index].x && column.y === initialColumns[index].y && column.transform === 'none',
@@ -110,7 +113,7 @@ test('pointer tracks across columns; release keeps the displayed slot through a 
   expect(moves).toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
   await expect(page.locator('[data-task-id="a"]')).not.toHaveClass(/drag-placeholder/);
   release();
-  await expect(page.getByText('Saving task position…')).toBeHidden();
+  await expect(page.getByText('Saving task position…')).toHaveCount(0);
   await page.reload();
   await expect(page.locator('[data-state-id="doing"] .task-card').first()).toHaveAttribute('data-task-id', 'a');
 });
@@ -155,7 +158,7 @@ test('failed save restores the source and allows another drag', async ({ page })
   await page.mouse.up();
   await expect(page.getByText('Position save failed')).toBeVisible();
   await expect(page.locator('[data-state-id="todo"] [data-task-id="a"]')).toBeVisible();
-  await expect(page.getByText('Saving task position…')).toBeHidden();
+  await expect(page.getByText('Saving task position…')).toHaveCount(0);
   await pickUp(page);
   await page.keyboard.press('Escape');
   await page.mouse.up();
@@ -168,7 +171,7 @@ test('same-column down/up uses the displayed insertion index', async ({ page }) 
   await page.mouse.move(b.x + b.width / 2, b.y + b.height - 6, { steps: 12 });
   await expect(page.locator('[data-state-id="todo"] .task-card').nth(1)).toHaveAttribute('data-task-id', 'a');
   await page.mouse.up();
-  await expect(page.getByText('Saving task position…')).toBeHidden();
+  await expect(page.getByText('Saving task position…')).toHaveCount(0);
   await expect.poll(() => moves.length).toBe(1);
   await pickUp(page);
   const first = (await page.locator('[data-task-id="b"]').boundingBox())!;
@@ -238,7 +241,8 @@ for (const focusMovedElsewhere of [false, true]) test(`delayed keyboard rollback
   await expect(page.locator('[data-state-id="doing"] [data-task-id="a"]')).toHaveClass(/drag-placeholder/);
   await page.keyboard.press('Enter');
   await expect(handle).toBeFocused();
-  await expect(page.getByText('Saving task position…')).toBeVisible();
+  await expect(page.getByText('Saving task position…')).toHaveCount(0);
+  await expect(page.locator('.board')).toHaveAttribute('aria-busy', 'true');
   const otherControl = page.locator('.theme-toggle');
   if (focusMovedElsewhere) await otherControl.focus();
   release();

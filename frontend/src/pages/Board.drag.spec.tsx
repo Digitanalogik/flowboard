@@ -192,7 +192,7 @@ describe('Board drag feedback', () => {
     act(() => { dndHarness.props?.onDragEnd(dragEvent as never); });
     await waitFor(() => expect(apiMocks.moveTask).toHaveBeenCalledOnce());
     await act(async () => { request.reject(new Error('Could not save position')); });
-    await waitFor(() => expect(screen.queryByText('Saving task position…')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('main', { name: 'Kanban board' })).toHaveAttribute('aria-busy', 'false'));
     expect(document.querySelector('[data-state-id="todo"] [data-task-id="task-a"]')).toBeInTheDocument();
     expect(notify).toHaveBeenCalledWith('Could not save position', true);
     act(() => { dndHarness.props?.onDragStart({ active: { id: 'task-a' } } as never); });

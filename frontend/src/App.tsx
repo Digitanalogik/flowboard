@@ -5,6 +5,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { api } from './api';
 import { Modal } from './components/Modal';
 import { AssigneeManager, StateManager } from './components/Managers';
+import { ToastProvider, useToasts } from './components/Toast';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
 
@@ -17,14 +18,17 @@ function initialTheme(): Theme {
 }
 
 export default function App() {
+  return <ToastProvider><AppContent /></ToastProvider>;
+}
+
+function AppContent() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
-  const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
+  const { push } = useToasts();
   const { data: activeTasks = [] } = useQuery({ queryKey: ['tasks', false], queryFn: ({ signal }) => api.tasks(false, signal) });
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('flowboard-theme', theme); }, [theme]);
-  useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 4000); return () => window.clearTimeout(id); }, [toast]);
-  const notify = (message: string, error = false) => setToast({ message, error });
+  const notify = (message: string, error = false) => push(error ? 'error' : 'success', message);
 
   return <div className="app-shell">
     <header className="app-header">
@@ -35,6 +39,5 @@ export default function App() {
     <div className="route-content"><Routes><Route path="/board" element={<Board notify={notify} />} /><Route path="/archive" element={<ArchivePage notify={notify} />} /><Route path="*" element={<Navigate to="/board" replace />} /></Routes></div>
     {manager === 'assignees' && <Modal title="Manage assignees" onClose={() => setManager(null)} wide><AssigneeManager tasks={activeTasks} notify={notify} /></Modal>}
     {manager === 'states' && <Modal title="Manage workflow" onClose={() => setManager(null)} wide><StateManager tasks={activeTasks} notify={notify} /></Modal>}
-    {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role="status">{toast.message}</div>}
   </div>;
 }

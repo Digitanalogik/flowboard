@@ -229,7 +229,6 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
       <span className="filter-result"><SlidersHorizontal size={15} />{visibleTasks.length} shown</span>
     </fieldset>
     {queryError && <p className="filter-note" role="status">Could not refresh the board. Showing the last loaded tasks. <button className="link-button" onClick={() => void refresh()}>Retry</button></p>}
-    {busy && <p className="filter-note" role="status">Saving task position…</p>}
     {filtered && <p className="filter-note">Active filters are stored in the URL. Dragging is paused until filters are cleared to keep persistent ordering unambiguous.</p>}
     <DndContext
       sensors={sensors}
@@ -251,7 +250,7 @@ export function Board({ notify }: { notify: (message: string, error?: boolean) =
       onDragCancel={clearDrag}
       onDragEnd={dragEnd}
     >
-      <main ref={boardRef} className="board" aria-label="Kanban board">
+      <main ref={boardRef} className="board" aria-label="Kanban board" aria-busy={busy}>
         {shownStates.map((state) => <KanbanColumn key={state.id} state={state} tasks={boardTasks.filter((task) => task.stateId === state.id).sort((a, b) => a.position - b.position)} assignees={assignees} dragDisabled={filtered || busy || move.isPending} busy={busy || Boolean(activeTaskId)} activeTaskId={activeTaskId} isDropTarget={projectionTarget?.stateId === state.id} onAdd={() => setEditor({ stateId: state.id })} onEdit={(task) => setEditor({ task, stateId: task.stateId })} onAssign={(task, assigneeId) => assign.mutate({ task, assigneeId })} />)}
       </main>
       <DragOverlay className="task-drag-overlay" dropAnimation={null} zIndex={1000}>
