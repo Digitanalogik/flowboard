@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectTasks, resolveDropTarget } from './dragAndDrop';
+import { projectTasks, resolveDropTarget, rollbackTaskOrder, sameTaskOrder } from './dragAndDrop';
 import type { Task, WorkflowState } from './types';
 
 const todo = { id: 'todo', name: 'To do', position: 0, isCompletionState: false } as WorkflowState;
@@ -53,6 +53,13 @@ describe('resolveDropTarget', () => {
     expect(resolveDropTarget(tasks, { activeId: 'b', overId: 'b' }))
       .toEqual({ stateId: 'todo', targetIndex: 1 });
   });
+
+  it('uses the pointer position when the card was picked up away from its centre', () => {
+    expect(resolveDropTarget(tasks, {
+      activeId: 'a', overId: 'd', pointerY: 105,
+      activeRect: { top: 100, height: 200 }, overRect: { top: 100, height: 100 },
+    })).toEqual({ stateId: 'done', targetIndex: 1 });
+  });
 });
 
 describe('projectTasks', () => {
@@ -70,5 +77,23 @@ describe('projectTasks', () => {
     expect(projected.filter((item) => item.stateId === 'todo').sort((a, b) => a.position - b.position).map((item) => item.id))
       .toEqual(['b', 'a']);
     expect(projected.filter((item) => item.id === 'a')).toHaveLength(1);
+  });
+
+  it('does not mutate input and resolves the next hover against the projected order', () => {
+    const original = structuredClone(tasks);
+    const projected = projectTasks(tasks, 'a', { stateId: 'done', targetIndex: 1 }, done);
+    expect(tasks).toEqual(original);
+    expect(resolveDropTarget(projected, { activeId: 'a', overId: 'a' }))
+      .toEqual({ stateId: 'done', targetIndex: 1 });
+    expect(sameTaskOrder(tasks, projected)).toBe(false);
+    expect(sameTaskOrder(tasks, tasks.map((task) => ({ ...task, title: 'Edited' })))).toBe(true);
+  });
+
+  it('rolls back order without erasing concurrent metadata edits or resurrecting removed tasks', () => {
+    const projected = projectTasks(tasks, 'a', { stateId: 'done', targetIndex: 1 }, done)
+      .filter((task) => task.id !== 'b').map((task) => ({ ...task, title: 'Updated' }));
+    const restored = rollbackTaskOrder(projected, tasks, ['todo', 'done']);
+    expect(restored.find((task) => task.id === 'a')).toMatchObject({ stateId: 'todo', position: 0, title: 'Updated' });
+    expect(restored.some((task) => task.id === 'b')).toBe(false);
   });
 });

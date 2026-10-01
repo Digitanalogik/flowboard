@@ -30,9 +30,9 @@ export const api = {
   updateAssignee: (id: string, input: { name: string; avatarColor: string }) => request<Assignee>(`/assignees/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
   deleteAssignee: (id: string) => request<void>(`/assignees/${id}`, { method: 'DELETE' }),
 
-  tasks: (archived = false) => request<Task[]>(`/tasks?archived=${archived}`),
+  tasks: (archived = false, signal?: AbortSignal) => request<Task[]>(`/tasks?archived=${archived}`, { signal }),
   createTask: (input: TaskInput) => request<Task>('/tasks', { method: 'POST', body: JSON.stringify(input) }),
-  updateTask: (id: string, input: TaskInput) => request<Task>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  updateTask: (id: string, input: Partial<TaskInput>) => request<Task>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
   moveTask: (id: string, stateId: string, targetIndex: number) => request<Task>(`/tasks/${id}/move`, { method: 'PATCH', body: JSON.stringify({ stateId, targetIndex }) }),
   archiveTask: (id: string) => request<Task>(`/tasks/${id}/archive`, { method: 'POST' }),
   restoreTask: (id: string) => request<Task>(`/tasks/${id}/restore`, { method: 'POST' }),

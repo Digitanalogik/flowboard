@@ -29,13 +29,13 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: localhost/elenium/flowboard-frontend:1.0.2
+          image: localhost/elenium/flowboard-frontend:1.0.3
           imagePullPolicy: IfNotPresent
           command: ["nginx"]
           args: ["-g", "daemon off;"]
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 3000
               protocol: TCP
           startupProbe:
             httpGet:

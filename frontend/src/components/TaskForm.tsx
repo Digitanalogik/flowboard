@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { PRIORITIES, type Assignee, type Priority, type Task, type TaskInput, type WorkflowState } from '../types';
+import type { Assignee, Priority, Task, TaskInput, WorkflowState } from '../types';
+
+const priorities: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 export function TaskForm({ task, defaultStateId, states, assignees, busy, onSubmit, onCancel, onArchive, onDelete }: {
   task?: Task;
@@ -9,8 +11,8 @@ export function TaskForm({ task, defaultStateId, states, assignees, busy, onSubm
   busy: boolean;
   onSubmit: (input: TaskInput) => Promise<void>;
   onCancel: () => void;
-  onArchive?: () => void;
-  onDelete?: () => void;
+  onArchive?: () => Promise<void>;
+  onDelete?: () => Promise<void>;
 }) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
@@ -38,7 +40,7 @@ export function TaskForm({ task, defaultStateId, states, assignees, busy, onSubm
     <div className="form-grid">
       <label>Workflow state <span aria-hidden="true">*</span><select value={stateId} onChange={(e) => setStateId(e.target.value)} required>{states.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}</select></label>
       <label>Assignee<select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}><option value="">Unassigned</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-      <label>Priority <span aria-hidden="true">*</span><select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>{PRIORITIES.map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label>Priority <span aria-hidden="true">*</span><select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>{priorities.map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
     </div>
     <footer className="form-actions">

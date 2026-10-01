@@ -10,14 +10,14 @@ services:
     volumes:
       - kanban-data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        ["CMD-SHELL", "pg_isready -U ${DB_USER:-kanban} -d ${DB_NAME:-kanban}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-kanban} -d ${DB_NAME:-kanban}"]
       interval: 5s
       timeout: 3s
       retries: 12
     restart: unless-stopped
 
   backend:
+    image: ${IMAGE_PREFIX:-localhost/elenium}/flowboard-backend:${IMAGE_TAG:-1.0.3}
     build: ./backend
     environment:
       NODE_ENV: production
@@ -34,13 +34,7 @@ services:
       database:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:8080/api/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 4s
       retries: 12
@@ -48,6 +42,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: ${IMAGE_PREFIX:-localhost/elenium}/flowboard-frontend:${IMAGE_TAG:-1.0.3}
     build: ./frontend
     ports:
       - "${FRONTEND_PORT:-3000}:3000"

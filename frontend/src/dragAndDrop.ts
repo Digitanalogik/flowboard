@@ -15,6 +15,7 @@ export interface DropGeometry {
   overId: string;
   activeRect?: RectLike | null;
   overRect?: RectLike | null;
+  pointerY?: number | null;
 }
 
 function orderedTasks(tasks: Task[], stateId: string): Task[] {
@@ -53,9 +54,9 @@ export function resolveDropTarget(tasks: Task[], geometry: DropGeometry): DropTa
   const overIndex = destination.findIndex((task) => task.id === overTask.id);
   if (overIndex < 0) return null;
 
-  const hasMeasuredRects = Boolean(geometry.activeRect && geometry.overRect);
+  const hasMeasuredRects = Boolean(geometry.overRect && (geometry.pointerY != null || geometry.activeRect));
   const movingAfterOver = hasMeasuredRects
-    ? geometry.activeRect!.top + geometry.activeRect!.height / 2 > geometry.overRect!.top + geometry.overRect!.height / 2
+    ? (geometry.pointerY ?? geometry.activeRect!.top + geometry.activeRect!.height / 2) > geometry.overRect!.top + geometry.overRect!.height / 2
     : moving.stateId === overTask.stateId && taskIndex(tasks, moving.id) < taskIndex(tasks, overTask.id);
   const targetIndex = Math.min(destination.length, overIndex + (movingAfterOver ? 1 : 0));
 
@@ -92,4 +93,23 @@ export function projectTasks(
   }
 
   return projected.map((task) => replacements.get(task.id) ?? task);
+}
+
+export function sameTaskOrder(left: Task[], right: Task[]): boolean {
+  if (left.length !== right.length) return false;
+  const previous = new Map(left.map((task) => [task.id, task]));
+  return right.every((task) => {
+    const other = previous.get(task.id);
+    return other?.stateId === task.stateId && other.position === task.position;
+  });
+}
+
+// Preserve metadata edits and removals that arrived while the move was pending.
+// The subsequent refetch reconciles any concurrently changed server order.
+export function rollbackTaskOrder(current: Task[], previous: Task[], stateIds: string[]): Task[] {
+  const saved = new Map(previous.filter((task) => stateIds.includes(task.stateId)).map((task) => [task.id, task]));
+  return current.map((task) => {
+    const before = saved.get(task.id);
+    return before ? { ...task, stateId: before.stateId, state: before.state, position: before.position } : task;
+  });
 }

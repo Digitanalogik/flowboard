@@ -12,12 +12,12 @@ configMapGenerator:
   - name: flowboard-backend-config
     behavior: merge
     literals:
-      - CORS_ORIGINS=http://10.15.10.4:30001
+      - CORS_ORIGINS=http://10.15.10.4:30080
 
 images:
   - name: localhost/elenium/flowboard-backend
     newName: localhost/elenium/flowboard-backend
-    newTag: 1.0.2
+    newTag: 1.0.3
   - name: localhost/elenium/flowboard-frontend
     newName: localhost/elenium/flowboard-frontend
-    newTag: 1.0.2
+    newTag: 1.0.3

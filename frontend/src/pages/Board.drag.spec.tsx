@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignee, Task, WorkflowState } from '../types';
 import { Board } from './Board';
 
@@ -21,7 +21,9 @@ vi.mock('../api', () => ({ api: apiMocks }));
 
 vi.mock('@dnd-kit/core', async () => {
   const React = await import('react');
+  const actual = await vi.importActual<typeof import('@dnd-kit/core')>('@dnd-kit/core');
   return {
+    ...actual,
     DndContext: ({ children, ...props }: { children: React.ReactNode }) => {
       dndHarness.props = props as typeof dndHarness.props;
       return React.createElement('div', { 'data-testid': 'dnd-context' }, children);
@@ -46,6 +48,7 @@ vi.mock('@dnd-kit/sortable', async () => {
       isDragging: false,
       listeners: {},
       setNodeRef: vi.fn(),
+      setActivatorNodeRef: vi.fn(),
       transform: null,
       transition: undefined,
     })),
@@ -79,16 +82,36 @@ const tasks = [task('task-a', 'Task A', todo, 0), task('task-b', 'Task B', done,
 
 function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const notify = vi.fn();
+  const view = render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <Board notify={vi.fn()} />
+        <Board notify={notify} />
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...view, client, notify };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+const dragEvent = {
+  active: { id: 'task-a', rect: { current: { translated: { top: 100, height: 40 } } } },
+  over: { id: 'task-b', rect: { top: 100, height: 100 } },
+};
+
+function startAndHover() {
+  act(() => { dndHarness.props?.onDragStart({ active: { id: 'task-a' } } as never); });
+  act(() => { dndHarness.props?.onDragOver(dragEvent as never); });
 }
 
 describe('Board drag feedback', () => {
+  afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
     dndHarness.props = null;
@@ -98,10 +121,12 @@ describe('Board drag feedback', () => {
     apiMocks.moveTask.mockResolvedValue(tasks[0]);
   });
 
-  it('keeps an overlay under the cursor and projects one placeholder into the target column', async () => {
+  it('keeps the destination rendered before query cancellation and while the move is pending', async () => {
+    const cancellation = deferred<void>();
     apiMocks.moveTask.mockReturnValue(new Promise(() => {}));
-    renderBoard();
+    const { client } = renderBoard();
     await screen.findByRole('main', { name: 'Kanban board' });
+    vi.spyOn(client, 'cancelQueries').mockReturnValue(cancellation.promise);
 
     act(() => {
       dndHarness.props?.onDragStart({ active: { id: 'task-a' } } as never);
@@ -109,10 +134,6 @@ describe('Board drag feedback', () => {
 
     expect(within(screen.getByTestId('drag-overlay')).getByText('Task A')).toBeInTheDocument();
 
-    const dragEvent = {
-      active: { id: 'task-a', rect: { current: { translated: { top: 100, height: 40 } } } },
-      over: { id: 'task-b', rect: { top: 100, height: 100 } },
-    };
     act(() => {
       dndHarness.props?.onDragOver(dragEvent as never);
     });
@@ -130,7 +151,64 @@ describe('Board drag feedback', () => {
 
     expect(within(sourceColumn).queryByText('Task A')).not.toBeInTheDocument();
     expect(within(targetColumn).getByText('Task A').closest('.task-card')).not.toHaveClass('drag-placeholder');
+    expect(apiMocks.moveTask).not.toHaveBeenCalled();
+    expect(client.getQueryData<Task[]>(['tasks', false])?.find((task) => task.id === 'task-a')?.stateId).toBe('todo');
+    // A second activation cannot erase the pending projection during handoff.
+    act(() => { dndHarness.props?.onDragStart({ active: { id: 'task-b' } } as never); });
+    expect(screen.getByTestId('drag-overlay')).toBeEmptyDOMElement();
+    await act(async () => { cancellation.resolve(); await cancellation.promise; });
     await waitFor(() => expect(apiMocks.moveTask).toHaveBeenCalledWith('task-a', 'done', 0));
     expect(screen.getByTestId('drag-overlay')).toBeEmptyDOMElement();
+  });
+
+  it('persists the displayed slot even if the release rectangle has changed', async () => {
+    apiMocks.moveTask.mockReturnValue(new Promise(() => {}));
+    renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+    startAndHover();
+    act(() => { dndHarness.props?.onDragEnd({ ...dragEvent, over: { ...dragEvent.over, rect: { top: 0, height: 20 } } } as never); });
+    await waitFor(() => expect(apiMocks.moveTask).toHaveBeenCalledWith('task-a', 'done', 0));
+  });
+
+  it.each(['onDragCancel', 'outside'])('restores the original order on %s without saving', async (ending) => {
+    renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+    startAndHover();
+    act(() => {
+      if (ending === 'outside') dndHarness.props?.onDragEnd({ ...dragEvent, over: null } as never);
+      else dndHarness.props?.onDragCancel(dragEvent as never);
+    });
+    expect(document.querySelector('[data-state-id="todo"] [data-task-id="task-a"]')).toBeInTheDocument();
+    expect(document.querySelector('.drag-placeholder')).not.toBeInTheDocument();
+    expect(apiMocks.moveTask).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a failed move and clears the pending lock', async () => {
+    const request = deferred<Task>();
+    apiMocks.moveTask.mockReturnValue(request.promise);
+    const { notify } = renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+    startAndHover();
+    act(() => { dndHarness.props?.onDragEnd(dragEvent as never); });
+    await waitFor(() => expect(apiMocks.moveTask).toHaveBeenCalledOnce());
+    await act(async () => { request.reject(new Error('Could not save position')); });
+    await waitFor(() => expect(screen.queryByText('Saving task position…')).not.toBeInTheDocument());
+    expect(document.querySelector('[data-state-id="todo"] [data-task-id="task-a"]')).toBeInTheDocument();
+    expect(notify).toHaveBeenCalledWith('Could not save position', true);
+    act(() => { dndHarness.props?.onDragStart({ active: { id: 'task-a' } } as never); });
+    expect(within(screen.getByTestId('drag-overlay')).getByText('Task A')).toBeInTheDocument();
+  });
+
+  it('keeps the preview snapshot during a refetch and rejects stale ordering on release', async () => {
+    const { client, notify } = renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+    startAndHover();
+    act(() => { client.setQueryData(['tasks', false], [tasks[1]]); });
+    await screen.findByText('1 shown');
+    expect(within(screen.getByTestId('drag-overlay')).getByText('Task A')).toBeInTheDocument();
+    act(() => { dndHarness.props?.onDragEnd(dragEvent as never); });
+    expect(apiMocks.moveTask).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('board changed'), true);
+    expect(document.querySelector('[data-task-id="task-a"]')).not.toBeInTheDocument();
   });
 });

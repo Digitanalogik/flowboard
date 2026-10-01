@@ -1,15 +1,17 @@
 import { CSS } from '@dnd-kit/utilities';
 import { useSortable } from '@dnd-kit/sortable';
 import { Calendar, GripVertical, UserRound } from 'lucide-react';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, Ref } from 'react';
 import type { Assignee, Task } from '../types';
 
 function initials(name: string) { return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(); }
 
-function TaskCardContents({ task, assignees, dragDisabled, dragHandleProps, preview, onEdit, onAssign }: {
+function TaskCardContents({ task, assignees, dragDisabled, busy, dragHandleRef, dragHandleProps, preview, onEdit, onAssign }: {
   task: Task;
   assignees: Assignee[];
   dragDisabled?: boolean;
+  busy?: boolean;
+  dragHandleRef?: Ref<HTMLButtonElement>;
   dragHandleProps?: ButtonHTMLAttributes<HTMLButtonElement>;
   preview?: boolean;
   onEdit?: () => void;
@@ -20,11 +22,11 @@ function TaskCardContents({ task, assignees, dragDisabled, dragHandleProps, prev
     <div className="card-topline">
       {preview
         ? <span className="drag-handle preview-drag-handle"><GripVertical size={17} /></span>
-        : <button className="drag-handle" aria-label={`Drag ${task.title}`} {...dragHandleProps} disabled={dragDisabled}><GripVertical size={17} /></button>}
+        : <button ref={dragHandleRef} className="drag-handle" aria-label={`Drag ${task.title}`} {...dragHandleProps} aria-disabled={dragDisabled}><GripVertical size={17} /></button>}
       <span className={`priority priority-${task.priority.toLowerCase()}`}>{task.priority}</span>
       {preview
         ? <span className="card-title">{task.title}</span>
-        : <button className="link-button card-title" onClick={onEdit}>{task.title}</button>}
+        : <button className="link-button card-title" disabled={busy} onClick={onEdit}>{task.title}</button>}
     </div>
     {task.description && <p className="description-preview">{task.description}</p>}
     <div className="card-meta">
@@ -32,7 +34,7 @@ function TaskCardContents({ task, assignees, dragDisabled, dragHandleProps, prev
         {task.assignee ? <span className="avatar" style={{ backgroundColor: task.assignee.avatarColor }}>{initials(task.assignee.name)}</span> : <UserRound size={17} />}
         {preview
           ? <span className="preview-assignee">{task.assignee?.name ?? 'Unassigned'}</span>
-          : <select aria-label={`Assignee for ${task.title}`} value={task.assigneeId ?? ''} onChange={(event) => onAssign?.(event.target.value || null)}>
+          : <select disabled={busy} aria-label={`Assignee for ${task.title}`} value={task.assigneeId ?? ''} onChange={(event) => onAssign?.(event.target.value || null)}>
             <option value="">Unassigned</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
           </select>}
       </div>
@@ -41,22 +43,27 @@ function TaskCardContents({ task, assignees, dragDisabled, dragHandleProps, prev
   </>;
 }
 
-export function TaskCard({ task, assignees, dragDisabled, dragPlaceholder = false, onEdit, onAssign }: {
+export function TaskCard({ task, assignees, dragDisabled, busy, dragPlaceholder = false, onEdit, onAssign }: {
   task: Task;
   assignees: Assignee[];
   dragDisabled: boolean;
+  busy: boolean;
   dragPlaceholder?: boolean;
   onEdit: () => void;
   onAssign: (assigneeId: string | null) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, data: { type: 'task', task }, disabled: dragDisabled });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id, data: { type: 'task', task }, disabled: dragDisabled,
+    animateLayoutChanges: () => false, transition: null,
+  });
   const dragHandleProps = { ...attributes, ...listeners } as ButtonHTMLAttributes<HTMLButtonElement>;
   return <article
     ref={setNodeRef}
+    data-task-id={task.id}
     style={{ transform: CSS.Transform.toString(transform), transition }}
     className={`task-card ${isDragging || dragPlaceholder ? 'drag-placeholder' : ''}`}
   >
-    <TaskCardContents task={task} assignees={assignees} dragDisabled={dragDisabled} dragHandleProps={dragHandleProps} onEdit={onEdit} onAssign={onAssign} />
+    <TaskCardContents task={task} assignees={assignees} dragDisabled={dragDisabled} busy={busy} dragHandleRef={setActivatorNodeRef} dragHandleProps={dragHandleProps} onEdit={onEdit} onAssign={onAssign} />
   </article>;
 }
 

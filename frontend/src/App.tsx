@@ -20,7 +20,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
-  const { data: activeTasks = [] } = useQuery({ queryKey: ['tasks', false], queryFn: () => api.tasks(false) });
+  const { data: activeTasks = [] } = useQuery({ queryKey: ['tasks', false], queryFn: ({ signal }) => api.tasks(false, signal) });
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('flowboard-theme', theme); }, [theme]);
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 4000); return () => window.clearTimeout(id); }, [toast]);

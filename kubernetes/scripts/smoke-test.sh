@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base_url="${1:-http://10.15.10.4:30001}"
+base_url="${1:-http://10.15.10.4:30080}"
 base_url="${base_url%/}"
 
 for tool in curl jq; do

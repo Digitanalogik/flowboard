@@ -19,7 +19,7 @@ Stop the stack with `docker compose down`. The named `kanban-data` volume preser
 
 ## Kubernetes / local LAN
 
-A security-hardened Kustomize deployment is included for the local kubeadm cluster. Its LAN overlay exposes only the frontend at `http://10.15.10.4:30001`; the API remains behind the same-origin Nginx proxy and PostgreSQL remains internal.
+A security-hardened Kustomize deployment is included for the local kubeadm cluster. Its LAN overlay exposes only the frontend at `http://10.15.10.4:30080`; the API remains behind the same-origin Nginx proxy and PostgreSQL remains internal.
 
 See [`KUBERNETES.md`](KUBERNETES.md) for image import, Secret creation, render/dry-run, deployment, firewall, smoke-test, backup, restore, update and rollback instructions.
 
@@ -41,7 +41,9 @@ Browser :3000
 ## Product behavior and rules
 
 - A task belongs to one workflow state and at most one assignee. `Unassigned` is a real null relation, not a placeholder person.
-- Card drag-and-drop moves between states and reorders within a state. A viewport-level drag overlay keeps the card under the pointer, while the board projects a translucent placeholder into the detected destination and highlights that column. On release, the destination projection remains authoritative until the optimistic cache update takes ownership, so the drop animation cannot target the stale source position. Pointer and keyboard dragging are supported. The backend recalculates authoritative positions. Dragging pauses while filters are active because a partial list cannot express an unambiguous full-list order.
+- Card drag-and-drop moves between states and reorders within a state. A board-level `DragOverlay` follows the pointer, while the board renders one translucent placeholder at the prospective position. Release places the card immediately (`dropAnimation={null}`), and the final projection remains visible through query cancellation, saving and refetch. Failed saves restore the order and show an error. The displayed insertion index is the one sent to the backend.
+- Drop targets must be inside a column. Releasing outside or pressing Escape cancels. Handles support mouse, touch and keyboard: Space/Enter picks up or drops, Up/Down reorders, and Left/Right enters the neighbouring column, including empty columns. Focus returns to the handle; reduced motion is respected.
+- A drag uses a stable snapshot so background refreshes cannot remove its preview. If the canonical order changes before release, the move is canceled with an explanation. Moves are serialized through the complete save/refetch cycle. Dragging pauses while filters are active because a partial list cannot express an unambiguous full-list order. The backend recalculates authoritative positions.
 - Board filters use AND semantics and are stored in URL query parameters. Text search covers title and description case-insensitively.
 - `Done` is seeded with a persistent `isCompletionState` marker. Renaming it does not make completed tasks appear overdue.
 - Deleting a state that has active tasks requires a destination. All tasks, including archived ones, move to that destination in the same transaction. If an empty state contains only archived tasks and no destination is supplied, they move deterministically to the first remaining state. This keeps every task's required foreign key valid and makes restore reliable.
@@ -78,17 +80,21 @@ Browser :3000
 
 Copy `.env.example` to `.env`. Compose recognizes:
 
-| Variable         | Default in Compose      | Purpose                                                 |
-| ---------------- | ----------------------- | ------------------------------------------------------- |
-| `DB_NAME`        | `kanban`                | PostgreSQL database                                     |
-| `DB_USER`        | `kanban`                | PostgreSQL user                                         |
-| `DB_PASSWORD`    | `kanban_local_password` | PostgreSQL password; change it for non-throwaway use    |
-| `DB_EXPOSE_PORT` | `5432`                  | Host database port                                      |
-| `BACKEND_PORT`   | `3000`                  | Host API port                                           |
-| `FRONTEND_PORT`  | `8080`                  | Host web port                                           |
-| `CORS_ORIGINS`   | `http://localhost:3000` | Comma-separated exact browser origins allowed by NestJS |
+| Variable | Default in Compose | Purpose |
+| --- | --- | --- |
+| `DB_NAME` | `kanban` | PostgreSQL database |
+| `DB_USER` | `kanban` | PostgreSQL user |
+| `DB_PASSWORD` | `kanban_local_password` | PostgreSQL password; change it for non-throwaway use |
+| `DB_EXPOSE_PORT` | `5432` | Host database port |
+| `BACKEND_PORT` | `8080` | Host API port |
+| `FRONTEND_PORT` | `3000` | Host web port |
+| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated exact browser origins allowed by NestJS |
+| `IMAGE_PREFIX` | `localhost/elenium` | Application image registry/namespace prefix |
+| `IMAGE_TAG` | `1.0.3` | Immutable application release tag |
 
 Do not commit `.env`. Production browser requests use Nginx's same-origin proxy, so CORS mainly supports local frontend development.
+
+Both listener and default host ports use frontend `3000` and backend `8080`. Nginx and the Vite development proxy forward `/api` to backend `8080`. Compose builds `localhost/elenium/flowboard-frontend:1.0.3` and `localhost/elenium/flowboard-backend:1.0.3`; PostgreSQL keeps its upstream image. Kubernetes uses the same application names, frontend Service/container port `3000`, and backend Service/container port `8080`. The LAN-facing NodePort stays `30080`.
 
 ## Local development
 
@@ -112,7 +118,7 @@ DB_HOST=localhost DB_PORT=5432 DB_NAME=kanban DB_USER=kanban \
 DB_PASSWORD=replace_with_a_local_password npm run start:dev
 ```
 
-The API listens at `http://localhost:8080/api`. `CORS_ORIGINS` defaults to both local frontend ports. Never enable TypeORM synchronization; schema changes belong in migrations.
+The API listens at `http://localhost:8080/api`. `CORS_ORIGINS` defaults to `http://localhost:3000`, used by both local frontend modes. Never enable TypeORM synchronization; schema changes belong in migrations.
 
 Migration commands:
 
@@ -132,7 +138,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>. Vite proxies `/api` to `http://localhost:8080`, so application code uses the same relative URLs in development and production.
+Open <http://localhost:3000>. Vite proxies `/api` to `http://localhost:8080`, so application code uses the same relative URLs in development and production.
 
 ## Builds and tests
 
@@ -146,7 +152,17 @@ npm run build
 npm test
 ```
 
-Backend tests exercise DTO validation plus creation, invalid relations, transactional moving/reordering, archive/restore, and permanent deletion. Frontend tests verify search/filter behavior, before/after drop-index calculation, cross-column placeholder projection, and the complete overlay-to-mutation drag feedback flow.
+Backend tests exercise DTO validation and service behavior using repository doubles: creation, invalid relations, moving/reordering, archive/restore, and permanent deletion. They do not launch PostgreSQL. Frontend unit/component tests cover filter/index/projection rules, delayed query cancellation and saving, cancellation, rollback, and concurrent refresh. The component tests mock dnd-kit and therefore check state, not browser geometry.
+
+For actual dnd-kit, CSS and input behavior in Chromium:
+
+```bash
+cd frontend # from the project root
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite starts Vite on `127.0.0.1:3000` and stubs only HTTP. It checks pointer tracking across columns, 20 frames immediately after release with saving held pending, same-column ordering, outside/Escape cancellation, failed-save recovery, keyboard focus and empty columns, touch input, dark/reduced-motion rendering, and horizontal scrolling on a narrow board. Additional regressions cover keyboard targeting with sharply different card heights and delayed rollback focus without stealing a user's new focus choice. Reload verifies the test API's saved order; real database persistence still requires the infrastructure check below.
 
 For an end-to-end infrastructure check:
 

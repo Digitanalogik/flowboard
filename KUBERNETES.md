@@ -3,25 +3,25 @@
 This deployment targets the existing kubeadm cluster and exposes Flowboard at:
 
 ```text
-http://10.15.10.4:30001
+http://10.15.10.4:30080
 ```
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary:** Flowboard deliberately has no authentication or authorization. Every client that can reach the NodePort can create, change, archive, and permanently delete data. Restrict TCP/30001 to the trusted LAN. Do not expose this deployment directly to the internet.
+> **Security boundary:** Flowboard deliberately has no authentication or authorization. Every client that can reach the NodePort can create, change, archive, and permanently delete data. Restrict TCP/30080 to the trusted LAN. Do not expose this deployment directly to the internet.
 
 ## Runtime and trust-boundary contract
 
-| Boundary                     | Address/port                    | Visibility          |
-| ---------------------------- | ------------------------------- | ------------------- |
-| Browser origin               | `http://10.15.10.4:30001`       | Trusted LAN         |
-| Browser API path             | `/api`                          | Same browser origin |
-| NodePort Service             | node TCP `30001` → Service `80` | LAN edge            |
-| Frontend container           | Nginx TCP `3000`                | Pod network only    |
-| Backend Service/container    | `backend:8080` → TCP `8080`     | Namespace only      |
-| PostgreSQL Service/container | `database:5432` → TCP `5432`    | Backend only        |
+| Boundary | Address/port | Visibility |
+| --- | --- | --- |
+| Browser origin | `http://10.15.10.4:30080` | Trusted LAN |
+| Browser API path | `/api` | Same browser origin |
+| NodePort Service | node TCP `30080` → Service `3000` | LAN edge |
+| Frontend container | Nginx TCP `3000` | Pod network only |
+| Backend Service/container | `backend:8080` → TCP `8080` | Namespace only |
+| PostgreSQL Service/container | `database:5432` → TCP `5432` | Backend only |
 
-The Nginx proxy preserves `$http_host`, including NodePort `30001`. The LAN overlay configures NestJS CORS for the exact public origin. If the node address or NodePort changes, update both fields together.
+The Nginx proxy preserves `$http_host`, including NodePort `30080`. The LAN overlay configures NestJS CORS for the exact public origin. If the node address or NodePort changes, update both fields together.
 
 ## Included resources
 
@@ -53,7 +53,7 @@ The manifests assume:
 - Kubernetes 1.27 or newer; the target cluster's 1.33 API supports all used fields;
 - a default dynamic StorageClass for the 10 GiB claim;
 - a CNI that enforces `networking.k8s.io/v1` NetworkPolicy;
-- NodePort `30001` is free and allowed by the API server's NodePort range;
+- NodePort `30080` is free and allowed by the API server's NodePort range;
 - application images are imported into containerd or available from a node-reachable registry.
 
 If `kubectl get storageclass` shows no `(default)` class, add `storageClassName` under `volumeClaimTemplates[].spec` in an environment overlay before applying. Do not delete or recreate a PVC merely to change storage settings.
@@ -65,32 +65,32 @@ Run from the repository root. The exact image names and tags must match the over
 Using Podman:
 
 ```bash
-podman build -t localhost/elenium/flowboard-backend:1.0.2 ./backend
-podman build -t localhost/elenium/flowboard-frontend:1.0.2 ./frontend
+podman build -t localhost/elenium/flowboard-backend:1.0.3 ./backend
+podman build -t localhost/elenium/flowboard-frontend:1.0.3 ./frontend
 podman save --format docker-archive --multi-image-archive \
-  -o /tmp/flowboard-images-1.0.2.tar \
-  localhost/elenium/flowboard-backend:1.0.2 \
-  localhost/elenium/flowboard-frontend:1.0.2
+  -o /tmp/flowboard-images-1.0.3.tar \
+  localhost/elenium/flowboard-backend:1.0.3 \
+  localhost/elenium/flowboard-frontend:1.0.3
 ```
 
 Docker can be used equivalently:
 
 ```bash
-docker build -t localhost/elenium/flowboard-backend:1.0.2 ./backend
-docker build -t localhost/elenium/flowboard-frontend:1.0.2 ./frontend
-docker save -o /tmp/flowboard-images-1.0.2.tar \
-  localhost/elenium/flowboard-backend:1.0.2 \
-  localhost/elenium/flowboard-frontend:1.0.2
+docker build -t localhost/elenium/flowboard-backend:1.0.3 ./backend
+docker build -t localhost/elenium/flowboard-frontend:1.0.3 ./frontend
+docker save -o /tmp/flowboard-images-1.0.3.tar \
+  localhost/elenium/flowboard-backend:1.0.3 \
+  localhost/elenium/flowboard-frontend:1.0.3
 ```
 
 Import the archive on **every schedulable node**. For the current single-node containerd setup:
 
 ```bash
-sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.2.tar
-sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.2'
+sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.3.tar
+sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.3'
 ```
 
-The manifests use `imagePullPolicy: IfNotPresent`. Never replace the contents of tag `1.0.2`; build a new tag for each release. In a multi-node setup, prefer pushing the same immutable names to a private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
+The manifests use `imagePullPolicy: IfNotPresent`. `localhost/elenium` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.3`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
 ## 2. Create the namespace and database Secret
 
@@ -132,14 +132,14 @@ kubectl -n flowboard get endpointslices
 
 The backend Pod waits for PostgreSQL, executes committed TypeORM migrations once in its init container, and then starts the API. `strategy: Recreate` and one backend replica prevent concurrent migration runners during an update.
 
-Open `http://10.15.10.4:30001` from a LAN workstation.
+Open `http://10.15.10.4:30080` from a LAN workstation.
 
 ## 5. Restrict and test LAN access
 
 Example UFW rule—replace `<LAN_CIDR>` with the actual trusted subnet:
 
 ```bash
-sudo ufw allow from <LAN_CIDR> to any port 30001 proto tcp comment 'Flowboard trusted LAN'
+sudo ufw allow from <LAN_CIDR> to any port 30080 proto tcp comment 'Flowboard trusted LAN'
 sudo ufw status numbered
 ```
 
@@ -148,7 +148,7 @@ Kubernetes networking can traverse host firewall paths differently depending on 
 Run the supplied external-route test from a LAN machine with `curl` and `jq`:
 
 ```bash
-./kubernetes/scripts/smoke-test.sh http://10.15.10.4:30001
+./kubernetes/scripts/smoke-test.sh http://10.15.10.4:30080
 ```
 
 It checks the frontend, proxied readiness endpoint, CORS preflight, GET, POST and DELETE through the same URL used by a browser. Temporary records are removed even if the test fails midway.
@@ -160,7 +160,7 @@ It checks the frontend, proxied readiness endpoint, CORS preflight, GET, POST an
 Follow the request path in dependency order:
 
 ```bash
-curl -v http://10.15.10.4:30001/api/health/ready
+curl -v http://10.15.10.4:30080/api/health/ready
 kubectl -n flowboard get events --sort-by=.lastTimestamp
 kubectl -n flowboard get endpointslices
 kubectl -n flowboard logs deployment/flowboard-frontend
@@ -176,7 +176,7 @@ Common discriminators:
 - backend init container retries: PostgreSQL is not ready, the Secret is missing, or NetworkPolicy/DNS/storage is failing.
 - PVC `Pending`: no compatible default StorageClass or provisioner.
 - frontend `502`: Nginx cannot resolve/reach the backend Service; inspect EndpointSlices and NetworkPolicies.
-- GET works but browser POST fails: check exact `Origin`, CORS value and the explicit `:30001` port.
+- GET works but browser POST fails: check exact `Origin`, CORS value and the explicit `:30080` port.
 
 ### Backup
 
@@ -207,7 +207,7 @@ kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
 
 ### Release update
 
-1. Build and test new immutable tags, for example `1.0.3`.
+1. Build and test new immutable tags, for example `1.0.4`.
 2. Import them into every node or push them to the configured registry.
 3. Change both `newTag` values in the LAN overlay.
 4. Back up PostgreSQL.

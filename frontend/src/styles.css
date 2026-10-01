@@ -68,7 +68,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .danger-icon { color: var(--danger); }
 .theme-toggle { border-color: var(--border); margin-left: 5px; }
 
-.filter-bar { display: flex; gap: 9px; align-items: center; padding: 18px 24px 12px; flex-wrap: wrap; }
+.filter-bar { display: flex; gap: 9px; align-items: center; padding: 18px 24px 12px; flex-wrap: wrap; border: 0; margin: 0; min-width: 0; }
 .filter-bar select, .filter-bar input, .archive-search input { height: 40px; }
 .filter-bar select { min-width: 145px; }
 .search-field { height: 40px; min-width: 250px; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); }
@@ -101,6 +101,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-w
 .card-topline { display: grid; grid-template-columns: 18px auto 1fr; gap: 7px; align-items: start; }
 .drag-handle { border: 0; background: none; color: var(--muted); padding: 1px 0; cursor: grab; touch-action: none; }
 .drag-handle:active { cursor: grabbing; }
+.drag-handle[aria-disabled="true"] { cursor: default; opacity: .45; }
 .preview-drag-handle { display: inline-flex; }
 .link-button { border: 0; background: none; color: inherit; padding: 0; text-align: left; cursor: pointer; }
 .card-title { font-size: 13px; line-height: 1.35; font-weight: 650; }
@@ -118,7 +119,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-w
 .card-meta { margin: 10px 0 0 25px; padding-top: 9px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .quick-assignee { min-width: 0; display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--muted); }
 .quick-assignee select { max-width: 128px; border: 0; background: transparent; padding: 1px 2px; height: 27px; font-size: 10px; text-overflow: ellipsis; }
-.preview-assignee { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 600; }
+.preview-assignee { max-width: 128px; height: 27px; display: inline-flex; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 600; }
 .avatar { width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center; color: #fff; border-radius: 50%; font-size: 8px; font-weight: 800; }
 .due-date { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 9px; white-space: nowrap; }
 .due-date.overdue { color: var(--danger); font-weight: 700; }
@@ -188,4 +189,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-w
   .state-row .button, .state-row .danger-icon { grid-column: auto; }
   .form-grid { grid-template-columns: 1fr; }
   .danger-actions { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-card, .task-drag-overlay { transition: none !important; animation: none !important; }
 }
