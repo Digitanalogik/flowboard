@@ -3,7 +3,8 @@ import { DataSource } from 'typeorm';
 import { Assignee, Task, WorkflowState } from './entities';
 import { InitialSchema1710000000000 } from './migrations/1710000000000-InitialSchema';
 
-const ssl = process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
+const ssl =
+  process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
 
 export const AppDataSource = new DataSource({
   type: 'postgres',

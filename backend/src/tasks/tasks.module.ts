@@ -4,5 +4,9 @@ import { Task } from '../database/entities';
 import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
 
-@Module({ imports: [TypeOrmModule.forFeature([Task])], controllers: [TasksController], providers: [TasksService] })
+@Module({
+  imports: [TypeOrmModule.forFeature([Task])],
+  controllers: [TasksController],
+  providers: [TasksService],
+})
 export class TasksModule {}

@@ -15,19 +15,26 @@ export class WorkflowState {
   @Column({ length: 100 }) name: string;
   @Column({ length: 20, default: '#64748b' }) color: string;
   @Index()
-  @Column({ type: 'integer' }) position: number;
-  @Column({ name: 'is_completion_state', default: false }) isCompletionState: boolean;
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt: Date;
+  @Column({ type: 'integer' })
+  position: number;
+  @Column({ name: 'is_completion_state', default: false })
+  isCompletionState: boolean;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt: Date;
 }
 
 @Entity({ name: 'assignees' })
 export class Assignee {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ length: 120 }) name: string;
-  @Column({ name: 'avatar_color', length: 20, default: '#6366f1' }) avatarColor: string;
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt: Date;
+  @Column({ name: 'avatar_color', length: 20, default: '#6366f1' })
+  avatarColor: string;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt: Date;
 }
 
 export enum TaskPriority {
@@ -38,27 +45,44 @@ export enum TaskPriority {
 }
 
 @Entity({ name: 'tasks' })
-@Index('idx_tasks_state_archive_position', ['stateId', 'archivedAt', 'position'])
+@Index('idx_tasks_state_archive_position', [
+  'stateId',
+  'archivedAt',
+  'position',
+])
 export class Task {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ length: 200 }) title: string;
   @Column({ type: 'text', default: '' }) description: string;
 
   @Index()
-  @Column({ name: 'state_id', type: 'uuid' }) stateId: string;
+  @Column({ name: 'state_id', type: 'uuid' })
+  stateId: string;
   @ManyToOne(() => WorkflowState, { eager: true, onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'state_id' }) state: WorkflowState;
+  @JoinColumn({ name: 'state_id' })
+  state: WorkflowState;
 
   @Index()
-  @Column({ name: 'assignee_id', type: 'uuid', nullable: true }) assigneeId: string | null;
-  @ManyToOne(() => Assignee, { eager: true, nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'assignee_id' }) assignee: Assignee | null;
+  @Column({ name: 'assignee_id', type: 'uuid', nullable: true })
+  assigneeId: string | null;
+  @ManyToOne(() => Assignee, {
+    eager: true,
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'assignee_id' })
+  assignee: Assignee | null;
 
-  @Column({ type: 'enum', enum: TaskPriority, default: TaskPriority.MEDIUM }) priority: TaskPriority;
-  @Column({ name: 'due_date', type: 'date', nullable: true }) dueDate: string | null;
+  @Column({ type: 'enum', enum: TaskPriority, default: TaskPriority.MEDIUM })
+  priority: TaskPriority;
+  @Column({ name: 'due_date', type: 'date', nullable: true }) dueDate:
+    string | null;
   @Column({ type: 'integer' }) position: number;
   @Index()
-  @Column({ name: 'archived_at', type: 'timestamptz', nullable: true }) archivedAt: Date | null;
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt: Date;
+  @Column({ name: 'archived_at', type: 'timestamptz', nullable: true })
+  archivedAt: Date | null;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt: Date;
 }

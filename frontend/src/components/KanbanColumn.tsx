@@ -10,7 +10,18 @@ import { TaskCard } from './TaskCard';
 // DragOverlay owns the moving visual while this list owns the stable layout.
 const projectedOrderStrategy: SortingStrategy = () => null;
 
-export function KanbanColumn({ state, tasks, assignees, dragDisabled, busy, activeTaskId, isDropTarget, onAdd, onEdit, onAssign }: {
+export function KanbanColumn({
+  state,
+  tasks,
+  assignees,
+  dragDisabled,
+  busy,
+  activeTaskId,
+  isDropTarget,
+  onAdd,
+  onEdit,
+  onAssign,
+}: {
   state: WorkflowState;
   tasks: Task[];
   assignees: Assignee[];
@@ -22,18 +33,51 @@ export function KanbanColumn({ state, tasks, assignees, dragDisabled, busy, acti
   onEdit: (task: Task) => void;
   onAssign: (task: Task, assigneeId: string | null) => void;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `column:${state.id}`, data: { type: 'column', stateId: state.id } });
-  return <section className={`kanban-column ${isOver || isDropTarget ? 'column-over' : ''}`} ref={setNodeRef} data-state-id={state.id}>
-    <header className="column-header">
-      <span className="state-dot" style={{ backgroundColor: state.color }} />
-      <h2>{state.name}</h2><span className="count-badge">{tasks.length}</span>
-      <button className="icon-button" disabled={busy} onClick={onAdd} aria-label={`Add task to ${state.name}`}><Plus size={18} /></button>
-    </header>
-    <SortableContext items={tasks.map((task) => task.id)} strategy={projectedOrderStrategy}>
-      <div className="task-list">
-        {tasks.map((task) => <TaskCard key={task.id} task={task} assignees={assignees} dragDisabled={dragDisabled} busy={busy} dragPlaceholder={task.id === activeTaskId} onEdit={() => onEdit(task)} onAssign={(id) => onAssign(task, id)} />)}
-        {!tasks.length && <div className="column-empty">Drop work here or create a task.</div>}
-      </div>
-    </SortableContext>
-  </section>;
+  const { setNodeRef, isOver } = useDroppable({
+    id: `column:${state.id}`,
+    data: { type: 'column', stateId: state.id },
+  });
+  return (
+    <section
+      className={`kanban-column ${isOver || isDropTarget ? 'column-over' : ''}`}
+      ref={setNodeRef}
+      data-state-id={state.id}
+    >
+      <header className="column-header">
+        <span className="state-dot" style={{ backgroundColor: state.color }} />
+        <h2>{state.name}</h2>
+        <span className="count-badge">{tasks.length}</span>
+        <button
+          className="icon-button"
+          disabled={busy}
+          onClick={onAdd}
+          aria-label={`Add task to ${state.name}`}
+        >
+          <Plus size={18} />
+        </button>
+      </header>
+      <SortableContext
+        items={tasks.map(task => task.id)}
+        strategy={projectedOrderStrategy}
+      >
+        <div className="task-list">
+          {tasks.map(task => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              assignees={assignees}
+              dragDisabled={dragDisabled}
+              busy={busy}
+              dragPlaceholder={task.id === activeTaskId}
+              onEdit={() => onEdit(task)}
+              onAssign={id => onAssign(task, id)}
+            />
+          ))}
+          {!tasks.length && (
+            <div className="column-empty">Drop work here or create a task.</div>
+          )}
+        </div>
+      </SortableContext>
+    </section>
+  );
 }

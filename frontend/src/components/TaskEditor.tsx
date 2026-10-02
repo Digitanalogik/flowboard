@@ -12,7 +12,14 @@ interface TaskEditorProps {
   onClose: () => void;
 }
 
-export function TaskEditor({ task, defaultStateId, states, assignees, notify, onClose }: TaskEditorProps) {
+export function TaskEditor({
+  task,
+  defaultStateId,
+  states,
+  assignees,
+  notify,
+  onClose,
+}: TaskEditorProps) {
   const { create, update, archive, remove, busy } = useTaskMutations(notify);
 
   async function handleSubmit(input: TaskInput) {
@@ -22,7 +29,11 @@ export function TaskEditor({ task, defaultStateId, states, assignees, notify, on
   }
 
   function handleArchive() {
-    if (!task || !window.confirm('Archive this task? You can restore it later.')) return;
+    if (
+      !task ||
+      !window.confirm('Archive this task? You can restore it later.')
+    )
+      return;
     archive.mutate(task.id, { onSuccess: () => onClose() });
   }
 

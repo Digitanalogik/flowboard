@@ -2,7 +2,12 @@ import { useSearchParams } from 'react-router-dom';
 import { filtersActive } from '../filterTasks';
 import type { Filters } from '../types';
 
-const FILTER_PARAMS = { search: 'q', stateId: 'state', assigneeId: 'assignee', priority: 'priority' } as const;
+const FILTER_PARAMS = {
+  search: 'q',
+  stateId: 'state',
+  assigneeId: 'assignee',
+  priority: 'priority',
+} as const;
 
 function filtersFromParams(params: URLSearchParams): Filters {
   return {

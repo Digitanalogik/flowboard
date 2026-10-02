@@ -19,6 +19,10 @@ export class HealthController {
   @Get()
   async check() {
     await this.dataSource.query('SELECT 1');
-    return { status: 'ok', database: 'connected', timestamp: new Date().toISOString() };
+    return {
+      status: 'ok',
+      database: 'connected',
+      timestamp: new Date().toISOString(),
+    };
   }
 }
