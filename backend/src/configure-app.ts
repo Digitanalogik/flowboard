@@ -28,14 +28,23 @@ export function configureApp(app: INestApplication) {
     credentials: false,
   });
 
-  const document = SwaggerModule.createDocument(
-    app,
-    new DocumentBuilder()
-      .setTitle('Flowboard API')
-      .setDescription('Kanban work management REST API')
-      .setVersion('1.0')
-      .setOpenAPIVersion('3.1.0')
-      .build()
-  );
-  SwaggerModule.setup('api/docs', app, document);
+  // BL-13 / AUD-13: keep the OpenAPI surface off in production unless an
+  // operator explicitly opts in, so /api/docs and /api/docs-json return 404
+  // in the default production posture. Outside production the documentation
+  // stays enabled unconditionally.
+  const swaggerEnabled =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true';
+  if (swaggerEnabled) {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder()
+        .setTitle('Flowboard API')
+        .setDescription('Kanban work management REST API')
+        .setVersion('1.0')
+        .setOpenAPIVersion('3.1.0')
+        .build()
+    );
+    SwaggerModule.setup('api/docs', app, document);
+  }
 }
