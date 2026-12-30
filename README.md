@@ -108,7 +108,7 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 
 ## Builds and verification
 
-From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests and Kustomize manifest validation (`BL-09` adds real PostgreSQL 19 integration tests and `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI).
+From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation, and real PostgreSQL 19 integration tests against a disposable database (`BL-09`); `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI.
 
 Run `make openapi-check` or `cd backend && npm run openapi:check` for the same contract check used by `make verify` and backend CI. This builds the backend, fetches `/api/docs-json` from Nest on an ephemeral loopback port, and checks all 20 operations. It compares request and response schemas with the compiled DTOs and [frontend types](frontend/src/types.ts), including optional fields, nullable values, nested objects, and priority literals. Only backend dependencies are required. The check leaves TypeORM disconnected.
 
