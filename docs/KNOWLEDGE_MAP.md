@@ -16,7 +16,7 @@ Browser (Desktop / Ultrabook / Tablet / 1024x600 Palmbook / Smartphone)
   ▼
 Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
   ├── Static SPA assets (React 19 + React Router 7 + TanStack Query 5 + @dnd-kit)
-  └── Reverse proxy: /api/* ──► Backend (NestJS 11 :8080)
+  └── Reverse proxy: /api/* ──► Backend (NestJS 12.8.0 :8080)
                                     │  TypeORM 0.3 (pg driver)
                                     ▼
                                 PostgreSQL 19 (:5432)
@@ -156,7 +156,7 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 
 ## 5. Infrastructure, Security & Wave 4 Target Seams
 
-- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:19-alpine` (PG 18+ major-version cluster dir `/var/lib/postgresql/19/docker`, mounted at `flowboard-data:/var/lib/postgresql`) + Node 24 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). `BL-38` adds `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges` to `compose.yaml` to match Kubernetes, plus a CI `compose-smoke` job running `smoke-test.sh`; `BL-06` switches Nginx to `location ^~ /api/` and deduplicates `/api/*` security headers.
+- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:19-alpine` (PG 18+ major-version cluster dir `/var/lib/postgresql/19/docker`, mounted at `flowboard-data:/var/lib/postgresql`) + Node 26 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). `BL-38` adds `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges` to `compose.yaml` to match Kubernetes, plus a CI `compose-smoke` job running `smoke-test.sh`; `BL-06` switches Nginx to `location ^~ /api/` and deduplicates `/api/*` security headers.
 - **Kubernetes (`kubernetes/base`, `overlays/lan-nodeport`):** Namespace `flowboard` enforcing `pod-security.kubernetes.io/enforce: restricted`, hashed ConfigMap, external Secret `flowboard-database`, 10Gi RWO `postgres:19-alpine` `StatefulSet` (`Retain`), 1-replica `Recreate` backend `Deployment` with `database-migration` init container, 1-replica frontend `Deployment` (`NodePort 30080` in `lan-nodeport`), and default-deny `NetworkPolicies`. Backups use `backup-database.sh` (`pg_dump --format=custom`); restores MUST run atomically with `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner` (`BL-33`).
 - **Wave 4 Internet, M2M & Multi-Tenant Architecture Seams (`BL-42`, `BL-27`, `BL-43`, `BL-44`):**
   1. **Edge (`BL-42`):** Separate `kubernetes/overlays/public-ingress` with TLS 1.3, HSTS, ingress-only NetworkPolicy, explicit `TRUST_PROXY`, and `@nestjs/throttler` + edge rate limits.
