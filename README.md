@@ -108,7 +108,7 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 
 ## Builds and verification
 
-From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation, and real PostgreSQL 19 integration tests against a disposable database (`BL-09`); `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI.
+From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation, real PostgreSQL 19 integration tests against a disposable database (`BL-09`), and a real-stack Compose job (`BL-38`) that builds both images, boots the read-only hardened stack with ephemeral credentials, runs `smoke-test.sh`, and verifies that `SIGTERM` drains an in-flight database write.
 
 Run `make openapi-check` or `cd backend && npm run openapi:check` for the same contract check used by `make verify` and backend CI. This builds the backend, fetches `/api/docs-json` from Nest on an ephemeral loopback port, and checks all 20 operations. It compares request and response schemas with the compiled DTOs and [frontend types](frontend/src/types.ts), including optional fields, nullable values, nested objects, and priority literals. Only backend dependencies are required. The check leaves TypeORM disconnected.
 
@@ -123,13 +123,34 @@ CI=1 PLAYWRIGHT_PORT=3100 npm run test:e2e   # isolated port 3100
 
 `PLAYWRIGHT_PORT` must be a decimal integer from 1 to 65535. Playwright derives its base URL and starts Vite with strict port checking; an explicitly supplied custom port never reuses another server.
 
-For a full containerized stack check on isolated dev tags:
+For a full containerized stack check on isolated dev tags. The stack runs
+read-only with every capability dropped, mirroring the Kubernetes `Restricted`
+profile, so `CORS_ORIGINS` must match the URL passed to the smoke test (the
+preflight check asserts the exact `Access-Control-Allow-Origin`):
 
 ```bash
-export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
-docker compose --env-file .env.example config --quiet
-docker compose up --build -d --wait
-./kubernetes/scripts/smoke-test.sh http://127.0.0.1:3000
+# Substitute the suffix and ports with your reserved worktree slot (see
+# docs/WORKTREE_WORKFLOW.md). Angle-bracket placeholders in that document are
+# templates: pasting them into Bash turns them into redirection operators, so
+# an assignment can fail while later commands keep running against whatever
+# project name happens to be set. The subshell below makes that safe: set -e
+# aborts on any failed assignment before the teardown, and the unique suffix
+# guarantees this run never names another project.
+(
+  set -euo pipefail
+  SUFFIX="$(date +%Y%m%d%H%M%S)-$$"
+  export COMPOSE_PROJECT_NAME="flowboard-bl38-${SUFFIX}"
+  export IMAGE_TAG="dev-bl38-${SUFFIX}"
+  export FRONTEND_PORT=127.0.0.1:3100 BACKEND_PORT=8180 DB_EXPOSE_PORT=5532
+  export CORS_ORIGINS=http://localhost:3100
+  export DB_PASSWORD=local_disposable_only
+  docker compose --env-file .env.example config --quiet
+  # Cold starts run TypeORM migrations, so allow well beyond the 30s default.
+  docker compose up --build -d --wait --wait-timeout 240
+  ./kubernetes/scripts/smoke-test.sh http://localhost:3100
+  # Only reachable after every command above succeeded.
+  docker compose down --volumes
+)
 ```
 
 ## REST API summary

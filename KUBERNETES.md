@@ -161,7 +161,9 @@ Run the supplied external-route test from a LAN machine with `curl` and `jq`:
 ./kubernetes/scripts/smoke-test.sh http://10.15.10.4:30080
 ```
 
-It checks the frontend, proxied readiness endpoint, CORS preflight, GET, POST and DELETE through the same URL used by a browser. Temporary records are removed even if the test fails midway.
+It checks the frontend, proxied readiness endpoint, CORS preflight, GET, POST and DELETE through the same URL used by a browser. Temporary records are removed even if the test fails midway. `CORS_ORIGINS` must include the exact URL passed here, because the preflight check asserts the returned `Access-Control-Allow-Origin`.
+
+The same script runs in CI (`BL-38`) against the read-only Compose stack, which mirrors these `securityContext` constraints (read-only root filesystem, dropped capabilities, `no-new-privileges`), so local and cluster verification exercise the same runtime contract.
 
 ## Operations
 

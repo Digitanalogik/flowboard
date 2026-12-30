@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# BL-38 / AUD-44: least-privilege token for every job; no job needs write
+# scopes, so a compromised step cannot mutate the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -103,3 +108,193 @@ jobs:
         run: |
           kubectl kustomize kubernetes/base > /dev/null
           kubectl kustomize kubernetes/overlays/lan-nodeport > /dev/null
+
+  compose-smoke:
+    name: Compose smoke (real read-only containers)
+    runs-on: ubuntu-latest
+    env:
+      # BL-38: ephemeral project name, throwaway image tag, and synthetic
+      # credentials so a CI run never touches a release tag or a real secret.
+      COMPOSE_PROJECT_NAME: flowboard-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      IMAGE_TAG: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      # compose.yaml already prefixes 127.0.0.1 for the backend and database
+      # ports and takes a full host mapping for FRONTEND_PORT, so only the
+      # frontend value carries an address here.
+      FRONTEND_PORT: 127.0.0.1:3000
+      BACKEND_PORT: '8080'
+      DB_EXPOSE_PORT: '5432'
+      CORS_ORIGINS: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate ephemeral database credentials
+        run: echo "DB_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+
+      - name: Validate the resolved Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build both application images
+        run: docker compose build
+
+      - name: Start the stack and wait for healthy containers
+        run: docker compose up -d --wait --wait-timeout 240
+
+      - name: Assert read-only hardening on the running containers
+        run: |
+          set -euo pipefail
+          hardening_failed=0
+          check_service() {
+            local service=$1 expected_tmpfs=$2 expected_user=$3
+            local container read_only cap_drop security_opt tmpfs user
+            container=$(docker compose ps -q "$service")
+            read_only=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$container")
+            cap_drop=$(docker inspect -f '{{json .HostConfig.CapDrop}}' "$container")
+            security_opt=$(docker inspect -f '{{json .HostConfig.SecurityOpt}}' "$container")
+            tmpfs=$(docker inspect -f '{{json .HostConfig.Tmpfs}}' "$container" | jq -r 'keys_unsorted | sort | join(" ")')
+            user=$(docker inspect -f '{{.Config.User}}' "$container")
+            echo "$service: user=$user read_only=$read_only cap_drop=$cap_drop security_opt=$security_opt tmpfs=$tmpfs"
+            if [[ "$read_only" != true || "$cap_drop" != '["ALL"]' || "$security_opt" != '["no-new-privileges:true"]' || "$tmpfs" != "$expected_tmpfs" || "$user" != "$expected_user" ]]; then
+              echo "$service does not match the expected BL-38 hardening (expected user $expected_user and tmpfs '$expected_tmpfs')" >&2
+              hardening_failed=1
+            fi
+          }
+          check_service database '/tmp /var/run/postgresql' postgres
+          check_service backend '/tmp' 1000:1000
+          check_service frontend '/tmp /var/cache/nginx' 101:101
+          exit "$hardening_failed"
+
+      - name: Run the full-stack smoke test
+        run: ./kubernetes/scripts/smoke-test.sh http://127.0.0.1:3000
+
+      - name: Verify SIGTERM drains an in-flight database write
+        run: |
+          set -euo pipefail
+          backend=$(docker compose ps -q backend)
+          database=$(docker compose ps -q database)
+          base_url=http://127.0.0.1:3000
+          probe_title='BL-38 in-flight shutdown probe'
+          state_id=$(curl -fsS "$base_url/api/states" | jq -er '.[0].id')
+
+          db_user=$(docker exec "$database" sh -c 'printf %s "$POSTGRES_USER"')
+          db_name=$(docker exec "$database" sh -c 'printf %s "$POSTGRES_DB"')
+          run_sql() {
+            printf '%s\n' "$1" |
+              docker exec -i "$database" psql -X -q -U "$db_user" -d "$db_name" -tA
+          }
+          wait_for() {
+            local expect=$1 probe=$2 attempt
+            for attempt in $(seq 1 30); do
+              value=$(run_sql "$probe")
+              if [[ "$value" -ge "$expect" ]]; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+
+          # 1. Hold ACCESS EXCLUSIVE on workflow_states so the INSERT below
+          # blocks inside an open transaction instead of completing instantly.
+          docker exec -d "$database" sh -c 'psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "BEGIN; LOCK TABLE workflow_states IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(20); COMMIT;"'
+          if ! wait_for 1 "select count(*) from pg_locks where granted and mode = 'AccessExclusiveLock'"; then
+            echo "the blocking lock was never acquired" >&2
+            exit 1
+          fi
+          echo "blocking lock held"
+
+          # 2. Issue the task INSERT and prove it is really blocked before any
+          # signal, otherwise this probe would assert nothing about draining.
+          http_code_file=$(mktemp)
+          curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H 'Content-Type: application/json' \
+            --data "{\"title\":\"$probe_title\",\"stateId\":\"$state_id\",\"priority\":\"MEDIUM\"}" \
+            "$base_url/api/tasks" >"$http_code_file" 2>/dev/null &
+          post_pid=$!
+          if ! wait_for 1 "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and usename = current_user"; then
+            echo "the task INSERT never blocked on the lock" >&2
+            exit 1
+          fi
+          if ! kill -0 "$post_pid" 2>/dev/null; then
+            echo "the task INSERT completed before SIGTERM" >&2
+            exit 1
+          fi
+          echo "task INSERT blocked in an open transaction"
+
+          # 3. SIGTERM while that write is in flight. No -t override: this must
+          # exercise the compose.yaml stop_grace_period that real deployments
+          # inherit, not a more generous CI-only value.
+          started=$(date +%s)
+          docker compose stop backend
+          elapsed=$(( $(date +%s) - started ))
+          exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$backend")
+          oom_killed=$(docker inspect -f '{{.State.OOMKilled}}' "$backend")
+          echo "backend drained after ${elapsed}s, exit_code=${exit_code}, OOMKilled=${oom_killed}"
+          # 0 = orderly exit, 143 = the conventional "terminated by SIGTERM"
+          # disposition after a graceful drain. 137 would mean the grace period
+          # expired and the process had to be SIGKILLed mid-shutdown.
+          if [[ "$exit_code" != 0 && "$exit_code" != 143 ]]; then
+            echo "backend did not exit cleanly on SIGTERM (exit_code=${exit_code})" >&2
+            exit 1
+          fi
+          # Mirrors the backend's compose stop_grace_period / K8s
+          # terminationGracePeriodSeconds; exceeding it means the drain was cut
+          # short rather than completed.
+          if [[ "$elapsed" -gt 30 ]]; then
+            echo "backend needed more than the configured 30s grace period" >&2
+            exit 1
+          fi
+          # Capture first: `docker logs | grep -q` can report a false negative
+          # under pipefail when grep closes the pipe early (SIGPIPE).
+          backend_logs=$(docker logs "$backend" 2>&1)
+          if grep -qE 'Error happened during shutdown|Failed to close the|ECONNRESET' <<<"$backend_logs"; then
+            echo "backend logged shutdown or connection errors" >&2
+            exit 1
+          fi
+          database_logs=$(docker logs "$database" 2>&1)
+          if grep -qE 'unexpected EOF|terminating connection' <<<"$database_logs"; then
+            echo "PostgreSQL reported severed backend connections" >&2
+            exit 1
+          fi
+
+          # 4. The blocked request must finish and the row must be durable.
+          wait "$post_pid" || true
+          http_code=$(cat "$http_code_file")
+          rm -f "$http_code_file"
+          if [[ "$http_code" != 201 ]]; then
+            echo "in-flight INSERT returned '$http_code' instead of 201" >&2
+            exit 1
+          fi
+          persisted=$(run_sql "select count(*) from tasks where title = '$probe_title'")
+          if [[ "$persisted" != 1 ]]; then
+            echo "the in-flight INSERT persisted $persisted row(s) instead of 1" >&2
+            exit 1
+          fi
+          echo "in-flight INSERT returned 201 and persisted exactly one row"
+
+          # 5. No session may outlive the backend: the TypeORM pool must be gone.
+          # Only TCP client sessions count; the Compose healthcheck connects
+          # over the container-local Unix socket and must not mask a leak.
+          sessions=-1
+          for _ in $(seq 1 10); do
+            sessions=$(run_sql "select count(*) from pg_stat_activity where usename = current_user and client_addr is not null")
+            if [[ "$sessions" == 0 ]]; then break; fi
+            sleep 1
+          done
+          if [[ "$sessions" != 0 ]]; then
+            echo "PostgreSQL still held $sessions backend session(s) after shutdown" >&2
+            exit 1
+          fi
+
+      - name: Print container logs on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail=200
+
+      - name: Tear down the disposable stack
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans --timeout 30 || true
+          # Remove only this run's throwaway tags; never touch base or release
+          # images that other jobs or checkouts may still reference.
+          docker image rm --force \
+            "localhost/digitanalogik/flowboard-backend:${IMAGE_TAG}" \
+            "localhost/digitanalogik/flowboard-frontend:${IMAGE_TAG}" || true
