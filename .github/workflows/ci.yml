@@ -27,7 +27,8 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run build
+      - name: Build backend and check OpenAPI against frontend types
+        run: npm run openapi:check
       - run: npm test
 
   backend-integration:

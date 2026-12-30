@@ -1,4 +1,14 @@
-import type { Assignee, Task, TaskInput, WorkflowState } from './types';
+import type {
+  Assignee,
+  AssigneeInput,
+  DeleteStateInput,
+  MoveTaskInput,
+  ReorderStatesInput,
+  StateInput,
+  Task,
+  TaskInput,
+  WorkflowState,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -32,12 +42,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   states: () => request<WorkflowState[]>('/states'),
-  createState: (input: { name: string; color: string }) =>
+  createState: (input: StateInput) =>
     request<WorkflowState>('/states', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  updateState: (id: string, input: { name?: string; color?: string }) =>
+  updateState: (id: string, input: Partial<StateInput>) =>
     request<WorkflowState>(`/states/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
@@ -45,21 +55,21 @@ export const api = {
   reorderStates: (stateIds: string[]) =>
     request<WorkflowState[]>('/states/reorder', {
       method: 'PATCH',
-      body: JSON.stringify({ stateIds }),
+      body: JSON.stringify({ stateIds } satisfies ReorderStatesInput),
     }),
   deleteState: (id: string, moveTasksToStateId?: string) =>
     request<void>(`/states/${id}`, {
       method: 'DELETE',
-      body: JSON.stringify({ moveTasksToStateId }),
+      body: JSON.stringify({ moveTasksToStateId } satisfies DeleteStateInput),
     }),
 
   assignees: () => request<Assignee[]>('/assignees'),
-  createAssignee: (input: { name: string; avatarColor: string }) =>
+  createAssignee: (input: AssigneeInput) =>
     request<Assignee>('/assignees', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  updateAssignee: (id: string, input: { name: string; avatarColor: string }) =>
+  updateAssignee: (id: string, input: Partial<AssigneeInput>) =>
     request<Assignee>(`/assignees/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
@@ -79,7 +89,7 @@ export const api = {
   moveTask: (id: string, stateId: string, targetIndex: number) =>
     request<Task>(`/tasks/${id}/move`, {
       method: 'PATCH',
-      body: JSON.stringify({ stateId, targetIndex }),
+      body: JSON.stringify({ stateId, targetIndex } satisfies MoveTaskInput),
     }),
   archiveTask: (id: string) =>
     request<Task>(`/tasks/${id}/archive`, { method: 'POST' }),

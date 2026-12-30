@@ -405,6 +405,7 @@ describe('management transaction rules', () => {
     expect(renamed.avatarColor).toBe('#6366f1');
 
     const recolored = await service.update(assigneeId, {
+      name: undefined,
       avatarColor: '#10b981',
     });
     expect(recolored.name).toBe('Alice Updated');

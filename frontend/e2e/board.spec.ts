@@ -48,6 +48,7 @@ function fixtureTask(
     assignee: null,
     priority: 'MEDIUM',
     dueDate: null,
+    version: 1,
     archivedAt: null,
     createdAt: '2026-09-30T00:00:00Z',
     updatedAt: '2026-09-30T00:00:00Z',

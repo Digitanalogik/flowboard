@@ -10,8 +10,16 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
 import {
+  ApiTags,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiNoContentResponse,
+  ApiBody,
+} from '@nestjs/swagger';
+import { ApiBadRequest, ApiResourceId, ApiConflict } from '../responses.dto';
+import {
+  WorkflowStateResponseDto,
   CreateStateDto,
   DeleteStateDto,
   ReorderStatesDto,
@@ -23,23 +31,46 @@ import { StatesService } from './states.service';
 @Controller('states')
 export class StatesController {
   constructor(private readonly service: StatesService) {}
-  @Get() findAll() {
-    return this.service.findAll();
+
+  @Get()
+  @ApiOkResponse({ type: [WorkflowStateResponseDto] })
+  async findAll() {
+    return (await this.service.findAll()).map(WorkflowStateResponseDto.from);
   }
-  @Post() create(@Body() dto: CreateStateDto) {
-    return this.service.create(dto);
+
+  @Post()
+  @ApiBadRequest()
+  @ApiConflict()
+  @ApiCreatedResponse({ type: WorkflowStateResponseDto })
+  async create(@Body() dto: CreateStateDto) {
+    return WorkflowStateResponseDto.from(await this.service.create(dto));
   }
-  @Patch('reorder') reorder(@Body() dto: ReorderStatesDto) {
-    return this.service.reorder(dto);
+
+  @Patch('reorder')
+  @ApiBadRequest()
+  @ApiConflict()
+  @ApiOkResponse({ type: [WorkflowStateResponseDto] })
+  async reorder(@Body() dto: ReorderStatesDto) {
+    return (await this.service.reorder(dto)).map(WorkflowStateResponseDto.from);
   }
-  @Patch(':id') update(
+
+  @Patch(':id')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiOkResponse({ type: WorkflowStateResponseDto })
+  async update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateStateDto
   ) {
-    return this.service.update(id, dto);
+    return WorkflowStateResponseDto.from(await this.service.update(id, dto));
   }
+
   @Delete(':id')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiBody({ type: DeleteStateDto, required: false })
   @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
   remove(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: DeleteStateDto

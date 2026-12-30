@@ -1,4 +1,4 @@
-.PHONY: install build test lint format format-check e2e validate-infra check-roadmap test-worktree verify ws-new ws-review ws-list ws-rm
+.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap test-worktree verify ws-new ws-review ws-list ws-rm
 
 ws-new:
 	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-new SLUG=<slug>)" >&2; exit 1; }
@@ -20,9 +20,17 @@ install:
 	cd backend && npm ci
 	cd frontend && npm ci
 
-build:
+build: build-backend build-frontend
+
+build-backend:
 	cd backend && npm run build
+
+build-frontend:
 	cd frontend && npm run build
+
+# Builds the backend with the Nest CLI plugin before checking its HTTP document.
+openapi-check:
+	cd backend && npm run openapi:check
 
 test:
 	cd backend && npm test
@@ -53,4 +61,4 @@ check-roadmap:
 test-worktree:
 	node --test scripts/worktree.test.mjs
 
-verify: check-roadmap test-worktree format-check lint build test validate-infra
+verify: check-roadmap test-worktree format-check lint openapi-check build-frontend test validate-infra
