@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { requestJson } from './support/nest-app';
 import { startResourceHarness } from './support/harness';
 import type { ResourceHarness } from './support/harness';
@@ -53,5 +54,83 @@ describe('Health endpoints (BL-37 HTTP resource matrix)', () => {
     );
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ status: 'ready', database: 'connected' });
+  });
+});
+
+describe('Health endpoints during database outage and recovery (BL-13)', () => {
+  let harness: ResourceHarness;
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    harness = await startResourceHarness();
+    app = harness.app;
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+  });
+
+  it('sanitizes 503 on /api/health and /api/health/ready during a DB outage, keeps liveness at 200, and recovers to 200', async () => {
+    // Simulate PostgreSQL becoming unavailable by destroying the application
+    // connection pool; the next probe fails with a driver-level error.
+    const dataSource = app.get(DataSource);
+    await dataSource.destroy();
+
+    const readyOutage = await requestJson<HealthBody>(
+      app,
+      'GET',
+      '/api/health/ready'
+    );
+    expect(readyOutage.status).toBe(503);
+    expect(readyOutage.body).toEqual({
+      status: 'unavailable',
+      database: 'disconnected',
+    });
+
+    const healthOutage = await requestJson<HealthBody>(
+      app,
+      'GET',
+      '/api/health'
+    );
+    expect(healthOutage.status).toBe(503);
+    expect(healthOutage.body).toEqual({
+      status: 'unavailable',
+      database: 'disconnected',
+    });
+
+    const liveOutage = await requestJson<HealthBody>(
+      app,
+      'GET',
+      '/api/health/live'
+    );
+    expect(liveOutage.status).toBe(200);
+    expect(liveOutage.body.status).toBe('ok');
+
+    // Database recovery: reconnect the same DataSource and confirm both
+    // DB-dependent endpoints return to 200 without restarting the app.
+    await dataSource.initialize();
+
+    const readyRecovered = await requestJson<HealthBody>(
+      app,
+      'GET',
+      '/api/health/ready'
+    );
+    expect(readyRecovered.status).toBe(200);
+    expect(readyRecovered.body).toEqual({
+      status: 'ready',
+      database: 'connected',
+    });
+
+    const healthRecovered = await requestJson<HealthBody>(
+      app,
+      'GET',
+      '/api/health'
+    );
+    expect(healthRecovered.status).toBe(200);
+    expect(healthRecovered.body.status).toBe('ok');
+    expect(healthRecovered.body.database).toBe('connected');
+    expect(Number.isNaN(Date.parse(healthRecovered.body.timestamp ?? ''))).toBe(
+      false
+    );
   });
 });

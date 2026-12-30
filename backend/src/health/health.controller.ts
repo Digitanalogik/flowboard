@@ -1,11 +1,27 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Controller,
+  Get,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  ApiOkResponse,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
-import { HealthDto, LivenessDto, ReadinessDto } from './health.dto';
+import {
+  DatabaseUnavailableDto,
+  HealthDto,
+  LivenessDto,
+  ReadinessDto,
+} from './health.dto';
 
 @ApiTags('health')
 @Controller('health')
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(private readonly dataSource: DataSource) {}
 
   @Get('live')
@@ -16,19 +32,45 @@ export class HealthController {
 
   @Get('ready')
   @ApiOkResponse({ type: ReadinessDto })
+  @ApiServiceUnavailableResponse({ type: DatabaseUnavailableDto })
   async ready(): Promise<ReadinessDto> {
-    await this.dataSource.query('SELECT 1');
+    await this.probeDatabase();
     return { status: 'ready', database: 'connected' };
   }
 
   @Get()
   @ApiOkResponse({ type: HealthDto })
+  @ApiServiceUnavailableResponse({ type: DatabaseUnavailableDto })
   async check(): Promise<HealthDto> {
-    await this.dataSource.query('SELECT 1');
+    await this.probeDatabase();
     return {
       status: 'ok',
       database: 'connected',
       timestamp: new Date().toISOString(),
     };
+  }
+
+  /**
+   * BL-13 / AUD-13: a database failure must surface as a controlled,
+   * sanitized `503` (`{ status: 'unavailable', database: 'disconnected' }`)
+   * so Kubernetes readiness probes and operators can distinguish an outage
+   * from a crash without parsing raw driver messages. The underlying error
+   * is logged server-side only; `/api/health/live` stays DB-independent.
+   */
+  private async probeDatabase(): Promise<void> {
+    try {
+      await this.dataSource.query('SELECT 1');
+    } catch (error) {
+      this.logger.error(
+        `Database health probe failed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+        error instanceof Error ? error.stack : undefined
+      );
+      throw new ServiceUnavailableException({
+        status: 'unavailable',
+        database: 'disconnected',
+      });
+    }
   }
 }
