@@ -1,23 +1,23 @@
 ## Outcome and scope
 
-- Tracking issue, BL/AUD IDs and dependencies
-- User-visible behavior, key decision, affected contracts and non-goals
-- Base and head SHAs, approved write set and any scope changes
+- Tracking issue, Wave (`Wave 0`–`4`), Track (`WS-1`–`WS-4`), `BL-*` / `AUD-*` IDs, and lifecycle tier (`Fast-Track` or `Full 8-Stage`)
+- User/integration-visible behavior, key architectural decision, affected OpenAPI/SQL/UX contracts, and non-goals
+- Base and head SHAs, approved write set, and confirmation that central registers (`ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, `CHANGELOG.md`) were left clean unless this is a wave bookkeeping PR
 
 ## Evidence
 
-| Acceptance or failure case | Command and environment | Observed result and evidence |
+| Acceptance, invariant, or adverse failure case | Command, port slot, and environment | Observed result and evidence |
 | --- | --- | --- |
-| Baseline and regression | | |
-| `make verify` | | |
-| Additional applicable checks | | |
+| Baseline reproduction & failing-then-passing regression | | |
+| `make check-roadmap` & `make verify` | | |
+| Applicable gates (PG 17 HTTP integration, `openapi:check`, Chromium viewports/keyboard, Compose `smoke-test.sh`, Kustomize render) | | |
 
-Distinguish mocks, browser with stubbed HTTP, real PostgreSQL, Compose runtime, manifest rendering and live deployment. Explain skipped or failed checks. Remove secrets and personal data.
+Clearly distinguish mocked unit tests, browser E2E with stubbed HTTP, real disposable PostgreSQL 17 integration, OpenAPI contract checks, read-only Compose container runtime, static Kustomize rendering, and live cluster execution. Explain any skipped or sandbox-blocked checks. Strip all secrets and personal data.
 
-## Risk and integration
+## Risk, compatibility & independent review
 
-- Rollback, data compatibility, known gaps and follow-up owner
-- Documentation and changelog, merge order and post-merge check
-- Independent reviewer and any additional human sign-off
+- Prior-binary / database migration rollback compatibility, data safety, known residual risks, and follow-up issue/owner
+- Technical docs updated (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`), merge order, and post-merge verification step
+- Independent reviewer identity (human or separate AI session) and any required human sign-off (migrations, data loss, DnD state machine, AuthN/AuthZ/Ingress, K8s security, CI permissions)
 
-Reviewer records a separate verdict with reviewed SHAs, independent checks, adverse case, findings and residual risk. Recheck after changes.
+**Reviewer verdict (`APPROVE` or `REQUEST CHANGES`):** Reviewer records a separate comment with reviewed base/head SHAs, detached worktree verification commands run, independent adverse probe tested, findings, and residual risk. Renew independent review after any code change or rebase.

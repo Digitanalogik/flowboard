@@ -1,10 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 
-const read = name =>
-  readFileSync(new URL(`../docs/${name}.md`, import.meta.url), 'utf8');
-const roadmap = read('ROADMAP_BACKLOG');
-const audit = read('AUDIT_REPORT');
+const readRepoFile = relativePath =>
+  readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
+
+const roadmap = readRepoFile('docs/ROADMAP_BACKLOG.md');
+const audit = readRepoFile('docs/AUDIT_REPORT.md');
+
+const checkedDocs = [
+  'AGENTS.md',
+  'README.md',
+  'KUBERNETES.md',
+  'CHANGELOG.md',
+  'docs/ROADMAP_BACKLOG.md',
+  'docs/AUDIT_REPORT.md',
+  'docs/KNOWLEDGE_MAP.md',
+  'docs/WORKTREE_WORKFLOW.md',
+  '.agents/skills/worktree-ops/SKILL.md',
+];
+
+function splitMarkdownRow(line) {
+  return line.split(/(?<!\\)\|/).map(cell => cell.replace(/\\\|/g, '|').trim());
+}
 
 // The first cell is the stable ID. Keep the two registers in Markdown.
 function register(text, prefix, columns) {
@@ -12,7 +29,7 @@ function register(text, prefix, columns) {
   const row = new RegExp(`^\\s*\\|\\s*${prefix}-`);
   for (const line of text.split('\n')) {
     if (!row.test(line)) continue;
-    const [, id, ...fields] = line.split('|').map(cell => cell.trim());
+    const [, id, ...fields] = splitMarkdownRow(line);
     assert.match(id, new RegExp(`^${prefix}-[0-9]{2,}$`));
     assert(!rows.has(id), `Duplicate ${id}`);
     assert.equal(fields.pop(), '', `Missing closing pipe in ${id}`);
@@ -22,6 +39,13 @@ function register(text, prefix, columns) {
   }
   assert(rows.size, `Missing ${prefix} register`);
   return rows;
+}
+
+function priorityOrder(rank) {
+  if (rank === 'DONE') return 0;
+  const match = /^P([0-3]) [SML]$/.exec(rank);
+  assert(match, `Invalid rank ${rank}`);
+  return Number(match[1]) + 1;
 }
 
 const items = register(roadmap, 'BL', 6);
@@ -35,17 +59,24 @@ function check(id, chain = []) {
   if (checked.has(id)) return;
   assert(!chain.includes(id), `Cycle: ${[...chain, id].join(' -> ')}`);
   const [rank, stream, after, evidence] = items.get(id);
-  assert.match(rank, /^(DONE|P[0-3] [SML])$/, `Invalid rank for ${id}`);
-  if (rank !== 'DONE') assert.match(stream, /^WS-\d+$/, `No stream for ${id}`);
+  const itemPriority = priorityOrder(rank);
+  if (rank === 'DONE') {
+    assert.equal(stream, 'Core', `Expected Core stream for DONE item ${id}`);
+  } else {
+    assert.match(
+      stream,
+      /^WS-[1-4]$/,
+      `Invalid track ${stream} for ${id} (expected WS-1..WS-4)`
+    );
+  }
   for (const dependency of refs(after)) {
     check(dependency, [...chain, id]);
-    if (rank === 'DONE') {
-      assert.equal(
-        items.get(dependency)[0],
-        'DONE',
-        `${id} precedes ${dependency}`
-      );
-    }
+    const [depRank] = items.get(dependency);
+    const depPriority = priorityOrder(depRank);
+    assert(
+      depPriority <= itemPriority,
+      `Priority inversion: ${id} (${rank}) -> ${dependency} (${depRank})`
+    );
   }
   for (const ref of refs(evidence)) {
     assert(findings.has(ref), `Unknown finding ${ref} in ${id}`);
@@ -58,10 +89,14 @@ for (const id of items.keys()) check(id);
 for (const ref of findings.keys()) {
   assert(covered.has(ref), `No backlog owner for ${ref}`);
 }
-for (const id of (roadmap + audit).match(/\b(?:BL|AUD)-\d+\b/g) ?? []) {
-  const rows = id.startsWith('BL-') ? items : findings;
-  assert(rows.has(id), `Unknown reference ${id}`);
+for (const docPath of checkedDocs) {
+  const content = readRepoFile(docPath);
+  for (const id of content.match(/\b(?:BL|AUD)-\d+\b/g) ?? []) {
+    const rows = id.startsWith('BL-') ? items : findings;
+    assert(rows.has(id), `Unknown reference ${id} in ${docPath}`);
+  }
 }
 console.log(
-  `Checked ${items.size} backlog items and ${findings.size} findings.`
+  `Checked ${items.size} backlog items, ${findings.size} findings, ` +
+    `and ${checkedDocs.length} documents.`
 );
