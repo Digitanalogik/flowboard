@@ -17,8 +17,8 @@ For deeper context, see:
 
 Flowboard is a compact, production-shaped Kanban web application (`36` production source files, `4,327` LOC excluding test specs):
 
-- **Backend (`backend/`):** NestJS 11, TypeORM 0.3, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
-- **Frontend (`frontend/`):** React 19, TypeScript 5.9, Vite 7, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
+- **Backend (`backend/`):** NestJS 12.8.0, TypeORM 0.3, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
+- **Frontend (`frontend/`):** React 19.3, TypeScript 5.9, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
 - **Infra (`compose.yaml`, `kubernetes/`):** Docker Compose for local development/evaluation; security-hardened Kustomize manifests (`kubernetes/base`, `kubernetes/overlays/lan-nodeport`) for a local kubeadm LAN cluster (`http://10.15.10.4:30080`).
 
 ### Baseline, release gates & trust posture
@@ -39,7 +39,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 ├── AGENTS.md                    # You are here
 ├── README.md                    # Quick start, product rules, API & scope overview
 ├── KUBERNETES.md                # K8s build, secret, deploy, atomic backup/restore runbook
-├── CHANGELOG.md                 # Release history (currently 1.0.3 + [Unreleased])
+├── CHANGELOG.md                 # Release history (currently 1.0.4 + [Unreleased])
 ├── .github/workflows/ci.yml     # CI pipeline (backend, frontend/Playwright, Compose/K8s)
 ├── .agents/skills/worktree-ops/ # Antigravity skill for worktree commands & sandbox handoffs
 ├── Makefile                     # Root convenience commands (make verify, check-roadmap, e2e)
@@ -62,7 +62,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   │   ├── assignees/           # Assignees CRUD + safe unassign-on-delete
 │   │   └── tasks/               # Tasks CRUD, move, archive, restore
 │   ├── test/                    # Jest unit tests (+ integration/ in BL-09)
-│   └── Dockerfile               # [WS-4] Multi-stage Node 24 Alpine, non-root (1000:1000)
+│   └── Dockerfile               # [WS-4] Multi-stage Node 26 Alpine, non-root (1000:1000)
 ├── frontend/                    # [WS-3: src/**, e2e/** | WS-4: nginx.conf, Dockerfile]
 │   ├── src/
 │   │   ├── main.tsx             # React root + QueryClient + BrowserRouter
@@ -77,7 +77,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   │   └── components/          # KanbanColumn, TaskCard, TaskForm, Managers, Modal, Toast
 │   ├── e2e/board.spec.ts        # Playwright Chromium drag-and-drop suite (HTTP stubbed)
 │   ├── nginx.conf               # SPA fallback + /api proxy + security headers
-│   └── Dockerfile               # Multi-stage Node 24 build -> nginx-unprivileged:1.29
+│   └── Dockerfile               # Multi-stage Node 26 build -> nginx-unprivileged:1.29
 └── kubernetes/                  # [WS-4]
     ├── base/                    # Restricted PSS namespace, Deployments, StatefulSet, NetworkPolicies
     ├── overlays/lan-nodeport/   # NodePort 30080 + LAN CORS origin + pinned image tags
@@ -88,7 +88,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 
 ## 3. Standard Commands & Verification
 
-Use the root `Makefile` (`make verify`, `make check-roadmap`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **24** for parity with Dockerfiles and CI.
+Use the root `Makefile` (`make verify`, `make check-roadmap`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **26** for parity with Dockerfiles and CI.
 
 ### Backend (`cd backend`)
 
@@ -175,7 +175,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 
 ### Infrastructure, Backup/Restore & Container Security
 
-1. **Port & immutable tag contract:** Frontend `3000`, Backend `8080`, PostgreSQL `5432`, LAN NodePort `30080`. Never mutate an existing release tag (`1.0.3`); bump tags atomically across packages, Compose, Kustomize, and `CHANGELOG.md`.
+1. **Port & immutable tag contract:** Frontend `3000`, Backend `8080`, PostgreSQL `5432`, LAN NodePort `30080`. Never mutate an existing release tag (`1.0.4`); bump tags atomically across packages, Compose, Kustomize, and `CHANGELOG.md`.
 2. **Restricted PSS & Compose parity:** Keep all workloads compliant with `pod-security.kubernetes.io/enforce: restricted` (non-root, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `readOnlyRootFilesystem: true`, `RuntimeDefault` seccomp, `automountServiceAccountToken: false`) and mirror read-only/dropped-capability constraints in `compose.yaml` (`BL-38`).
 3. **Single-replica migration rule & atomic restore:** Keep `flowboard-backend` at `replicas: 1` with `strategy: Recreate` while migrations run in its init container. Database restores MUST run with `pg_restore --single-transaction --exit-on-error` (`-1 -e`, `BL-33`). Never commit `.env`, `kubernetes/secret.yaml`, or `.dump` files.
 
@@ -184,7 +184,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 ## 5. Code Style & Working Conventions
 
 - **Formatting:** Prettier (`singleQuote: true`, `semi: true`, `trailingComma: "es5"`, `printWidth: 80`, `arrowParens: "avoid"`, `endOfLine: "lf"`) across source, tests, E2E specs, configs, and scripts (`BL-35`).
-- **TypeScript:** `strict: true` everywhere; Node 24 target. Avoid non-null assertions (`!`) and `any`.
+- **TypeScript:** `strict: true` everywhere; Node 26 target. Avoid non-null assertions (`!`) and `any`.
 - **UI styling & notifications:** Semantic CSS custom properties in `frontend/src/styles.css` (`:root` / `:root[data-theme='dark']`), respecting `@media (prefers-reduced-motion: reduce)`. Use `ToastProvider` (`role="alert"` on errors, `BL-40`) rather than layout-shifting banners above `.board`.
 - **Language:** Keep all code, comments, UI strings, and technical docs in English; commit messages may be concise English or Finnish matching maintainer style.
 

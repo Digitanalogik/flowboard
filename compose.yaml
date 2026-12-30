@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
 
   backend:
-    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-backend:${IMAGE_TAG:-1.0.3}
+    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-backend:${IMAGE_TAG:-1.0.4}
     build: ./backend
     environment:
       NODE_ENV: production
@@ -45,7 +45,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-frontend:${IMAGE_TAG:-1.0.3}
+    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-frontend:${IMAGE_TAG:-1.0.4}
     build: ./frontend
     ports:
       - "${FRONTEND_PORT:-3000}:3000"

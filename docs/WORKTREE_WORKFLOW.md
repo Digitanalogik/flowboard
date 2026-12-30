@@ -74,7 +74,7 @@ test -e .env || install -m 600 .env.example .env
 make install && make verify
 ```
 
-Use Node.js **24** for parity with Dockerfiles and CI. Supply disposable local credentials before booting containers; never copy production or shared secrets into worktrees.
+Use Node.js **26** for parity with Dockerfiles and CI. Supply disposable local credentials before booting containers; never copy production or shared secrets into worktrees.
 
 ### Host port & Compose slot matrix
 

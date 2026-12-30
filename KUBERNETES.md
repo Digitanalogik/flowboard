@@ -60,7 +60,7 @@ If `kubectl get storageclass` shows no `(default)` class, add `storageClassName`
 
 ## Upgrade boundary & legacy `kanban` PVC caveat
 
-The commands below describe the pinned `1.0.3` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.4`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
+The commands below describe the pinned `1.0.4` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.5`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
 
 **Critical upgrade warning (`AUD-28`, `AUD-38`):**
 
@@ -75,32 +75,32 @@ Run from the repository root. The exact image names and tags must match the over
 Using Podman:
 
 ```bash
-podman build -t localhost/digitanalogik/flowboard-backend:1.0.3 ./backend
-podman build -t localhost/digitanalogik/flowboard-frontend:1.0.3 ./frontend
+podman build -t localhost/digitanalogik/flowboard-backend:1.0.4 ./backend
+podman build -t localhost/digitanalogik/flowboard-frontend:1.0.4 ./frontend
 podman save --format docker-archive --multi-image-archive \
-  -o /tmp/flowboard-images-1.0.3.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.3 \
-  localhost/digitanalogik/flowboard-frontend:1.0.3
+  -o /tmp/flowboard-images-1.0.4.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.4 \
+  localhost/digitanalogik/flowboard-frontend:1.0.4
 ```
 
 Docker can be used equivalently:
 
 ```bash
-docker build -t localhost/digitanalogik/flowboard-backend:1.0.3 ./backend
-docker build -t localhost/digitanalogik/flowboard-frontend:1.0.3 ./frontend
-docker save -o /tmp/flowboard-images-1.0.3.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.3 \
-  localhost/digitanalogik/flowboard-frontend:1.0.3
+docker build -t localhost/digitanalogik/flowboard-backend:1.0.4 ./backend
+docker build -t localhost/digitanalogik/flowboard-frontend:1.0.4 ./frontend
+docker save -o /tmp/flowboard-images-1.0.4.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.4 \
+  localhost/digitanalogik/flowboard-frontend:1.0.4
 ```
 
 Import the archive on **every schedulable node**. For the current single-node containerd setup:
 
 ```bash
-sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.3.tar
-sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.3'
+sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.4.tar
+sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.4'
 ```
 
-The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.3`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
+The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.4`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
 ## 2. Create the namespace and database Secret
 

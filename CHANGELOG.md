@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+## 1.0.4 — 2026-12-30
+
+- Infrastructure upgrade: Node.js 26 (`node:26-alpine` Dockerfiles, CI, `.nvmrc`, package `engines`), NestJS 12.8.0 (`@nestjs/swagger` 12.2.0, `@nestjs/typeorm` 12.0.4, `@nestjs/cli` 12.1.0, TypeScript 6), React 19.3.1, and Vite 8.4.6 (Vitest 5.1.2, `@vitejs/plugin-react` 6.4.0). Backend Jest runs with `NODE_OPTIONS=--experimental-vm-modules` so the ESM-only NestJS 12 packages load natively while ts-jest retains full type checking. Bump image tags atomically to `1.0.4` across packages, Compose, and Kustomize.
 - Upgrade PostgreSQL from 17 to 19 (`postgres:19-alpine`) in Docker Compose and the Kubernetes StatefulSet. A major-version change requires a fresh database volume/PVC; existing PostgreSQL 17 data directories are not reusable. PostgreSQL 18+ images use a major-version data directory (`/var/lib/postgresql/19/docker`), so the Compose volume now mounts at `/var/lib/postgresql`.
 - Rebrand packages (`flowboard-backend`, `flowboard-frontend`), default database/volume names (`flowboard`, `flowboard_app`, `flowboard-data`), and container image prefix (`localhost/digitanalogik`).
 - Restore green frontend production build and zero-warning backend/frontend ESLint checks; remove orphaned refactoring files, legacy `.eslintignore` files, and stray `frontend/test-file.ts`.
