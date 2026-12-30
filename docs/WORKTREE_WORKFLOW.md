@@ -153,7 +153,7 @@ Both implementer and reviewer record actual commands, versions, pass/fail/blocke
 | --- | --- |
 | Any | Scope diff and untracked files, invariants in AGENTS §4, rollback, secrets check, acceptance and failure evidence. `make verify` covers roadmap consistency, format, lint, builds, Jest, Vitest and Compose syntax. |
 | Frontend interaction, layout, DnD or keyboard | `CI=1 make e2e` with Chromium installed, relevant viewport, focus and failure cases. Browser HTTP is stubbed. |
-| Database, migrations, queries or API | Real disposable PostgreSQL 17 and HTTP contract probes. Verify actual rows, statuses and rollback. For ordering use independent clients. BL-09 tracks the missing automated harness. |
+| Database, migrations, queries or API | Real disposable PostgreSQL 19 and HTTP contract probes. Verify actual rows, statuses and rollback. For ordering use independent clients. BL-09 tracks the missing automated harness. |
 | Proxy, containers or Kubernetes | Exercise affected images and routes. Render both Kustomize targets per CI, check ports, images, Restricted PSS, NetworkPolicies and migration ownership. Distinguish rendering, disposable smoke and live verification. The smoke script creates and deletes data. |
 
 With authorization, push the **feature branch** using `git push -u origin HEAD` and open its PR against main. A feature push alone does not trigger the current workflow. If rewriting an already published personal branch is necessary, coordinate first and use an explicit expected remote SHA with `--force-with-lease`. Never force main or overwrite a collaborator's work.

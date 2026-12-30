@@ -15,7 +15,7 @@ For deeper context, see:
 ## 1. Project Snapshot
 
 Flowboard is a single-workspace Kanban web application:
-- **Backend (`backend/`):** NestJS 11, TypeORM 0.3, PostgreSQL 17, `class-validator`, Swagger (`/api/docs`), Helmet. Runs on port **8080**.
+- **Backend (`backend/`):** NestJS 11, TypeORM 0.3, PostgreSQL 19, `class-validator`, Swagger (`/api/docs`), Helmet. Runs on port **8080**.
 - **Frontend (`frontend/`):** React 19, TypeScript 5.9, Vite 7, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
 - **Infra (`compose.yaml`, `kubernetes/`):** Docker Compose for local development/evaluation; security-hardened Kustomize manifests (`kubernetes/base`, `kubernetes/overlays/lan-nodeport`) for a local kubeadm LAN cluster (`http://10.15.10.4:30080`).
 
@@ -37,7 +37,7 @@ Phase 0 housekeeping landed in `4a642cb` (BL-01–BL-05 and BL-20). See [current
 ├── .agents/skills/worktree-ops/ # Antigravity skill for worktree commands & sandbox handoffs
 ├── Makefile                     # Root convenience commands (make verify, build, lint, test)
 ├── scripts/check-roadmap.mjs    # Backlog and audit consistency
-├── compose.yaml                 # Local stack: postgres:17-alpine + backend + frontend
+├── compose.yaml                 # Local stack: postgres:19-alpine + backend + frontend
 ├── .env.example                 # Template env vars (never commit .env)
 ├── docs/
 │   ├── KNOWLEDGE_MAP.md         # Architecture, DB schema, API, DnD, infra reference

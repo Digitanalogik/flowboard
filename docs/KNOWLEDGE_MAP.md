@@ -18,7 +18,7 @@ Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
   └── Reverse proxy: /api/* ──► Backend (NestJS :8080)
                                     │  TypeORM (pg driver)
                                     ▼
-                                PostgreSQL 17 (:5432)
+                                PostgreSQL 19 (:5432)
                                 (named volume / 10Gi RWO PVC)
 ```
 
@@ -205,7 +205,7 @@ This is the most intricate subsystem in the repository and has strong test cover
 ## 5. Infrastructure & Deployment Map
 
 ### Docker (`compose.yaml`, `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`)
-- **Database:** `docker.io/library/postgres:17-alpine`, persistent named volume `flowboard-data`, `pg_isready` healthcheck, bound to `127.0.0.1:5432`.
+- **Database:** `docker.io/library/postgres:19-alpine`, persistent named volume `flowboard-data`, `pg_isready` healthcheck, bound to `127.0.0.1:5432`.
 - **Backend image (`localhost/digitanalogik/flowboard-backend:1.0.3`):** Multi-stage `node:24-alpine` build; runtime runs `npm ci --omit=dev`, user `1000:1000`, exposes `8080`, runs migrations then `node dist/main.js`.
 - **Frontend image (`localhost/digitanalogik/flowboard-frontend:1.0.3`):** Multi-stage `node:24-alpine` build → `docker.io/nginxinc/nginx-unprivileged:1.29-alpine`, user `101:101`, exposes `3000`, `wget` healthcheck.
 - **Nginx (`frontend/nginx.conf`):** Security headers (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, `CSP`), `/api/` proxy to `http://backend:8080/api/`, SPA fallback `try_files $uri $uri/ /index.html`, 7-day immutable caching for static extensions (note: contains regex precedence bug documented in `docs/AUDIT_REPORT.md` `AUD-05`).
@@ -214,7 +214,7 @@ This is the most intricate subsystem in the repository and has strong test cover
 - **Namespace:** `flowboard` with Pod Security Admission (`enforce`/`audit`/`warn`: `restricted`).
 - **Config & Secrets:** Kustomize hashed ConfigMap `flowboard-backend-config`; external Secret `flowboard-database` (`DB_PASSWORD`, never committed).
 - **Workloads:**
-  - `StatefulSet/flowboard-database`: 1 replica, `postgres:17-alpine`, UID/GID `999`, `readOnlyRootFilesystem: true`, `10Gi` `ReadWriteOnce` PVC (`Retain` on delete/scale), `emptyDir` for `/var/run/postgresql` and `/tmp`.
+  - `StatefulSet/flowboard-database`: 1 replica, `postgres:19-alpine`, UID/GID `999`, `readOnlyRootFilesystem: true`, `10Gi` `ReadWriteOnce` PVC (`Retain` on delete/scale), `emptyDir` for `/var/run/postgresql` and `/tmp`.
   - `Deployment/flowboard-backend`: 1 replica, `strategy: Recreate`, init container `database-migration`, UID/GID `1000`, `readOnlyRootFilesystem: true`, startup/readiness/liveness probes on `/api/health/{live,ready}`.
   - `Deployment/flowboard-frontend`: 1 replica, UID/GID `101`, `readOnlyRootFilesystem: true`, `emptyDir` for `/var/cache/nginx` and `/tmp`, probes on `/`.
 - **NetworkPolicies (`network-policies.yaml`):** Default-deny all Ingress/Egress + explicit allow for `kube-dns` (UDP/TCP 53), frontend ingress `:3000`, frontend→backend `:8080`, backend→database `:5432`.
