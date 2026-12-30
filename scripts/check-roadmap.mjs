@@ -12,9 +12,98 @@ export const checkedDocs = [
   'docs/ROADMAP_BACKLOG.md',
   'docs/AUDIT_REPORT.md',
   'docs/KNOWLEDGE_MAP.md',
+  'docs/FACTS.md',
+  'docs/DOC_DISTILLATION.md',
   'docs/WORKTREE_WORKFLOW.md',
   '.agents/skills/worktree-ops/SKILL.md',
 ];
+
+function splitRow(line) {
+  return line.split(/(?<!\\)\|/).map(cell => cell.replace(/\\\|/g, '|').trim());
+}
+
+function expandBraces(token) {
+  const match = /^(.*)\{([^{}]+)\}(.*)$/.exec(token);
+  if (!match) return [token];
+  return match[2]
+    .split(',')
+    .flatMap(part => expandBraces(match[1] + part.trim() + match[3]));
+}
+
+// Backticked repo paths in an item's `**Start:**` section.
+function startPaths(outcome) {
+  const start =
+    /\*\*Start:\*\*\s*([\s\S]*?)(?=\*\*Proceed:\*\*|$)/.exec(outcome)?.[1] ??
+    '';
+  const paths = [];
+  for (const match of start.matchAll(/`([^`]+)`/g)) {
+    const token = match[1].trim();
+    if (!/[./]/.test(token) || /\s/.test(token) || /^[a-z]+:/i.test(token)) {
+      continue;
+    }
+    paths.push(...expandBraces(token));
+  }
+  return [...new Set(paths)];
+}
+
+const overlaps = (a, b) => {
+  const [x, y] = [a.replace(/\/$/, ''), b.replace(/\/$/, '')];
+  return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`);
+};
+
+// What a distributed agent needs before claiming a slice: which rows have no
+// open blockers, which are still waiting, and which ready rows would collide
+// on the same files.
+export function frontier(roadmap) {
+  const items = new Map();
+  for (const line of roadmap.split('\n')) {
+    if (!/^\s*\|\s*BL-/.test(line)) continue;
+    const [, id, rank, stream, after, , outcome] = splitRow(line);
+    items.set(id, { id, rank, stream, after, outcome });
+  }
+  const done = new Set(
+    [...items.values()].filter(item => item.rank === 'DONE').map(i => i.id)
+  );
+  const depsOf = item => (item.after === '-' ? [] : item.after.split(', '));
+  const open = [...items.values()].filter(item => item.rank !== 'DONE');
+  const ready = open.filter(item => depsOf(item).every(d => done.has(d)));
+  const blocked = open
+    .filter(item => !ready.includes(item))
+    .map(item => ({
+      id: item.id,
+      needs: depsOf(item).filter(d => !done.has(d)),
+    }));
+  const writes = new Map(
+    ready.map(item => [item.id, startPaths(item.outcome)])
+  );
+  const collisions = [];
+  const ids = [...writes.keys()];
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      for (const a of writes.get(ids[i])) {
+        for (const b of writes.get(ids[j])) {
+          if (overlaps(a, b)) {
+            collisions.push({
+              a: ids[i],
+              b: ids[j],
+              path: a === b ? a : `${a} ~ ${b}`,
+            });
+          }
+        }
+      }
+    }
+  }
+  return {
+    ready: ready.map(item => ({
+      id: item.id,
+      rank: item.rank,
+      stream: item.stream,
+      writes: writes.get(item.id),
+    })),
+    blocked,
+    collisions,
+  };
+}
 
 export function validateRepo(
   root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -25,19 +114,13 @@ export function validateRepo(
   const roadmap = readRepoFile('docs/ROADMAP_BACKLOG.md');
   const audit = readRepoFile('docs/AUDIT_REPORT.md');
 
-  function splitMarkdownRow(line) {
-    return line
-      .split(/(?<!\\)\|/)
-      .map(cell => cell.replace(/\\\|/g, '|').trim());
-  }
-
   // The first cell is the stable ID. Keep the two registers in Markdown.
   function register(text, prefix, columns) {
     const rows = new Map();
     const row = new RegExp(`^\\s*\\|\\s*${prefix}-`);
     for (const line of text.split('\n')) {
       if (!row.test(line)) continue;
-      const [, id, ...fields] = splitMarkdownRow(line);
+      const [, id, ...fields] = splitRow(line);
       assert.match(id, new RegExp(`^${prefix}-[0-9]{2,}$`));
       assert(!rows.has(id), `Duplicate ${id}`);
       assert.equal(fields.pop(), '', `Missing closing pipe in ${id}`);
@@ -66,10 +149,16 @@ export function validateRepo(
     assert(items.has(id), `Unknown dependency ${[...chain, id].join(' -> ')}`);
     if (checked.has(id)) return;
     assert(!chain.includes(id), `Cycle: ${[...chain, id].join(' -> ')}`);
-    const [rank, stream, after, evidence] = items.get(id);
+    const [rank, stream, after, evidence, outcome] = items.get(id);
     const itemPriority = priorityOrder(rank);
     if (rank === 'DONE') {
       assert.equal(stream, 'Core', `Expected Core stream for DONE item ${id}`);
+      assert.equal(after, '-', `DONE item ${id} must not keep dependencies`);
+      assert.match(
+        outcome,
+        /`[0-9a-f]{7,40}`/,
+        `Missing merge SHA in DONE item ${id}`
+      );
     } else {
       assert.match(
         stream,
@@ -116,9 +205,29 @@ const isMain =
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
-  const { itemCount, findingCount, checkedDocCount } = validateRepo();
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const { itemCount, findingCount, checkedDocCount } = validateRepo(root);
   console.log(
     `Checked ${itemCount} backlog items, ${findingCount} findings, ` +
       `and ${checkedDocCount} documents.`
   );
+  const roadmap = readFileSync(join(root, 'docs/ROADMAP_BACKLOG.md'), 'utf8');
+  const { ready, blocked, collisions } = frontier(roadmap);
+  console.log(
+    `Ready now (${ready.length}): ` +
+      (ready.map(item => `${item.id} ${item.rank} ${item.stream}`).join(', ') ||
+        'none')
+  );
+  if (blocked.length) {
+    console.log(
+      `Blocked (${blocked.length}): ` +
+        blocked.map(item => `${item.id}<-${item.needs.join('+')}`).join(', ')
+    );
+  }
+  for (const collision of collisions) {
+    console.log(
+      `Write-path overlap among ready items: ${collision.a} ~ ${collision.b} ` +
+        `(${collision.path})`
+    );
+  }
 }

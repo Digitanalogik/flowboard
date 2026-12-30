@@ -2,7 +2,7 @@
 
 - Tracking issue, Wave (`Wave 0`–`4`), Track (`WS-1`–`WS-4`), `BL-*` / `AUD-*` IDs, and lifecycle tier (`Fast-Track` or `Full 8-Stage`)
 - User/integration-visible behavior, key architectural decision, affected OpenAPI/SQL/UX contracts, and non-goals
-- Base and head SHAs, approved write set, and confirmation that central registers (`ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, `CHANGELOG.md`) were left clean unless this is a wave bookkeeping PR
+- Base and head SHAs, approved write set, and register bookkeeping: this PR moves its own `BL-*` row to `Delivered` in `docs/ROADMAP_BACKLOG.md` with the merge SHA and a one-line outcome (or states why not — `L` split, wave-level rollup, or no backlog row); `AUDIT_REPORT.md` and `CHANGELOG.md` are left for batched rollups
 
 ## Evidence
 

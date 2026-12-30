@@ -10,22 +10,26 @@ For deeper context, see:
 - **Parallel Git worktree & review workflow:** [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md)
 - **Product & local setup guide:** [`README.md`](README.md)
 - **Kubernetes deployment guide:** [`KUBERNETES.md`](KUBERNETES.md)
+- **Generated facts:** [`docs/FACTS.md`](docs/FACTS.md) (source size, test counts, routes, runtime, release tags)
+- **Documentation model:** [`docs/DOC_DISTILLATION.md`](docs/DOC_DISTILLATION.md) (layers, facts checker, rollout)
+
+**Read budget.** Start with this file and `docs/FACTS.md`. Open `docs/KNOWLEDGE_MAP.md` for the code you are about to touch, and open the registers (`docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md`) for the IDs you are working on — they are historical evidence and plan records, not a description of `main`.
 
 ---
 
 ## 1. Project Snapshot
 
-Flowboard is a compact, production-shaped Kanban web application (`36` production source files, `4,327` LOC excluding test specs):
+Flowboard is a compact, production-shaped Kanban web application (current size, test inventory, route count, and release tag: [`docs/FACTS.md`](docs/FACTS.md)):
 
 - **Backend (`backend/`):** NestJS 12.8.0, TypeORM 1.1, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
 - **Frontend (`frontend/`):** React 19.3, TypeScript 7.1, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
 - **Infra (`compose.yaml`, `kubernetes/`):** Docker Compose for local development/evaluation; security-hardened Kustomize manifests (`kubernetes/base`, `kubernetes/overlays/lan-nodeport`) for a local kubeadm LAN cluster (`http://10.15.10.4:30080`).
 
-### Baseline, release gates & trust posture
+### Release state & trust posture
 
-Phase 0 housekeeping landed in `4a642cb` (`BL-01`–`BL-05` and `BL-20`), followed by the principal architectural review and empirical verification register (`AUD-01`–`AUD-48`). Inspect [current evidence](docs/AUDIT_REPORT.md) and [wave release gates](docs/ROADMAP_BACKLOG.md) before assuming a green runtime baseline:
+Phase 0 housekeeping (`BL-01`–`BL-05`, `BL-20`) landed in `4a642cb`, followed by the architectural review and empirical verification register (`AUD-01`–`AUD-48`) in [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md). Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) are recorded with merge SHAs in the `Delivered` table of [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md); the open items live in that file's Wave 2–4 tables. A finding in the audit register counts as resolved when its owning `BL-*` row is `DONE`.
 
-- **Trusted-LAN release gate (`Wave 0`–`Wave 1`):** `make verify` currently excludes browser E2E and real container smoke (`BL-38`); real PostgreSQL 19 integration tests now run in a dedicated CI job via the `BL-09` harness (`npm run test:integration`, see `docs/KNOWLEDGE_MAP.md` §6), outside `make verify`. Hold the next release until all `P0` data-integrity, ordering, keyboard, advisory, and upgrade gates pass.
+- **Trusted-LAN gate (`Wave 0`–`Wave 1`):** delivered. `make verify` does **not** include browser E2E, real container smoke, or the PostgreSQL 19 integration harness (`npm run test:integration`, CI job `backend-integration`) — run those explicitly for the surfaces you touch, and re-run full CI plus a clean Compose install on the candidate immutable tag before cutting a release.
 - **Public-Internet & M2M launch gate (`Wave 4`):** Flowboard currently has **no authentication or authorization** (`AUD-29`). Never expose Flowboard beyond localhost or a firewalled trusted LAN until `BL-42` (TLS/Ingress, explicit `TRUST_PROXY`, rate limiting) and `BL-27` (OIDC/session AuthN + default-deny `RequestPrincipal` guard) pass negative-access verification (`BL-43` adds scoped M2M API tokens; `BL-44` defines the PostgreSQL RLS multi-workspace seam).
 
 ---
@@ -88,7 +92,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 
 ## 3. Standard Commands & Verification
 
-Use the root `Makefile` (`make verify`, `make check-roadmap`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **26** for parity with Dockerfiles and CI.
+Use the root `Makefile` (`make verify`, `make check-roadmap`, `make docs-check`, `make openapi-check`, `make test-worktree`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **26** for parity with Dockerfiles and CI.
 
 ### Backend (`cd backend`)
 
@@ -196,7 +200,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 1. **Before coding:** Inspect [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md), [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md), and [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md). Check open issues and PRs. Confirm the assigned track (`WS-1`–`WS-4`), owner, independent reviewer, base SHA, exact write set, lifecycle tier, and host port slot in the [workstream issue](.github/ISSUE_TEMPLATE/workstream.md).
 2. **Use isolated Git worktrees & isolated `node_modules`:** Never develop concurrently in the primary `main` checkout. Create `../Kanban-worktrees/<slug>` on branch `ws/<slug>`, run `make install` (`npm ci`, never symlinking `node_modules` across worktrees) and `make verify`, and follow the **Two-Tier Lifecycle** (Fast-Track combined Stage 1–3 note for eligible single-track `S` fixes; Full 8-Stage Lifecycle for `M`/`L`, migrations, OpenAPI contracts, DnD, Auth, and K8s).
 3. **Mandatory independent review on 100% of PRs:** Every slice—including trivial Fast-Track fixes—MUST be reviewed in a detached checkout by a human or fresh AI session other than the implementer. Attach the [PR review handoff](.github/pull_request_template.md) and renew review after any change or rebase.
-4. **Batched central register bookkeeping (avoid Markdown conflicts):** Stay strictly inside your reserved write paths; only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`)—do **not** edit `ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, or `CHANGELOG.md` mid-wave; the coordinator batches register rollups at wave/release milestones.
+4. **Status bookkeeping (updated 2026-12-31):** Stay strictly inside your reserved write paths; only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`) in the **present tense**, without hand-typed counts (link [`docs/FACTS.md`](docs/FACTS.md) instead). A merging `S`/`M` slice moves **its own** row into the `Delivered` table of `docs/ROADMAP_BACKLOG.md` with the merge SHA and a one-line outcome; `AUDIT_REPORT.md` and `CHANGELOG.md` stay batched for wave/release checkpoints, as do wave-level rollups and `L` items. Run `make docs-check` after any documentation edit.
 5. **Test honestly:** Use `CI=1` plus the assigned `PLAYWRIGHT_PORT` (for example, `3100`) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
 6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
 7. **Antigravity (`agy`) terminal sandbox fallback:** Antigravity's OS sandbox blocks writes outside the active workspace plus `~/.ssh`, `.env`, external network (`git fetch`/`push`, `npm ci`), and `docker` sockets. Prefer running `agy` inside an already-bootstrapped worktree (`cd ../Kanban-worktrees/<slug> && agy`) or delegating via `Workspace: "share"` / `"branch"`. If **any** `git`, `worktree`, `.env`, `npm`, or `docker` command is blocked, **stop immediately** (never attempt workarounds), output the exact pre-filled host shell commands, and reference [`.agents/skills/worktree-ops/SKILL.md`](.agents/skills/worktree-ops/SKILL.md).

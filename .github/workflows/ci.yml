@@ -118,6 +118,8 @@ jobs:
         with:
           node-version: '26'
       - run: make check-roadmap
+      - run: make docs-check
+      - run: make test-worktree
       - name: Validate Docker Compose
         run: docker compose config --quiet
       - name: Ensure PyYAML for manifest validation

@@ -1,0 +1,498 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkedDocs } from './check-roadmap.mjs';
+
+export const FACTS_FILE = 'docs/FACTS.md';
+export const FACTS_START = '<!-- facts:start -->';
+export const FACTS_END = '<!-- facts:end -->';
+
+// Living documents that state present-tense facts. Historical registers
+// (ROADMAP_BACKLOG, AUDIT_REPORT, CHANGELOG) are snapshots and stay exempt.
+export const inventoryDocs = [
+  'AGENTS.md',
+  'README.md',
+  'docs/KNOWLEDGE_MAP.md',
+];
+
+const SOURCE_ROOTS = ['backend/src', 'frontend/src'];
+const SOURCE_EXT = /\.(?:ts|tsx|css)$/;
+const SOURCE_EXCLUDE = /(?:\.spec\.[cm]?[jt]sx?$|\/test\/|\.d\.ts$)/;
+const ROUTE_DECORATOR = /@(?:Get|Post|Patch|Put|Delete)\(/g;
+const COMPOSE_TAG = /flowboard-(?:backend|frontend):\$\{IMAGE_TAG:-([^}]+)\}/g;
+const KUSTOMIZE_TAG =
+  /localhost\/digitanalogik\/flowboard-(?:backend|frontend):([\w.-]+)/g;
+const MERGED_SLICE_BRANCH = /ws\/bl-?(\d{2})/gi;
+
+const posix = path => path.split(sep).join('/');
+const read = path => readFileSync(path, 'utf8');
+const readJson = path => JSON.parse(read(path));
+const countLines = text => (text.match(/\n/g) ?? []).length;
+const formatNumber = value => value.toLocaleString('en-US');
+const unique = values => [...new Set(values)];
+
+function walk(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === 'node_modules' || entry.name === 'dist'
+        ? []
+        : walk(full);
+    }
+    return [full];
+  });
+}
+
+// `it.each([...])` expands to one case per array item, so a source-level
+// count has to read the literal. Verified against Jest and Vitest totals.
+export function countTestCases(text) {
+  let cases = (text.match(/^[ \t]*(?:it|test)\s*\(/gm) ?? []).length;
+  for (const match of text.matchAll(/\b(?:it|test)\.each\s*\(\s*\[/g)) {
+    const open = match.index + match[0].length - 1;
+    const close = findClosingBracket(text, open);
+    if (close === -1) continue;
+    cases += countArrayItems(text.slice(open + 1, close));
+  }
+  return cases;
+}
+
+function findClosingBracket(text, open) {
+  let depth = 0;
+  let quote = null;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === '\\') index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '[') depth += 1;
+    else if (char === ']') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function countArrayItems(source) {
+  let items = 0;
+  let depth = 0;
+  let quote = null;
+  let hasContent = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quote) {
+      if (char === '\\') index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      hasContent = true;
+      continue;
+    }
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) depth -= 1;
+    if (char === ',' && depth === 0) {
+      if (hasContent) items += 1;
+      hasContent = false;
+      continue;
+    }
+    if (!/\s/.test(char)) hasContent = true;
+  }
+  return hasContent ? items + 1 : items;
+}
+
+function specInventory(root, pattern) {
+  const files = walk(join(root, 'backend'))
+    .concat(walk(join(root, 'frontend')))
+    .filter(file => pattern.test(posix(relative(root, file))));
+  const cases = files.reduce(
+    (sum, file) => sum + countTestCases(read(file)),
+    0
+  );
+  return { suites: files.length, cases };
+}
+
+export function collectFacts(root) {
+  const backend = readJson(join(root, 'backend/package.json'));
+  const frontend = readJson(join(root, 'frontend/package.json'));
+  const compose = read(join(root, 'compose.yaml'));
+  const kustomize = walk(join(root, 'kubernetes')).filter(file =>
+    /\.ya?ml$/.test(file)
+  );
+  const sourceFiles = SOURCE_ROOTS.flatMap(dir => walk(join(root, dir)))
+    .map(file => posix(relative(root, file)))
+    .filter(file => SOURCE_EXT.test(file) && !SOURCE_EXCLUDE.test(file))
+    .sort();
+  const routes = walk(join(root, 'backend/src'))
+    .filter(file => /\.controller\.ts$/.test(file))
+    .reduce(
+      (sum, file) => sum + [...read(file).matchAll(ROUTE_DECORATOR)].length,
+      0
+    );
+
+  return {
+    runtime: {
+      nvmrc: read(join(root, '.nvmrc')).trim(),
+      engines: {
+        backend: backend.engines?.node ?? '',
+        frontend: frontend.engines?.node ?? '',
+      },
+    },
+    release: {
+      backend: backend.version ?? '',
+      frontend: frontend.version ?? '',
+      compose: unique([...compose.matchAll(COMPOSE_TAG)].map(m => m[1])),
+      kustomize: unique(
+        kustomize.flatMap(file =>
+          [...read(file).matchAll(KUSTOMIZE_TAG)].map(m => m[1])
+        )
+      ),
+    },
+    source: {
+      files: sourceFiles.length,
+      loc: sourceFiles.reduce(
+        (sum, file) => sum + countLines(read(join(root, file))),
+        0
+      ),
+    },
+    tests: {
+      backendUnit: specInventory(root, /^backend\/test\/[^/]+\.spec\.ts$/),
+      backendIntegration: specInventory(
+        root,
+        /^backend\/test\/integration\/[^/]+\.spec\.ts$/
+      ),
+      frontendUnit: specInventory(root, /^frontend\/src\/.*\.spec\.tsx?$/),
+      e2e: specInventory(root, /^frontend\/e2e\/.*\.spec\.ts$/),
+    },
+    routes,
+  };
+}
+
+const code = value => `\`${value}\``;
+const joinList = values => (values.length ? values.join(', ') : 'none');
+const suiteLine = inventory => {
+  const suites = `${inventory.suites} suite${inventory.suites === 1 ? '' : 's'}`;
+  return `${suites}; ${formatNumber(inventory.cases)} cases`;
+};
+
+export function renderFacts(facts) {
+  const rows = [
+    [
+      'Runtime',
+      `Node ${code(facts.runtime.nvmrc)} (.nvmrc); engines.node ` +
+        `${code(facts.runtime.engines.backend)} backend, ` +
+        `${code(facts.runtime.engines.frontend)} frontend`,
+    ],
+    [
+      'Package versions',
+      `${code(`flowboard-backend`)} ${facts.release.backend}; ` +
+        `${code(`flowboard-frontend`)} ${facts.release.frontend}`,
+    ],
+    ['Compose image tag default', code(joinList(facts.release.compose))],
+    ['Kustomize image tags', code(joinList(facts.release.kustomize))],
+    [
+      'Production source',
+      `${facts.source.files} files; ${formatNumber(facts.source.loc)} LOC`,
+    ],
+    ['Backend unit tests', suiteLine(facts.tests.backendUnit)],
+    ['Backend integration tests', suiteLine(facts.tests.backendIntegration)],
+    ['Frontend unit tests', suiteLine(facts.tests.frontendUnit)],
+    ['Browser E2E', suiteLine(facts.tests.e2e)],
+    ['HTTP routes', String(facts.routes)],
+  ];
+  return [
+    '| Fact | Value |',
+    '| --- | --- |',
+    ...rows.map(([label, value]) => `| ${label} | ${value} |`),
+    '',
+  ].join('\n');
+}
+
+export function factsBlockOf(text) {
+  const start = text.indexOf(FACTS_START);
+  const end = text.indexOf(FACTS_END);
+  if (start === -1 || end === -1 || end < start) return null;
+  return text.slice(start + FACTS_START.length, end).trim();
+}
+
+export function writeFacts(root) {
+  const path = join(root, FACTS_FILE);
+  const block = [
+    FACTS_START,
+    renderFacts(collectFacts(root)).trim(),
+    FACTS_END,
+  ].join('\n');
+  const current = existsSync(path)
+    ? read(path)
+    : '# Flowboard crystallized facts\n';
+  const start = current.indexOf(FACTS_START);
+  const end = current.indexOf(FACTS_END);
+  const next =
+    start !== -1 && end > start
+      ? current.slice(0, start) + block + current.slice(end + FACTS_END.length)
+      : `${current.trimEnd()}\n\n${block}\n`;
+  writeFileSync(path, next);
+  return path;
+}
+
+function stripFencedCode(text) {
+  let fenced = false;
+  return text
+    .split('\n')
+    .map(line => {
+      if (/^\s*```/.test(line)) {
+        fenced = !fenced;
+        return '';
+      }
+      return fenced ? '' : line;
+    })
+    .join('\n');
+}
+
+export function brokenLinks(root, docs = checkedDocs) {
+  const issues = [];
+  for (const doc of docs) {
+    const lines = stripFencedCode(read(join(root, doc))).split('\n');
+    lines.forEach((line, index) => {
+      for (const match of line.matchAll(
+        /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
+      )) {
+        const target = match[1];
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
+        const [pathPart] = target.split('#');
+        if (!pathPart) continue;
+        const resolved = resolve(
+          root,
+          dirname(doc),
+          decodeURIComponent(pathPart)
+        );
+        if (!existsSync(resolved)) {
+          issues.push({ doc, line: index + 1, target });
+        }
+      }
+    });
+  }
+  return issues;
+}
+
+// Claims in living docs that duplicate a mechanically derivable fact.
+const inventoryPatterns = facts => [
+  {
+    label: 'production source files',
+    pattern: /`?(\d[\d,]*)`?\s+production source files?/g,
+    actual: facts.source.files,
+  },
+  {
+    label: 'production LOC',
+    pattern: /`?(\d[\d,]*)`?\s+LOC\b/g,
+    actual: facts.source.loc,
+  },
+  {
+    label: 'Node runtime major',
+    pattern: /Node\.js\s+\*\*(\d+)\*\*/g,
+    actual: Number(facts.runtime.nvmrc),
+  },
+];
+
+export function inventoryClaims(root, facts) {
+  const problems = [];
+  for (const doc of inventoryDocs) {
+    const lines = read(join(root, doc)).split('\n');
+    for (const { label, pattern, actual } of inventoryPatterns(facts)) {
+      lines.forEach((line, index) => {
+        for (const match of line.matchAll(
+          new RegExp(pattern.source, pattern.flags)
+        )) {
+          const claimed = Number(match[1].replace(/,/g, ''));
+          if (claimed !== actual) {
+            problems.push(
+              `${doc}:${index + 1} claims ${label} ${match[1]}; ` +
+                `the working tree has ${formatNumber(actual)}`
+            );
+          }
+        }
+      });
+    }
+  }
+  return problems;
+}
+
+const releaseClaims = [
+  {
+    doc: 'README.md',
+    pattern: /\|\s*`IMAGE_TAG`\s*\|\s*`([^`]+)`\s*\|/,
+  },
+  {
+    doc: 'docs/KNOWLEDGE_MAP.md',
+    pattern:
+      /\|\s*`IMAGE_PREFIX`\s*\/\s*`IMAGE_TAG`\s*\|[^|]*\|\s*`[^`]+`\s*\/\s*`([^`]+)`\s*\|/,
+  },
+];
+
+export function releaseTagClaims(root, facts) {
+  const problems = [];
+  const expected = facts.release.backend;
+  for (const { doc, pattern } of releaseClaims) {
+    const path = join(root, doc);
+    if (!existsSync(path)) continue;
+    const match = pattern.exec(read(path));
+    if (match && match[1] !== expected) {
+      problems.push(
+        `${doc} documents release tag ${match[1]}; packages and manifests ` +
+          `are at ${expected}`
+      );
+    }
+  }
+  return problems;
+}
+
+function deliveredIds(root) {
+  const roadmap = read(join(root, 'docs/ROADMAP_BACKLOG.md'));
+  return new Set(
+    [...roadmap.matchAll(/^\|\s*(BL-\d+)\s*\|\s*DONE\s*\|/gm)].map(m => m[1])
+  );
+}
+
+// Slice branches are named `ws/bl<nn>-<slug>`, so merged branch names are a
+// mechanical signal that a backlog row should have moved to Delivered.
+export function mergedNotDelivered(root) {
+  const delivered = deliveredIds(root);
+  let log = '';
+  try {
+    log = execFileSync(
+      'git',
+      ['-C', root, 'log', '--merges', '--format=%h %s'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+  } catch {
+    return [];
+  }
+  const found = new Map();
+  for (const line of log.split('\n')) {
+    const match = /^([0-9a-f]{7,40})\s+(.*)$/.exec(line);
+    if (!match) continue;
+    for (const branch of match[2].matchAll(MERGED_SLICE_BRANCH)) {
+      const id = `BL-${branch[1]}`;
+      if (!delivered.has(id) && !found.has(id)) {
+        found.set(id, match[1].slice(0, 7));
+      }
+    }
+  }
+  return [...found]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, sha]) => ({ id, sha }));
+}
+
+// Root markdown or tools/*.html that no checked document mentions.
+export function strayRootArtifacts(root) {
+  const corpus = [...checkedDocs, FACTS_FILE]
+    .filter(doc => existsSync(join(root, doc)))
+    .map(doc => read(join(root, doc)))
+    .join('\n');
+  const rootDocs = readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.(?:md|html)$/i.test(entry.name))
+    .map(entry => entry.name);
+  const toolPages = walk(join(root, 'tools')).map(file =>
+    posix(relative(root, file))
+  );
+  return [...rootDocs, ...toolPages].filter(
+    artifact => !checkedDocs.includes(artifact) && !corpus.includes(artifact)
+  );
+}
+
+export function checkDocs(root, { strict = false } = {}) {
+  const facts = collectFacts(root);
+  const errors = [];
+  const warnings = [];
+
+  for (const doc of checkedDocs) {
+    if (!existsSync(join(root, doc))) errors.push(`missing checked ${doc}`);
+  }
+
+  const factsPath = join(root, FACTS_FILE);
+  if (!existsSync(factsPath)) {
+    errors.push(`${FACTS_FILE} is missing`);
+  } else {
+    const block = factsBlockOf(read(factsPath));
+    if (block === null) errors.push(`${FACTS_FILE} has no facts block`);
+    else if (block !== renderFacts(facts).trim()) {
+      errors.push(`${FACTS_FILE} drifted from the working tree`);
+    }
+  }
+
+  const expectedTag = facts.release.backend;
+  const tagSources = [
+    ['frontend package version', facts.release.frontend],
+    ...facts.release.compose.map(value => ['compose IMAGE_TAG default', value]),
+    ...facts.release.kustomize.map(value => ['kustomize image tag', value]),
+  ];
+  for (const [label, value] of tagSources) {
+    if (value !== expectedTag) {
+      errors.push(
+        `release tag mismatch: ${label} is ${value}, ` +
+          `backend package version is ${expectedTag}`
+      );
+    }
+  }
+
+  errors.push(...releaseTagClaims(root, facts));
+  errors.push(...inventoryClaims(root, facts));
+  for (const issue of brokenLinks(root, checkedDocs)) {
+    errors.push(`${issue.doc}:${issue.line} links to missing ${issue.target}`);
+  }
+
+  for (const { id, sha } of mergedNotDelivered(root)) {
+    warnings.push(
+      `${id} merged in ${sha} but docs/ROADMAP_BACKLOG.md still lists it ` +
+        `as open (coordinator rollup pending)`
+    );
+  }
+  for (const artifact of strayRootArtifacts(root)) {
+    warnings.push(
+      `${artifact} is not referenced by any checked document ` +
+        `(document, archive, or delete it)`
+    );
+  }
+
+  return { facts, errors, warnings, strict };
+}
+
+const isMain =
+  process.argv[1] &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+
+if (isMain) {
+  const flags = new Set(process.argv.slice(2));
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  if (flags.has('--write')) {
+    console.log(`Wrote ${writeFacts(root)}`);
+  }
+  const report = checkDocs(root, { strict: flags.has('--strict') });
+  const { facts } = report;
+  console.log(
+    `Facts: ${facts.source.files} source files / ` +
+      `${formatNumber(facts.source.loc)} LOC, ` +
+      `${formatNumber(facts.tests.backendUnit.cases)} backend unit cases, ` +
+      `${formatNumber(facts.tests.backendIntegration.cases)} integration, ` +
+      `${formatNumber(facts.tests.frontendUnit.cases)} frontend unit, ` +
+      `${formatNumber(facts.tests.e2e.cases)} E2E, ` +
+      `${facts.routes} routes, tag ${facts.release.backend}`
+  );
+  for (const error of report.errors) console.error(`ERROR ${error}`);
+  for (const warning of report.warnings) console.error(`WARN  ${warning}`);
+  const failed =
+    report.errors.length > 0 || (report.strict && report.warnings.length > 0);
+  console.log(
+    `${report.errors.length} error(s), ${report.warnings.length} warning(s)`
+  );
+  process.exit(failed ? 1 : 0);
+}
