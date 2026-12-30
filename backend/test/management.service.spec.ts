@@ -178,6 +178,43 @@ describe('management transaction rules', () => {
     );
   });
 
+  it('updates only supplied assignee fields and returns the complete stored record', async () => {
+    const person = {
+      id: source.id,
+      name: 'Alex',
+      avatarColor: '#010203',
+      createdAt: new Date(1),
+      updatedAt: new Date(2),
+    };
+    const people = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      findOneBy: jest.fn().mockResolvedValue(person),
+    };
+    const manager = { getRepository: () => people };
+    const dataSource = {
+      transaction: (callback: (value: typeof manager) => unknown) =>
+        callback(manager),
+    } as unknown as DataSource;
+    const service = new AssigneesService(
+      {} as Repository<Assignee>,
+      dataSource
+    );
+
+    await expect(
+      service.update(person.id, { name: undefined, avatarColor: '#010203' })
+    ).resolves.toEqual(person);
+    expect(people.update.mock.calls).toStrictEqual([
+      [{ id: person.id }, { avatarColor: '#010203' }],
+    ]);
+    expect(people.findOneBy).toHaveBeenCalledWith({ id: person.id });
+    await expect(service.update(person.id, {})).resolves.toEqual(person);
+    expect(people.update).toHaveBeenCalledTimes(1);
+    people.findOneBy.mockResolvedValue(null);
+    await expect(service.update(person.id, {})).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+  });
+
   it('deleting an assignee locks FOR UPDATE, nulls assignment, bumps task version, and preserves tasks', async () => {
     const assigneeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const calls: Array<{ sql: string; params?: unknown[] }> = [];

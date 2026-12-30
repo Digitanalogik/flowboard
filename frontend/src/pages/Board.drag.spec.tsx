@@ -105,6 +105,7 @@ function task(
     priority: 'MEDIUM',
     dueDate: null,
     position,
+    version: 1,
     archivedAt: null,
     createdAt: '2026-09-29T12:00:00.000Z',
     updatedAt: '2026-09-29T12:00:00.000Z',
