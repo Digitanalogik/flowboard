@@ -25,7 +25,7 @@ Flowboard is a compact, production-shaped Kanban web application (`36` productio
 
 Phase 0 housekeeping landed in `4a642cb` (`BL-01`–`BL-05` and `BL-20`), followed by the principal architectural review and empirical verification register (`AUD-01`–`AUD-48`). Inspect [current evidence](docs/AUDIT_REPORT.md) and [wave release gates](docs/ROADMAP_BACKLOG.md) before assuming a green runtime baseline:
 
-- **Trusted-LAN release gate (`Wave 0`–`Wave 1`):** `make verify` currently excludes browser E2E, real PostgreSQL 19 integration (`BL-09`), and real container smoke (`BL-38`). Hold the next release until all `P0` data-integrity, ordering, keyboard, advisory, and upgrade gates pass.
+- **Trusted-LAN release gate (`Wave 0`–`Wave 1`):** `make verify` currently excludes browser E2E and real container smoke (`BL-38`); real PostgreSQL 19 integration tests now run in a dedicated CI job via the `BL-09` harness (`npm run test:integration`, see `docs/KNOWLEDGE_MAP.md` §6), outside `make verify`. Hold the next release until all `P0` data-integrity, ordering, keyboard, advisory, and upgrade gates pass.
 - **Public-Internet & M2M launch gate (`Wave 4`):** Flowboard currently has **no authentication or authorization** (`AUD-29`). Never expose Flowboard beyond localhost or a firewalled trusted LAN until `BL-42` (TLS/Ingress, explicit `TRUST_PROXY`, rate limiting) and `BL-27` (OIDC/session AuthN + default-deny `RequestPrincipal` guard) pass negative-access verification (`BL-43` adds scoped M2M API tokens; `BL-44` defines the PostgreSQL RLS multi-workspace seam).
 
 ---
@@ -61,7 +61,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   │   ├── states/              # Workflow columns CRUD + reorder + safe delete
 │   │   ├── assignees/           # Assignees CRUD + safe unassign-on-delete
 │   │   └── tasks/               # Tasks CRUD, move, archive, restore
-│   ├── test/                    # Jest unit tests (+ integration/ in BL-09)
+│   ├── test/                    # Jest unit tests + integration/ (BL-09 PG 19 harness)
 │   └── Dockerfile               # [WS-4] Multi-stage Node 26 Alpine, non-root (1000:1000)
 ├── frontend/                    # [WS-3: src/**, e2e/** | WS-4: nginx.conf, Dockerfile]
 │   ├── src/
@@ -96,6 +96,7 @@ Use the root `Makefile` (`make verify`, `make check-roadmap`, `make build`, `mak
 npm ci                       # Install exact lockfile deps (isolated per worktree)
 npm run build                # Compile NestJS -> dist/
 npm test                     # Jest unit tests (--runInBand, mocked repositories)
+npm run test:integration     # Jest suite on a disposable PG 19 database (INTEGRATION_DB_* env; docs/KNOWLEDGE_MAP.md §6)
 npm run lint                 # ESLint (src + test, --max-warnings 0)
 npm run format:check         # Prettier check
 npm run format               # Prettier write
@@ -132,7 +133,7 @@ kubectl kustomize kubernetes/overlays/lan-nodeport    # Render K8s manifests
 ### Minimum Verification Before Finishing a Task
 
 - **All tasks:** Run `make check-roadmap` and `make verify`.
-- **Backend / DB / OpenAPI changes:** `cd backend && npm run format:check && npm run lint && npm run build && npm test` **plus** real disposable PostgreSQL 19 HTTP/SQL verification (`BL-09`) and OpenAPI ↔ `frontend/src/types.ts` contract verification (`BL-39`).
+- **Backend / DB / OpenAPI changes:** `cd backend && npm run format:check && npm run lint && npm run build && npm test` **plus** the `BL-09` integration harness on a disposable PostgreSQL 19 database (`npm run test:integration`, see `docs/KNOWLEDGE_MAP.md` §6) and OpenAPI ↔ `frontend/src/types.ts` contract verification (`BL-39`).
 - **Frontend / UX / a11y changes:** `cd frontend && npm run format:check && npm run lint && npm run build && npm test`. For any drag-and-drop, responsive layout, modal, touch, or keyboard change, also run `CI=1 npm run test:e2e` across applicable viewports (`320×568` / `390×844` phone, `1024×600` palmbook, `768×1024` tablet, `1280×900`+ desktop).
 - **Docker / K8s / Nginx changes:** Validate YAML/Nginx syntax, verify port alignment (`3000` frontend, `8080` backend, `5432` DB, `30080` LAN NodePort), verify `localhost/digitanalogik` image prefix and Compose ↔ K8s `Restricted` PSS parity (`BL-38`), render Kustomize targets, and run `smoke-test.sh`.
 
