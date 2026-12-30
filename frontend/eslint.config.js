@@ -1,8 +1,31 @@
+import { defineConfig } from 'eslint/config';
+import html from '@html-eslint/eslint-plugin';
 import eslint from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 import reactHooks from 'eslint-plugin-react-hooks';
 
-export default [
+const typeScriptRules = {
+  '@typescript-eslint/no-unused-vars': 'error',
+  '@typescript-eslint/no-explicit-any': 'warn',
+  '@typescript-eslint/explicit-function-return-type': 'off',
+  '@typescript-eslint/explicit-module-boundary-types': 'off',
+  '@typescript-eslint/no-non-null-assertion': 'warn',
+  'no-console': 'warn',
+  'no-debugger': 'warn',
+};
+
+const configTypeScriptRules = {
+  ...typeScriptRules,
+  '@typescript-eslint/no-non-null-assertion': 'off',
+};
+
+const javaScriptRules = {
+  'no-console': ['error', { allow: ['log', 'error'] }],
+  'no-debugger': 'error',
+  'no-unused-vars': 'error',
+};
+
+export default defineConfig([
   {
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
@@ -16,23 +39,70 @@ export default [
       'react-hooks': reactHooks,
     },
     rules: {
-      '@typescript-eslint/no-unused-vars': 'error',
-      '@typescript-eslint/no-explicit-any': 'warn',
-      '@typescript-eslint/explicit-function-return-type': 'off',
-      '@typescript-eslint/explicit-module-boundary-types': 'off',
-      '@typescript-eslint/no-non-null-assertion': 'warn',
+      ...typeScriptRules,
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
-      'no-console': 'warn',
-      'no-debugger': 'warn',
-    },
-    settings: {
-      react: {
-        version: 'detect',
-      },
     },
   },
   {
-    ignores: ['dist/', 'build/', 'node_modules/', '*.d.ts', '.git/', '.github/'],
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: {
+        project: './tsconfig.e2e.json',
+      },
+    },
+    plugins: {
+      '@typescript-eslint': eslint,
+    },
+    rules: configTypeScriptRules,
   },
-];
+  {
+    files: ['vite.config.ts'],
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: {
+        project: './tsconfig.node.json',
+      },
+    },
+    plugins: {
+      '@typescript-eslint': eslint,
+    },
+    rules: configTypeScriptRules,
+  },
+  {
+    files: ['eslint.config.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+    },
+    rules: javaScriptRules,
+  },
+  {
+    files: ['**/*.html'],
+    plugins: { html },
+    language: 'html/html',
+    extends: ['html/recommended'],
+    rules: {
+      // Prettier owns spacing; retain its indentation and void-tag style here.
+      'html/indent': ['error', 2],
+      'html/no-extra-spacing-tags': 'off',
+      'html/require-closing-tags': ['error', { selfClosing: 'always' }],
+      // Browser-baseline enforcement is a separate product policy.
+      'html/use-baseline': 'off',
+    },
+  },
+  {
+    ignores: [
+      'dist/',
+      'build/',
+      'node_modules/',
+      'coverage/',
+      'playwright-report/',
+      'test-results/',
+      '*.d.ts',
+      '.git/',
+      '.github/',
+    ],
+  },
+]);

@@ -17,7 +17,7 @@ Browser (Desktop / Ultrabook / Tablet / 1024x600 Palmbook / Smartphone)
 Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
   ├── Static SPA assets (React 19 + React Router 7 + TanStack Query 5 + @dnd-kit)
   └── Reverse proxy: /api/* ──► Backend (NestJS 12.8.0 :8080)
-                                    │  TypeORM 0.3 (pg driver)
+                                    │  TypeORM 1.1 (pg driver)
                                     ▼
                                 PostgreSQL 19 (:5432)
                                 (named volume / 10Gi RWO PVC)
@@ -170,9 +170,9 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 
 | Layer                            | Runner & Location                                       | Current Baseline                                                                          | Planned Wave 0–2 Expansion                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | 44 `BL-*` & 48 `AUD-*` items, DAG cycles, monotonic priority rules, cross-doc refs        | `BL-35` adds full-repo lint/format gates; `BL-39` adds `openapi:check` DTO ↔ `types.ts` parity                                                             |
+| Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | 44 `BL-*` & 48 `AUD-*` items, 10 checked documents, DAG cycles, monotonic priority rules, cross-doc refs        | `BL-35` provides full-repo lint/format gates; `BL-39` adds `openapi:check` DTO ↔ `types.ts` parity                                                             |
 | Backend unit                     | Jest (`backend/test/*.spec.ts`)                         | 2 suites, 10 mocked-repo tests                                                            | Kept fast for pure validation/domain unit logic                                                                                                            |
 | Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | None committed yet (`AUD-08`)                                                             | **`BL-09`** lands disposable PG 19 harness in CI; **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs               |
 | Frontend unit & component        | Vitest + RTL (`frontend/src/**/*.spec.{ts,tsx}`)        | 3 suites, 17 tests (filters, pure DnD, mocked-dnd `Board`)                                | **`BL-08`**, **`BL-15`**, **`BL-16`**, **`BL-19`** add editor, modal focus-trap, overdue timezone, archive, and manager specs                              |
-| Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | 10 DnD/frame-stability scenarios (stubbed HTTP; `AUD-26` intermittent on keyboard pickup) | **`BL-35`** adds `PLAYWRIGHT_PORT`; **`BL-31`** fixes 10× keyboard gate; **`BL-40`**, **`BL-14`**, **`BL-19`** add phone/palmbook/tablet a11y & CRUD flows |
+| Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | 10 DnD/frame-stability scenarios (stubbed HTTP; `AUD-26` intermittent on keyboard pickup) | **`BL-35`** provides `PLAYWRIGHT_PORT` isolation; **`BL-31`** fixes 10× keyboard gate; **`BL-40`**, **`BL-14`**, **`BL-19`** add phone/palmbook/tablet a11y & CRUD flows |
 | Full-stack container smoke       | `kubernetes/scripts/smoke-test.sh`                      | 6 live checks (manual only today, `AUD-44`)                                               | **`BL-38`** runs automatically in GitHub Actions against read-only Compose containers on every PR                                                          |

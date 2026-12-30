@@ -74,6 +74,28 @@ test -e .env || install -m 600 .env.example .env
 make install && make verify
 ```
 
+### Worktree helper
+
+From the hub or any existing worktree, the helper wraps the same safety rules:
+
+```bash
+make ws-new SLUG=bl29-targeted-patch SLOT=1
+make ws-list
+make ws-review SLUG=bl29-targeted-patch SHA="$(git rev-parse HEAD)" WS_FLAGS=--no-verify
+make ws-rm SLUG=bl29-targeted-patch
+```
+
+The helper uses the documented DB host ports `5532`–`5832`, leaving primary
+`5432` reserved. `WS_FLAGS=--no-verify` skips only `make verify`; `make install`
+still runs. Use `./scripts/worktree.sh new <slug> --print-path` for path-only stdout, and
+`eval "$(./scripts/worktree.sh env)"` to load slot exports. Lifecycle mutations
+use a repository-wide lock to serialize slot reservation. Removal refuses dirty
+worktrees, detached heads that are not reachable from a persistent Git ref, and
+Compose metadata that does not match the target. Use `rm review-<slug>` (or
+`make ws-rm SLUG=review-<slug>`) for a review checkout; `rm <slug>` never falls
+back to a review checkout. A failed Compose teardown keeps the checkout and its
+slot reservation; safe branch deletion is still used.
+
 Use Node.js **26** for parity with Dockerfiles and CI. Supply disposable local credentials before booting containers; never copy production or shared secrets into worktrees.
 
 ### Host port & Compose slot matrix
@@ -99,7 +121,7 @@ docker compose --env-file .env.example config --quiet
 docker compose config --images
 ```
 
-- **Playwright port isolation:** Until `BL-35` lands `PLAYWRIGHT_PORT` parameterization, reserve host port `3000` exclusively and always pass `CI=1 make e2e` (without `CI=1`, `playwright.config.ts` sets `reuseExistingServer: true` and can silently test another checkout's server). Once `BL-35` merges, run `CI=1 PLAYWRIGHT_PORT=3100 make e2e` inside your assigned slot.
+- **Playwright port isolation:** Run `CI=1 PLAYWRIGHT_PORT=3100 make e2e` inside your assigned slot (or use the default `3000` only when reserved). The config derives its base URL and Vite server from `PLAYWRIGHT_PORT`; an explicit custom port never reuses an existing server.
 - **Detached reviewer checkouts:** Create an isolated detached worktree with its own `npm ci` install and host slot:
   `git worktree add --detach ../Kanban-worktrees/review-<slug> <reviewed-sha>`
 
@@ -116,7 +138,7 @@ Antigravity's OS-level terminal sandbox restricts writes to the active workspace
 | **3 · Targeted Git permissions (`/permissions`)** | Run `/permissions` (or edit `~/.gemini/antigravity-cli/settings.json`), add `command(git)` + `unsandboxed(git)` to **Ask** or **Allow**, and keep `git push --force`, `git push -f`, and `git reset --hard` in **Deny** (`Deny > Ask > Allow`) | Allowing `agy` to run `git worktree`, `git commit`, and `GO!` pushes while keeping non-Git commands sandboxed. |
 | **4 · Trusted host orchestration**                | Toggle `"enableTerminalSandbox": false` via `/config` (or `agy --dangerously-skip-permissions` on a dedicated local workstation)                                                                                                               | Sessions that directly orchestrate Docker Compose, PostgreSQL containers, and sibling worktrees.               |
 
-_(Note: validating Compose syntax with `docker compose --env-file .env.example config --quiet` avoids reading `.env` inside sandboxed sessions; `BL-35` wires this into `Makefile`.)_
+_(Compose syntax validation uses `docker compose --env-file .env.example config --quiet` (also wired into `make validate-infra`) to avoid reading `.env` inside sandboxed sessions.)_
 
 ### Mandatory fallback when sandbox-blocked
 

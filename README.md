@@ -40,11 +40,11 @@ See [`KUBERNETES.md`](KUBERNETES.md) for image building/import, Secret creation,
 Browser :3000 (or K8s LAN NodePort :30080)
   └─ Nginx (static React 19 SPA + /api reverse proxy)
        └─ NestJS 12.8.0 :8080
-            └─ TypeORM 0.3 migrations & transactional services
+            └─ TypeORM 1.1 migrations & transactional services
                  └─ PostgreSQL 19 :5432 (named volume / 10Gi RWO PVC)
 ```
 
-- **Frontend:** React 19.3, TypeScript 5.9, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, and plain semantic CSS. Server state is cached centrally; drag moves project optimistically without double-displacement and roll back cleanly on failure.
+- **Frontend:** React 19.3, TypeScript 7.1, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, and plain semantic CSS. Server state is cached centrally; drag moves project optimistically without double-displacement and roll back cleanly on failure.
 - **Backend:** NestJS REST API with strict `ValidationPipe` DTO whitelisting, OpenAPI/Swagger, Helmet, explicit `CORS_ORIGINS`, and transactional TypeORM persistence.
 - **Database:** PostgreSQL 19 UUID entities managed exclusively via committed migrations (`synchronize: false`). Active task and workflow column ordering uses contiguous `0`-based integers.
 - **Production UI:** Multi-stage Node 26 build into `nginx-unprivileged:1.29-alpine`, serving static SPA routes and proxying `/api/*` same-origin to `backend:8080`.
@@ -78,7 +78,7 @@ Copy `.env.example` to `.env` (never commit `.env`). Compose recognizes:
 
 ## Local development
 
-Use Node.js **26** and npm for parity with Dockerfiles and CI. Start PostgreSQL first:
+Use Node.js **26** and npm for parity with Dockerfiles and CI. Both packages pin ESLint 10.17.0 and Prettier 3.10.3. TypeScript 7.1.2 provides `tsc`; the `typescript` npm alias provides TypeScript 6.0.3 as `tsc6` and its JavaScript API for tooling that still requires it. Start PostgreSQL first:
 
 ```bash
 test -e .env || install -m 600 .env.example .env
@@ -108,15 +108,18 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 
 ## Builds and verification
 
-From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and Compose syntax validation). CI additionally runs Playwright Chromium E2E tests and Kustomize manifest validation (`BL-09` adds real PostgreSQL 19 integration tests and `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI).
+From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests and Kustomize manifest validation (`BL-09` adds real PostgreSQL 19 integration tests and `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI).
 
-For Chromium drag-and-drop and layout verification (HTTP stubbed):
+For Chromium drag-and-drop and layout verification (HTTP stubbed), use the default port only when it is reserved, or pass the assigned worktree slot:
 
 ```bash
 cd frontend
 npx playwright install chromium
-CI=1 npm run test:e2e
+CI=1 npm run test:e2e                         # default port 3000
+CI=1 PLAYWRIGHT_PORT=3100 npm run test:e2e   # isolated port 3100
 ```
+
+`PLAYWRIGHT_PORT` must be a decimal integer from 1 to 65535. Playwright derives its base URL and starts Vite with strict port checking; an explicitly supplied custom port never reuses another server.
 
 For a full containerized stack check on isolated dev tags:
 

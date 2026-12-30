@@ -7,3 +7,5 @@ coverage/
 *.d.ts
 .git/
 .github/
+**/test-results/
+**/playwright-report/

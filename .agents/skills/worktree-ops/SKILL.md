@@ -93,9 +93,9 @@ docker compose --env-file .env.example config --quiet
 docker compose config --images
 ```
 
-- Until `BL-35` lands `PLAYWRIGHT_PORT`, reserve port `3000` exclusively when
-  running `CI=1 make e2e`. Once `BL-35` is merged, run
-  `CI=1 PLAYWRIGHT_PORT=3<N>00 make e2e` inside your slot.
+- Run `CI=1 PLAYWRIGHT_PORT=3<N>00 make e2e` inside your assigned slot
+  (default `3000` when the variable is unset). An explicit custom port never
+  reuses an existing server.
 - Using `--env-file .env.example` validates `compose.yaml` without reading
   `.env` (avoiding sandbox blocks on `.env`).
 
@@ -140,6 +140,24 @@ git worktree list
 ```
 
 ---
+
+### Helper shortcuts
+
+The lifecycle commands are also available through `scripts/worktree.sh` and Make:
+
+```bash
+make ws-new SLUG=bl35-worktree-toolchain SLOT=1 WS_FLAGS=--no-verify
+make ws-list
+make ws-review SLUG=bl35-worktree-toolchain SHA="$(git rev-parse HEAD)" WS_FLAGS=--no-verify
+make ws-rm SLUG=bl35-worktree-toolchain
+```
+
+Use `./scripts/worktree.sh new <slug> --print-path` for path-only stdout and
+`eval "$(./scripts/worktree.sh env)"` for safe slot exports. Lifecycle mutations
+use a repository-wide lock. `rm` refuses dirty worktrees, unreachable detached
+heads, and mismatched Compose projects; failed teardown preserves the checkout
+and slot reservation. Use an explicit `review-<slug>` target for review
+checkouts; `rm <slug>` never falls back to one. It never force-deletes branches.
 
 ## 3. Sandbox-Blocked Handoff (Mandatory Fallback)
 
