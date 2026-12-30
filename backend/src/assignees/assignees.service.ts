@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { Assignee, Task } from '../database/entities';
+import { normalizeUuid } from '../common';
+import { Assignee } from '../database/entities';
 import { CreateAssigneeDto, UpdateAssigneeDto } from './assignees.dto';
 
 @Injectable()
@@ -28,14 +29,27 @@ export class AssigneesService {
   }
 
   async remove(id: string): Promise<void> {
+    const assigneeId = normalizeUuid(id);
     await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Assignee);
-      if (!(await repository.existsBy({ id })))
+      const locked = (await manager.query(
+        `SELECT "id" FROM "assignees" WHERE "id" = $1 FOR UPDATE`,
+        [assigneeId]
+      )) as Array<{ id: string }>;
+      if (locked.length === 0) {
         throw new NotFoundException('Assignee not found');
-      await manager
-        .getRepository(Task)
-        .update({ assigneeId: id }, { assigneeId: null });
-      await repository.delete(id);
+      }
+
+      await manager.query(
+        `UPDATE "tasks"
+         SET "assignee_id" = NULL,
+             "version" = "version" + 1,
+             "updated_at" = now()
+         WHERE "assignee_id" = $1`,
+        [assigneeId]
+      );
+      await manager.query(`DELETE FROM "assignees" WHERE "id" = $1`, [
+        assigneeId,
+      ]);
     });
   }
 }

@@ -56,7 +56,10 @@ Schema is managed strictly via committed TypeORM migrations (`synchronize: false
 
 - **Data source:** [`backend/src/database/data-source.ts`](../backend/src/database/data-source.ts)
 - **Entities:** [`backend/src/database/entities.ts`](../backend/src/database/entities.ts)
-- **Migrations:** [`backend/src/database/migrations/1710000000000-InitialSchema.ts`](../backend/src/database/migrations/1710000000000-InitialSchema.ts)
+- **Migrations:**
+  - [`backend/src/database/migrations/1710000000000-InitialSchema.ts`](../backend/src/database/migrations/1710000000000-InitialSchema.ts)
+  - [`backend/src/database/migrations/1740000000000-OrderingConstraintsAndTaskVersion.ts`](../backend/src/database/migrations/1740000000000-OrderingConstraintsAndTaskVersion.ts)
+- **Database error translation & locking helpers:** [`backend/src/common.ts`](../backend/src/common.ts) (`DatabaseExceptionFilter` registered globally via `APP_FILTER` in [`backend/src/app.module.ts`](../backend/src/app.module.ts), `sortUniqueIds`, `lockWorkflowStates`, `lockAllWorkflowStates`)
 
 ### Entity-Relationship Overview
 
@@ -64,13 +67,13 @@ Schema is managed strictly via committed TypeORM migrations (`synchronize: false
 workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] ──► (0..1) assignees
 ```
 
-### Current Tables & Planned Wave 1 Schema Hardening (`BL-07`)
+### Current Tables & Concurrency Controls (`BL-07`)
 
 1. **`workflow_states`**
    - `id`: `uuid` PK (`DEFAULT gen_random_uuid()` — native in PostgreSQL 13+; note `InitialSchema` loads `pgcrypto` unnecessarily, `AUD-38`)
    - `name`: `varchar(100) NOT NULL` — unique case-insensitively via `uq_workflow_states_lower_name` on `lower("name")`
    - `color`: `varchar(20) NOT NULL DEFAULT '#64748b'`
-   - `position`: `integer NOT NULL` — non-unique index `idx_workflow_states_position` today (`BL-07` adds `CHECK ("position" >= 0)` and `UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED`)
+   - `position`: `integer NOT NULL` — indexed via `idx_workflow_states_position` and constrained by `chk_workflow_states_position_non_negative` (`CHECK ("position" >= 0)`) and `uq_workflow_states_position` (`UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED`)
    - `is_completion_state`: `boolean NOT NULL DEFAULT false` — suppresses overdue indicator (`BL-10` exposes in DTOs and `StateManager`)
    - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
    - **Seeded rows (`ON CONFLICT DO NOTHING`):** `ToDo` (`0`, `false`), `In Progress` (`1`, `false`), `Testing` (`2`, `false`), `Done` (`3`, `true`).
@@ -89,13 +92,18 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
    - `assignee_id`: `uuid NULL` FK → `assignees(id) ON DELETE SET NULL` (`eager: true` in TypeORM)
    - `priority`: `task_priority_enum NOT NULL DEFAULT 'MEDIUM'` (`LOW | MEDIUM | HIGH | CRITICAL`; `BL-12` adds explicit `enumName: 'task_priority_enum'` on the entity)
    - `due_date`: `date NULL` (ISO `YYYY-MM-DD`)
-   - `position`: `integer NOT NULL` (0-based contiguous among active tasks per `state_id`; retained as `NOT NULL` on archived rows for `1.0.3` binary rollback compatibility)
+   - `position`: `integer NOT NULL` (0-based contiguous among active tasks per `state_id`; constrained by `chk_tasks_position_non_negative` `CHECK ("position" >= 0)` and retained as `NOT NULL` on archived rows for `1.0.3`/`1.0.4` binary rollback compatibility)
+   - `active_position`: `integer GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED` + `uq_tasks_state_active_position` (`UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED`) — enforced in PostgreSQL at `COMMIT` without exposing the internal column on the `Task` entity or API responses
+   - `version`: `integer NOT NULL DEFAULT 1` with `chk_tasks_version_positive` (`CHECK ("version" >= 1)`) — exposed on `Task` API responses and incremented **only** when a content, relation (including `AssigneesService.remove` unassignment and `StatesService.remove` migration), archive/restore, or cross-column move mutation actually changes persisted state (`IS DISTINCT FROM` guarded on `PATCH`, never bumped on unchanged patches, same-column reorders, or neighbor position shifts, preventing false `BL-36` edit conflicts)
    - `archived_at`: `timestamptz NULL` (`NULL` = active board task; non-null = archived)
    - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
    - **Indexes:** `idx_tasks_state`, `idx_tasks_assignee`, `idx_tasks_archived`, `idx_tasks_state_archive_position (state_id, archived_at, position)`
-   - **Planned Wave 1 Migration #2 (`BL-07`):**
-     - `active_position`: `integer GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED` + `CHECK ("position" >= 0)` + `UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED` (prevents negative and duplicate active positions at `COMMIT` while keeping `1.0.3` archive/rollback compatibility; gap-free `0..N-1` contiguity is enforced by ascending-UUID `workflow_states` row locks + bulk SQL renumbering).
-     - `version`: `integer NOT NULL DEFAULT 1` (incremented **only** on content/relation/archive mutations so neighbor position shifts never trigger false `BL-36` edit conflicts).
+
+### Locking Hierarchy, Bulk Renumbering & Error Translation
+
+- **Deterministic lock order (`BL-07`):** Acyclic lock order `pg_advisory_xact_lock` → `workflow_states` (ascending UUID) → `assignees` → `tasks`. State catalog mutations (`StatesService.create`, `reorder`, `remove`) acquire the transaction-scoped advisory lock followed by `SELECT ... FROM "workflow_states" ORDER BY "id" ASC FOR UPDATE`. Task mutations (`TasksService.create`, `update`, `move`, `archive`, `restore`, `remove`) canonicalize UUIDs, lock affected `workflow_states` rows in ascending UUID order (`FOR NO KEY UPDATE`), lock any referenced `assignees` row (`FOR KEY SHARE`), and lock the target `tasks` row (`FOR UPDATE`, with a `SAVEPOINT` re-verify loop if a concurrent state move or deletion changed `task.state_id`). `AssigneesService.remove` locks the `assignees` row `FOR UPDATE` before atomically nulling `tasks.assignee_id` and incrementing `tasks.version` across active and archived tasks.
+- **Parameterized bulk SQL renumbering:** `TasksService.move`/`renumber` and `StatesService.reorder`/`remove` shift positions with single parameterized bulk `UPDATE` statements (`unnest` / `ROW_NUMBER()` CTE) that leave shifted neighbors' `updated_at` and `version` untouched.
+- **Global `DatabaseExceptionFilter` (`backend/src/common.ts`):** Translates PostgreSQL `QueryFailedError` SQLSTATEs `23505` (constraint-aware `409 Conflict`), `23503` (`409 Conflict` when still referenced, `400 Bad Request` when parent missing), `23514` (`400 Bad Request`), and `40001`/`40P01` (`409 Conflict`), while sanitizing unexpected DB errors to `500 Internal Server Error` without leaking SQL.
 
 ### Critical TypeORM & PostgreSQL Pitfalls
 

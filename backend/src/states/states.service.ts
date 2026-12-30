@@ -5,15 +5,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Not, Repository } from 'typeorm';
-import { Task, WorkflowState } from '../database/entities';
-import { rethrowDatabaseConflict } from '../common';
+import { DataSource, Repository } from 'typeorm';
+import {
+  LockedWorkflowStateRow,
+  lockAllWorkflowStates,
+  normalizeUuid,
+  rethrowDatabaseConflict,
+} from '../common';
+import { WorkflowState } from '../database/entities';
 import {
   CreateStateDto,
   DeleteStateDto,
   ReorderStatesDto,
   UpdateStateDto,
 } from './states.dto';
+
+function orderStatesByPosition(
+  states: readonly LockedWorkflowStateRow[]
+): LockedWorkflowStateRow[] {
+  return [...states].sort((a, b) => {
+    const positionDiff = Number(a.position) - Number(b.position);
+    if (positionDiff !== 0) return positionDiff;
+    const createdA = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const createdB = b.created_at ? new Date(b.created_at).getTime() : 0;
+    if (createdA !== createdB) return createdA - createdB;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
 
 @Injectable()
 export class StatesService {
@@ -28,80 +46,159 @@ export class StatesService {
   }
 
   async create(dto: CreateStateDto): Promise<WorkflowState> {
-    const position = await this.states.count();
     try {
-      return await this.states.save(
-        this.states.create({ ...dto, position, isCompletionState: false })
-      );
+      const createdId = await this.dataSource.transaction(async manager => {
+        const lockedStates = await lockAllWorkflowStates(manager, 'FOR UPDATE');
+        const position =
+          lockedStates.reduce(
+            (max, row) => Math.max(max, Number(row.position)),
+            -1
+          ) + 1;
+
+        const inserted = (await manager.query(
+          `INSERT INTO "workflow_states" ("name", "color", "position", "is_completion_state")
+           VALUES ($1, $2, $3, false)
+           RETURNING "id"`,
+          [dto.name, dto.color, position]
+        )) as Array<{ id: string }>;
+        return inserted[0].id;
+      });
+      const created = await this.states.findOneBy({ id: createdId });
+      if (!created) throw new NotFoundException('Workflow state not found');
+      return created;
     } catch (error) {
       rethrowDatabaseConflict(
         error,
-        'A workflow state with this name already exists'
+        'A workflow state with this name already exists',
+        'uq_workflow_states_lower_name'
       );
     }
   }
 
   async update(id: string, dto: UpdateStateDto): Promise<WorkflowState> {
-    const state = await this.states.findOneBy({ id });
-    if (!state) throw new NotFoundException('Workflow state not found');
-    Object.assign(state, dto);
+    const stateId = normalizeUuid(id);
     try {
-      return await this.states.save(state);
+      await this.dataSource.transaction(async manager => {
+        const existing = (await manager.query(
+          `SELECT "id" FROM "workflow_states" WHERE "id" = $1 FOR UPDATE`,
+          [stateId]
+        )) as Array<{ id: string }>;
+        if (existing.length === 0) {
+          throw new NotFoundException('Workflow state not found');
+        }
+
+        const setClauses: string[] = [];
+        const distinctClauses: string[] = [];
+        const params: unknown[] = [];
+
+        if (dto.name !== undefined) {
+          params.push(dto.name);
+          const placeholder = `$${params.length}`;
+          setClauses.push(`"name" = ${placeholder}`);
+          distinctClauses.push(`"name" IS DISTINCT FROM ${placeholder}`);
+        }
+        if (dto.color !== undefined) {
+          params.push(dto.color);
+          const placeholder = `$${params.length}`;
+          setClauses.push(`"color" = ${placeholder}`);
+          distinctClauses.push(`"color" IS DISTINCT FROM ${placeholder}`);
+        }
+
+        if (setClauses.length === 0) {
+          return;
+        }
+
+        setClauses.push('"updated_at" = now()');
+        params.push(stateId);
+        await manager.query(
+          `UPDATE "workflow_states"
+           SET ${setClauses.join(', ')}
+           WHERE "id" = $${params.length}
+             AND (${distinctClauses.join(' OR ')})`,
+          params
+        );
+      });
     } catch (error) {
       rethrowDatabaseConflict(
         error,
-        'A workflow state with this name already exists'
+        'A workflow state with this name already exists',
+        'uq_workflow_states_lower_name'
       );
     }
+
+    const state = await this.states.findOneBy({ id: stateId });
+    if (!state) throw new NotFoundException('Workflow state not found');
+    return state;
   }
 
   async reorder(dto: ReorderStatesDto): Promise<WorkflowState[]> {
+    const requestedIds = dto.stateIds.map(normalizeUuid);
     return this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(WorkflowState);
-      const current = await repository.find({ order: { position: 'ASC' } });
+      const current = await lockAllWorkflowStates(manager, 'FOR UPDATE');
       if (
-        new Set(dto.stateIds).size !== dto.stateIds.length ||
-        dto.stateIds.length !== current.length ||
-        current.some(state => !dto.stateIds.includes(state.id))
+        new Set(requestedIds).size !== requestedIds.length ||
+        requestedIds.length !== current.length ||
+        current.some(state => !requestedIds.includes(state.id))
       ) {
         throw new BadRequestException(
           'stateIds must contain every workflow state exactly once'
         );
       }
-      for (const [position, id] of dto.stateIds.entries()) {
-        await repository.update(id, { position });
-      }
-      return repository.find({ order: { position: 'ASC' } });
+
+      const positions = requestedIds.map((_, position) => position);
+      await manager.query(
+        `UPDATE "workflow_states" AS s
+         SET "position" = v."new_position"
+         FROM unnest($1::uuid[], $2::integer[]) AS v("id", "new_position")
+         WHERE s."id" = v."id"
+           AND s."position" IS DISTINCT FROM v."new_position"`,
+        [requestedIds, positions]
+      );
+
+      return manager
+        .getRepository(WorkflowState)
+        .find({ order: { position: 'ASC' } });
     });
   }
 
   async remove(id: string, dto: DeleteStateDto): Promise<void> {
+    const stateId = normalizeUuid(id);
+    const moveToStateId = dto.moveTasksToStateId
+      ? normalizeUuid(dto.moveTasksToStateId)
+      : undefined;
+
     await this.dataSource.transaction(async manager => {
-      const stateRepository = manager.getRepository(WorkflowState);
-      const taskRepository = manager.getRepository(Task);
-      const states = await stateRepository.find({ order: { position: 'ASC' } });
-      const source = states.find(state => state.id === id);
+      const lockedStates = await lockAllWorkflowStates(manager, 'FOR UPDATE');
+      const states = orderStatesByPosition(lockedStates);
+      const source = states.find(state => state.id === stateId);
       if (!source) throw new NotFoundException('Workflow state not found');
-      if (states.length === 1)
+      if (states.length === 1) {
         throw new ConflictException(
           'The final workflow state cannot be deleted'
         );
+      }
 
-      const activeCount = await taskRepository.countBy({
-        stateId: id,
-        archivedAt: IsNull(),
-      });
-      let destination: WorkflowState | undefined;
-      if (dto.moveTasksToStateId) {
-        if (dto.moveTasksToStateId === id)
+      const activeCountRows = (await manager.query(
+        `SELECT count(*)::integer AS "count"
+         FROM "tasks"
+         WHERE "state_id" = $1 AND "archived_at" IS NULL`,
+        [stateId]
+      )) as Array<{ count: number }>;
+      const activeCount = Number(activeCountRows[0]?.count ?? 0);
+
+      let destination: LockedWorkflowStateRow | undefined;
+      if (moveToStateId) {
+        if (moveToStateId === stateId) {
           throw new BadRequestException(
             'Destination state must differ from source'
           );
-        destination = states.find(state => state.id === dto.moveTasksToStateId);
-        if (!destination)
+        }
+        destination = states.find(state => state.id === moveToStateId);
+        if (!destination) {
           throw new BadRequestException(
             'Destination workflow state does not exist'
           );
+        }
       }
       if (activeCount > 0 && !destination) {
         throw new ConflictException(
@@ -111,37 +208,65 @@ export class StatesService {
 
       // Archived tasks are migrated too. If no destination was selected for an
       // otherwise empty column, the first remaining column is deterministic.
-      destination ??= states.find(state => state.id !== id);
-      if (!destination)
+      destination ??= states.find(state => state.id !== stateId);
+      if (!destination) {
         throw new ConflictException(
           'The final workflow state cannot be deleted'
         );
-      const destinationCount = await taskRepository.countBy({
-        stateId: destination.id,
-        archivedAt: IsNull(),
-      });
-      const sourceTasks = await taskRepository.find({
-        where: { stateId: id, archivedAt: IsNull() },
-        order: { position: 'ASC', createdAt: 'ASC' },
-      });
-      for (const [offset, task] of sourceTasks.entries()) {
-        await taskRepository.update(task.id, {
-          stateId: destination.id,
-          position: destinationCount + offset,
-        });
       }
-      await taskRepository.update(
-        { stateId: id, archivedAt: Not(IsNull()) },
-        { stateId: destination.id }
-      );
-      await stateRepository.delete(id);
 
-      const remaining = await stateRepository.find({
-        order: { position: 'ASC' },
-      });
-      for (const [position, state] of remaining.entries()) {
-        await stateRepository.update(state.id, { position });
+      if (activeCount > 0) {
+        await manager.query(
+          `WITH dest_offset AS (
+             SELECT COALESCE(MAX("position") + 1, 0)::integer AS "base"
+             FROM "tasks"
+             WHERE "state_id" = $2 AND "archived_at" IS NULL
+           ),
+           ranked AS (
+             SELECT
+               "id",
+               (ROW_NUMBER() OVER (ORDER BY "position" ASC, "created_at" ASC, "id" ASC) - 1)::integer AS "offset"
+             FROM "tasks"
+             WHERE "state_id" = $1 AND "archived_at" IS NULL
+           )
+           UPDATE "tasks" AS t
+           SET
+             "state_id" = $2,
+             "position" = dest_offset."base" + ranked."offset",
+             "version" = t."version" + 1,
+             "updated_at" = now()
+           FROM ranked, dest_offset
+           WHERE t."id" = ranked."id"`,
+          [stateId, destination.id]
+        );
       }
+
+      await manager.query(
+        `UPDATE "tasks"
+         SET "state_id" = $2,
+             "version" = "version" + 1,
+             "updated_at" = now()
+         WHERE "state_id" = $1 AND "archived_at" IS NOT NULL`,
+        [stateId, destination.id]
+      );
+
+      await manager.query(`DELETE FROM "workflow_states" WHERE "id" = $1`, [
+        stateId,
+      ]);
+
+      await manager.query(
+        `WITH ranked AS (
+           SELECT
+             "id",
+             (ROW_NUMBER() OVER (ORDER BY "position" ASC, "created_at" ASC, "id" ASC) - 1)::integer AS "new_position"
+           FROM "workflow_states"
+         )
+         UPDATE "workflow_states" AS s
+         SET "position" = ranked."new_position"
+         FROM ranked
+         WHERE s."id" = ranked."id"
+           AND s."position" IS DISTINCT FROM ranked."new_position"`
+      );
     });
   }
 }
