@@ -22,7 +22,7 @@ export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, Swagger UI at <http://localhost:8080/api/docs>, and the OpenAPI 3.1 document at <http://localhost:8080/api/docs-json>. Use the backend URL for Swagger UI while proxied assets return `404` (`BL-06`).
+Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, and the OpenAPI 3.1 document at <http://localhost:8080/api/docs-json>. Swagger UI is served through the same-origin Nginx proxy at <http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets (`BL-06`); the backend URL also works directly.
 
 The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration idempotently seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 

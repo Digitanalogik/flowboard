@@ -6,6 +6,10 @@ export function configureApp(app: INestApplication) {
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.setGlobalPrefix('api');
   app.use(helmet());
+  // Mirror the Nginx edge bound (frontend/nginx.conf client_max_body_size
+  // 256k) so proxied and direct requests share one JSON limit (BL-06). This
+  // runs before init(), so Nest skips its default 100kb JSON parser.
+  app.getHttpAdapter().useBodyParser?.('json', false, { limit: '256kb' });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
