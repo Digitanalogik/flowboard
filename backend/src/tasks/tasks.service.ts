@@ -156,7 +156,7 @@ export class TasksService {
         ? normalizeUuid(dto.assigneeId)
         : dto.assigneeId;
 
-    await this.dataSource.transaction(async manager => {
+    return this.dataSource.transaction(async manager => {
       const extraStateIds = dtoStateId !== undefined ? [dtoStateId] : [];
       const { task, lockedStateIds } = await this.lockTaskAndStates(
         manager,
@@ -224,8 +224,9 @@ export class TasksService {
       if (stateChanged) {
         await this.renumber(manager, oldStateId);
       }
+
+      return this.findOneInManager(manager, taskId);
     });
-    return this.findOne(taskId);
   }
 
   async move(id: string, dto: MoveTaskDto): Promise<Task> {
@@ -311,7 +312,7 @@ export class TasksService {
 
   async archive(id: string): Promise<Task> {
     const taskId = normalizeUuid(id);
-    await this.dataSource.transaction(async manager => {
+    return this.dataSource.transaction(async manager => {
       const { task } = await this.lockTaskAndStates(manager, taskId);
       if (task.archived_at === null) {
         await manager.query(
@@ -324,18 +325,20 @@ export class TasksService {
         );
         await this.renumber(manager, task.state_id);
       }
+      return this.findOneInManager(manager, taskId);
     });
-    return this.findOne(taskId);
   }
 
   async restore(id: string): Promise<Task> {
     const taskId = normalizeUuid(id);
-    await this.dataSource.transaction(async manager => {
+    return this.dataSource.transaction(async manager => {
       let { task, lockedStateIds } = await this.lockTaskAndStates(
         manager,
         taskId
       );
-      if (task.archived_at === null) return;
+      if (task.archived_at === null) {
+        return this.findOneInManager(manager, taskId);
+      }
 
       let targetStateId = task.state_id;
       if (!lockedStateIds.has(targetStateId)) {
@@ -368,7 +371,9 @@ export class TasksService {
           id: normalizeUuid(refreshedRows[0].id),
           state_id: normalizeUuid(refreshedRows[0].state_id),
         };
-        if (task.archived_at === null) return;
+        if (task.archived_at === null) {
+          return this.findOneInManager(manager, taskId);
+        }
         lockedStateIds = new Set(orderedStates.map(state => state.id));
         targetStateId = lockedStateIds.has(task.state_id)
           ? task.state_id
@@ -386,8 +391,8 @@ export class TasksService {
          WHERE "id" = $3`,
         [targetStateId, position, taskId]
       );
+      return this.findOneInManager(manager, taskId);
     });
-    return this.findOne(taskId);
   }
 
   async remove(id: string): Promise<void> {
@@ -399,6 +404,17 @@ export class TasksService {
         await this.renumber(manager, task.state_id);
       }
     });
+  }
+
+  private async findOneInManager(
+    manager: EntityManager,
+    id: string
+  ): Promise<Task> {
+    const task = await manager.findOne(Task, {
+      where: { id: normalizeUuid(id) },
+    });
+    if (!task) throw new NotFoundException('Task not found');
+    return task;
   }
 
   private async lockTaskAndStates(

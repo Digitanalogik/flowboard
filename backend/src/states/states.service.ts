@@ -78,7 +78,7 @@ export class StatesService {
   async update(id: string, dto: UpdateStateDto): Promise<WorkflowState> {
     const stateId = normalizeUuid(id);
     try {
-      await this.dataSource.transaction(async manager => {
+      return await this.dataSource.transaction(async manager => {
         const existing = (await manager.query(
           `SELECT "id" FROM "workflow_states" WHERE "id" = $1 FOR UPDATE`,
           [stateId]
@@ -104,19 +104,21 @@ export class StatesService {
           distinctClauses.push(`"color" IS DISTINCT FROM ${placeholder}`);
         }
 
-        if (setClauses.length === 0) {
-          return;
+        if (setClauses.length > 0) {
+          setClauses.push('"updated_at" = now()');
+          params.push(stateId);
+          await manager.query(
+            `UPDATE "workflow_states"
+             SET ${setClauses.join(', ')}
+             WHERE "id" = $${params.length}
+               AND (${distinctClauses.join(' OR ')})`,
+            params
+          );
         }
 
-        setClauses.push('"updated_at" = now()');
-        params.push(stateId);
-        await manager.query(
-          `UPDATE "workflow_states"
-           SET ${setClauses.join(', ')}
-           WHERE "id" = $${params.length}
-             AND (${distinctClauses.join(' OR ')})`,
-          params
-        );
+        const state = await manager.findOneBy(WorkflowState, { id: stateId });
+        if (!state) throw new NotFoundException('Workflow state not found');
+        return state;
       });
     } catch (error) {
       rethrowDatabaseConflict(
@@ -125,10 +127,6 @@ export class StatesService {
         'uq_workflow_states_lower_name'
       );
     }
-
-    const state = await this.states.findOneBy({ id: stateId });
-    if (!state) throw new NotFoundException('Workflow state not found');
-    return state;
   }
 
   async reorder(dto: ReorderStatesDto): Promise<WorkflowState[]> {
