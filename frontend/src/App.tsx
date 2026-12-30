@@ -76,13 +76,18 @@ function AppContent() {
         <div className="header-actions">
           <button
             className="button ghost"
+            aria-label="Assignees"
             onClick={() => setManager('assignees')}
           >
-            <Users size={17} />
+            <Users size={17} aria-hidden="true" />
             <span>Assignees</span>
           </button>
-          <button className="button ghost" onClick={() => setManager('states')}>
-            <Settings2 size={17} />
+          <button
+            className="button ghost"
+            aria-label="Workflow"
+            onClick={() => setManager('states')}
+          >
+            <Settings2 size={17} aria-hidden="true" />
             <span>Workflow</span>
           </button>
           <button

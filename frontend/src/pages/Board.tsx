@@ -3,7 +3,8 @@ import {
   DndContext,
   DragOverlay,
   MeasuringStrategy,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type CollisionDetection,
@@ -76,6 +77,9 @@ export function Board({
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [settlingDrop, setSettlingDrop] = useState<SettlingDrop | null>(null);
   const [dragSnapshot, setDragSnapshot] = useState<Task[] | null>(null);
+  const [pendingAssignIds, setPendingAssignIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const session = useRef<{
     id: string;
     tasks: Task[];
@@ -142,7 +146,10 @@ export function Board({
     [states, setTarget]
   );
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 6 },
+    }),
     useSensor(BoardKeyboardSensor, {
       coordinateGetter: boardKeyboardCoordinates,
       scrollBehavior: 'auto',
@@ -297,9 +304,24 @@ export function Board({
       task: Task;
       assigneeId: string | null;
     }) => api.updateTask(task.id, { assigneeId }),
+    onMutate: ({ task }) => {
+      setPendingAssignIds(current => {
+        const next = new Set(current);
+        next.add(task.id);
+        return next;
+      });
+    },
     onSuccess: refresh,
     onError: e =>
       notify(e instanceof Error ? e.message : 'Assignment failed', true),
+    onSettled: (_data, _error, variables) => {
+      setPendingAssignIds(current => {
+        if (!current.has(variables.task.id)) return current;
+        const next = new Set(current);
+        next.delete(variables.task.id);
+        return next;
+      });
+    },
   });
 
   // Cross-column projection unmounts TaskCard from the source column and mounts
@@ -622,13 +644,15 @@ export function Board({
               assignees={assignees}
               dragDisabled={filtered || busy || move.isPending}
               busy={busy || Boolean(activeTaskId)}
+              pendingAssignIds={pendingAssignIds}
               activeTaskId={activeTaskId}
               isDropTarget={projectionTarget?.stateId === state.id}
               onAdd={() => setEditor({ stateId: state.id })}
               onEdit={task => setEditor({ task, stateId: task.stateId })}
-              onAssign={(task, assigneeId) =>
-                assign.mutate({ task, assigneeId })
-              }
+              onAssign={(task, assigneeId) => {
+                if (pendingAssignIds.has(task.id)) return;
+                assign.mutate({ task, assigneeId });
+              }}
             />
           ))}
         </main>

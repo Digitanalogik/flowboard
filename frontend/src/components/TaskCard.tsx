@@ -4,6 +4,53 @@ import { isTaskOverdue } from '../isTaskOverdue';
 import type { ButtonHTMLAttributes, Ref } from 'react';
 import type { Assignee, Task } from '../types';
 
+function linearizeChannel(value: number): number {
+  const srgb = value / 255;
+  return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(hexColor: string): number | null {
+  const hex = hexColor.trim().replace(/^#/, '');
+  const expanded =
+    hex.length === 3
+      ? hex
+          .split('')
+          .map(ch => ch + ch)
+          .join('')
+      : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) return null;
+  const r = parseInt(expanded.slice(0, 2), 16);
+  const g = parseInt(expanded.slice(2, 4), 16);
+  const b = parseInt(expanded.slice(4, 6), 16);
+  return (
+    0.2126 * linearizeChannel(r) +
+    0.7152 * linearizeChannel(g) +
+    0.0722 * linearizeChannel(b)
+  );
+}
+
+export function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  if (lumA === null || lumB === null) return 0;
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function avatarTextColor(
+  backgroundHex: string
+): '#111827' | '#000000' | '#ffffff' {
+  const luminance = relativeLuminance(backgroundHex);
+  if (luminance === null) return '#ffffff';
+  const whiteContrast = contrastRatio(backgroundHex, '#ffffff');
+  const darkContrast = contrastRatio(backgroundHex, '#111827');
+  if (Math.max(whiteContrast, darkContrast) >= 4.5) {
+    return darkContrast > whiteContrast ? '#111827' : '#ffffff';
+  }
+  return '#000000';
+}
+
 function initials(name: string) {
   return name
     .split(/\s+/)
@@ -18,6 +65,7 @@ function TaskCardContents({
   assignees,
   dragDisabled,
   busy,
+  assignPending,
   dragHandleRef,
   dragHandleProps,
   preview,
@@ -28,6 +76,7 @@ function TaskCardContents({
   assignees: Assignee[];
   dragDisabled?: boolean;
   busy?: boolean;
+  assignPending?: boolean;
   dragHandleRef?: Ref<HTMLButtonElement>;
   dragHandleProps?: ButtonHTMLAttributes<HTMLButtonElement>;
   preview?: boolean;
@@ -83,7 +132,10 @@ function TaskCardContents({
           {task.assignee ? (
             <span
               className="avatar"
-              style={{ backgroundColor: task.assignee.avatarColor }}
+              style={{
+                backgroundColor: task.assignee.avatarColor,
+                color: avatarTextColor(task.assignee.avatarColor),
+              }}
             >
               {initials(task.assignee.name)}
             </span>
@@ -96,7 +148,7 @@ function TaskCardContents({
             </span>
           ) : (
             <select
-              disabled={busy}
+              disabled={busy || assignPending}
               aria-label={`Assignee for ${task.title}`}
               value={task.assigneeId ?? ''}
               onChange={event => onAssign?.(event.target.value || null)}
@@ -126,6 +178,7 @@ export function TaskCard({
   assignees,
   dragDisabled,
   busy,
+  assignPending = false,
   dragPlaceholder = false,
   onEdit,
   onAssign,
@@ -134,6 +187,7 @@ export function TaskCard({
   assignees: Assignee[];
   dragDisabled: boolean;
   busy: boolean;
+  assignPending?: boolean;
   dragPlaceholder?: boolean;
   onEdit: () => void;
   onAssign: (assigneeId: string | null) => void;
@@ -161,6 +215,7 @@ export function TaskCard({
         assignees={assignees}
         dragDisabled={dragDisabled}
         busy={busy}
+        assignPending={assignPending}
         dragHandleRef={setActivatorNodeRef}
         dragHandleProps={dragHandleProps}
         onEdit={onEdit}

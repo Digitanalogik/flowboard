@@ -16,6 +16,7 @@ export function KanbanColumn({
   assignees,
   dragDisabled,
   busy,
+  pendingAssignIds,
   activeTaskId,
   isDropTarget,
   onAdd,
@@ -27,6 +28,7 @@ export function KanbanColumn({
   assignees: Assignee[];
   dragDisabled: boolean;
   busy: boolean;
+  pendingAssignIds: ReadonlySet<string>;
   activeTaskId: string | null;
   isDropTarget: boolean;
   onAdd: () => void;
@@ -68,6 +70,7 @@ export function KanbanColumn({
               assignees={assignees}
               dragDisabled={dragDisabled}
               busy={busy}
+              assignPending={pendingAssignIds.has(task.id)}
               dragPlaceholder={task.id === activeTaskId}
               onEdit={() => onEdit(task)}
               onAssign={id => onAssign(task, id)}
