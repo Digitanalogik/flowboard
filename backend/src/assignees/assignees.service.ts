@@ -22,10 +22,49 @@ export class AssigneesService {
   }
 
   async update(id: string, dto: UpdateAssigneeDto): Promise<Assignee> {
-    const person = await this.assignees.findOneBy({ id });
-    if (!person) throw new NotFoundException('Assignee not found');
-    Object.assign(person, dto);
-    return this.assignees.save(person);
+    const assigneeId = normalizeUuid(id);
+    return this.dataSource.transaction(async manager => {
+      const existing = (await manager.query(
+        `SELECT "id" FROM "assignees" WHERE "id" = $1 FOR UPDATE`,
+        [assigneeId]
+      )) as Array<{ id: string }>;
+      if (existing.length === 0) {
+        throw new NotFoundException('Assignee not found');
+      }
+
+      const setClauses: string[] = [];
+      const distinctClauses: string[] = [];
+      const params: unknown[] = [];
+
+      if (dto.name !== undefined) {
+        params.push(dto.name);
+        const placeholder = `$${params.length}`;
+        setClauses.push(`"name" = ${placeholder}`);
+        distinctClauses.push(`"name" IS DISTINCT FROM ${placeholder}`);
+      }
+      if (dto.avatarColor !== undefined) {
+        params.push(dto.avatarColor);
+        const placeholder = `$${params.length}`;
+        setClauses.push(`"avatar_color" = ${placeholder}`);
+        distinctClauses.push(`"avatar_color" IS DISTINCT FROM ${placeholder}`);
+      }
+
+      if (setClauses.length > 0) {
+        setClauses.push('"updated_at" = now()');
+        params.push(assigneeId);
+        await manager.query(
+          `UPDATE "assignees"
+           SET ${setClauses.join(', ')}
+           WHERE "id" = $${params.length}
+             AND (${distinctClauses.join(' OR ')})`,
+          params
+        );
+      }
+
+      const assignee = await manager.findOneBy(Assignee, { id: assigneeId });
+      if (!assignee) throw new NotFoundException('Assignee not found');
+      return assignee;
+    });
   }
 
   async remove(id: string): Promise<void> {

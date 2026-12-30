@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { Assignee, WorkflowState } from '../src/database/entities';
 import { AssigneesService } from '../src/assignees/assignees.service';
 import { StatesService } from '../src/states/states.service';
@@ -239,5 +239,242 @@ describe('management transaction rules', () => {
     await expect(
       service.remove('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('updates workflow state fields with targeted FOR UPDATE SQL and skips no-op writes', async () => {
+    const row = {
+      id: source.id,
+      name: source.name,
+      color: source.color,
+      position: source.position,
+      isCompletionState: false,
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+    } as WorkflowState;
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const manager = {
+      findOneBy: jest.fn(async (_entity: unknown, { id }: { id: string }) =>
+        id === row.id ? { ...row } : null
+      ),
+      query: jest.fn(async (sql: string, params?: unknown[]) => {
+        const normalized = sql.replace(/\s+/g, ' ').trim();
+        calls.push({ sql: normalized, params });
+        if (
+          normalized ===
+          'SELECT "id" FROM "workflow_states" WHERE "id" = $1 FOR UPDATE'
+        ) {
+          return params?.[0] === row.id ? [{ id: row.id }] : [];
+        }
+        if (normalized.startsWith('UPDATE "workflow_states" SET')) {
+          if (normalized.includes('"name" = $1') && params?.[0] !== row.name) {
+            row.name = params?.[0] as string;
+            row.updatedAt = new Date(row.updatedAt.getTime() + 1000);
+          } else if (
+            normalized.includes('"color" = $1') &&
+            params?.[0] !== row.color
+          ) {
+            row.color = params?.[0] as string;
+            row.updatedAt = new Date(row.updatedAt.getTime() + 1000);
+          }
+          return [];
+        }
+        return [];
+      }),
+    };
+    const rootFindOneBy = jest.fn();
+    const stateRepository = {
+      findOneBy: rootFindOneBy,
+    } as unknown as Repository<WorkflowState>;
+    const dataSource = {
+      transaction: (callback: (value: typeof manager) => unknown) =>
+        callback(manager),
+    } as unknown as DataSource;
+    const service = new StatesService(stateRepository, dataSource);
+
+    const renamed = await service.update(source.id.toUpperCase(), {
+      name: 'In Review',
+    });
+    expect(renamed.name).toBe('In Review');
+    expect(renamed.color).toBe(source.color);
+
+    const recolored = await service.update(source.id, { color: '#ef4444' });
+    expect(recolored.name).toBe('In Review');
+    expect(recolored.color).toBe('#ef4444');
+
+    const updatedAtBeforeNoOp = row.updatedAt;
+    const emptyPatch = await service.update(source.id, {});
+    expect(emptyPatch.updatedAt).toEqual(updatedAtBeforeNoOp);
+    expect(manager.findOneBy).toHaveBeenCalledTimes(3);
+    expect(rootFindOneBy).not.toHaveBeenCalled();
+
+    const updateCalls = calls.filter(call =>
+      call.sql.startsWith('UPDATE "workflow_states" SET')
+    );
+    expect(updateCalls).toHaveLength(2);
+    expect(updateCalls[0].sql).toContain('"name" = $1');
+    expect(updateCalls[0].sql).not.toContain('"color"');
+    expect(updateCalls[0].sql).toContain('IS DISTINCT FROM');
+    expect(updateCalls[1].sql).toContain('"color" = $1');
+    expect(updateCalls[1].sql).not.toContain('"name"');
+    expect(updateCalls[1].sql).toContain('IS DISTINCT FROM');
+
+    await expect(
+      service.update('33333333-3333-4333-8333-333333333333', { name: 'Ghost' })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('translates duplicate state name conflicts during targeted update to ConflictException', async () => {
+    const manager = {
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('FOR UPDATE')) return [{ id: source.id }];
+        throw new QueryFailedError('UPDATE "workflow_states"', [], {
+          code: '23505',
+          constraint: 'uq_workflow_states_lower_name',
+        } as unknown as Error);
+      }),
+    };
+    const dataSource = {
+      transaction: (callback: (value: typeof manager) => unknown) =>
+        callback(manager),
+    } as unknown as DataSource;
+    const service = new StatesService(
+      {} as unknown as Repository<WorkflowState>,
+      dataSource
+    );
+
+    await expect(
+      service.update(source.id, { name: 'Done' })
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('updates assignee fields with targeted FOR UPDATE SQL without calling repository.save()', async () => {
+    const assigneeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const row = {
+      id: assigneeId,
+      name: 'Alice',
+      avatarColor: '#6366f1',
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+    } as Assignee;
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const manager = {
+      findOneBy: jest.fn(async (_entity: unknown, { id }: { id: string }) =>
+        id === row.id ? { ...row } : null
+      ),
+      query: jest.fn(async (sql: string, params?: unknown[]) => {
+        const normalized = sql.replace(/\s+/g, ' ').trim();
+        calls.push({ sql: normalized, params });
+        if (
+          normalized ===
+          'SELECT "id" FROM "assignees" WHERE "id" = $1 FOR UPDATE'
+        ) {
+          return params?.[0] === row.id ? [{ id: row.id }] : [];
+        }
+        if (normalized.startsWith('UPDATE "assignees" SET')) {
+          if (normalized.includes('"name" = $1') && params?.[0] !== row.name) {
+            row.name = params?.[0] as string;
+            row.updatedAt = new Date(row.updatedAt.getTime() + 1000);
+          } else if (
+            normalized.includes('"avatar_color" = $1') &&
+            params?.[0] !== row.avatarColor
+          ) {
+            row.avatarColor = params?.[0] as string;
+            row.updatedAt = new Date(row.updatedAt.getTime() + 1000);
+          }
+          return [];
+        }
+        return [];
+      }),
+    };
+    const saveSpy = jest.fn();
+    const rootFindOneBy = jest.fn();
+    const assigneeRepository = {
+      save: saveSpy,
+      findOneBy: rootFindOneBy,
+    } as unknown as Repository<Assignee>;
+    const dataSource = {
+      transaction: (callback: (value: typeof manager) => unknown) =>
+        callback(manager),
+    } as unknown as DataSource;
+    const service = new AssigneesService(assigneeRepository, dataSource);
+
+    const renamed = await service.update(assigneeId.toUpperCase(), {
+      name: 'Alice Updated',
+    });
+    expect(renamed.name).toBe('Alice Updated');
+    expect(renamed.avatarColor).toBe('#6366f1');
+
+    const recolored = await service.update(assigneeId, {
+      avatarColor: '#10b981',
+    });
+    expect(recolored.name).toBe('Alice Updated');
+    expect(recolored.avatarColor).toBe('#10b981');
+
+    const updatedAtBeforeEmpty = row.updatedAt;
+    const emptyPatch = await service.update(assigneeId, {});
+    expect(emptyPatch.updatedAt).toEqual(updatedAtBeforeEmpty);
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(manager.findOneBy).toHaveBeenCalledTimes(3);
+    expect(rootFindOneBy).not.toHaveBeenCalled();
+
+    const updateCalls = calls.filter(call =>
+      call.sql.startsWith('UPDATE "assignees" SET')
+    );
+    expect(updateCalls).toHaveLength(2);
+    expect(updateCalls[0].sql).toContain('"name" = $1');
+    expect(updateCalls[0].sql).not.toContain('"avatar_color"');
+    expect(updateCalls[0].sql).toContain('IS DISTINCT FROM');
+    expect(updateCalls[1].sql).toContain('"avatar_color" = $1');
+    expect(updateCalls[1].sql).not.toContain('"name"');
+    expect(updateCalls[1].sql).toContain('IS DISTINCT FROM');
+
+    await expect(
+      service.update('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', { name: 'Ghost' })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('returns the committed assignee even if a concurrent DELETE removes it immediately after commit', async () => {
+    const assigneeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    let row: Assignee | null = {
+      id: assigneeId,
+      name: 'Alice',
+      avatarColor: '#6366f1',
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+    } as Assignee;
+
+    const manager = {
+      findOneBy: jest.fn(async () => (row ? { ...row } : null)),
+      query: jest.fn(async (sql: string, params?: unknown[]) => {
+        const normalized = sql.replace(/\s+/g, ' ').trim();
+        if (normalized.includes('FOR UPDATE')) {
+          return row ? [{ id: row.id }] : [];
+        }
+        if (normalized.startsWith('UPDATE "assignees" SET') && row) {
+          row.name = params?.[0] as string;
+        }
+        return [];
+      }),
+    };
+    const dataSource = {
+      transaction: async <T>(
+        callback: (value: typeof manager) => Promise<T>
+      ) => {
+        const result = await callback(manager);
+        // Simulate a concurrent DELETE committing immediately after the PATCH
+        // transaction releases its row lock.
+        row = null;
+        return result;
+      },
+    } as unknown as DataSource;
+    const assigneeRepository = {
+      findOneBy: jest.fn(async () => row),
+    } as unknown as Repository<Assignee>;
+    const service = new AssigneesService(assigneeRepository, dataSource);
+
+    const updated = await service.update(assigneeId, { name: 'Alice Renamed' });
+    expect(updated.name).toBe('Alice Renamed');
+    expect(assigneeRepository.findOneBy).not.toHaveBeenCalled();
   });
 });

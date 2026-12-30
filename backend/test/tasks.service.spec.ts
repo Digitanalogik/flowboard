@@ -14,6 +14,7 @@ import { TasksService } from '../src/tasks/tasks.service';
 const state1 = '11111111-1111-4111-8111-111111111111';
 const state2 = '22222222-2222-4222-8222-222222222222';
 const assignee1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const assignee2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 interface QueryLogEntry {
   sql: string;
@@ -83,6 +84,13 @@ function setup(seed: Task[] = []) {
       createdAt: new Date(1),
       updatedAt: new Date(1),
     } as Assignee,
+    {
+      id: assignee2,
+      name: 'Bob',
+      avatarColor: '#2563eb',
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
+    } as Assignee,
   ];
   const queryLog: QueryLogEntry[] = [];
 
@@ -94,7 +102,22 @@ function setup(seed: Task[] = []) {
     version: item.version,
   });
 
+  const findTaskEntity = (id: string): Task | null => {
+    const normalized = id.toLowerCase();
+    const found = rows.find(item => item.id.toLowerCase() === normalized);
+    if (!found) return null;
+    return {
+      ...found,
+      state: states.find(s => s.id === found.stateId),
+      assignee: assignees.find(a => a.id === found.assigneeId) ?? null,
+    } as Task;
+  };
+
   const manager = {
+    findOne: jest.fn(
+      async (_entity: unknown, { where }: { where: { id: string } }) =>
+        findTaskEntity(where.id)
+    ),
     query: jest.fn(async (sql: string, params?: unknown[]) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       queryLog.push({ sql: normalized, params });
@@ -338,16 +361,9 @@ function setup(seed: Task[] = []) {
   } as unknown as DataSource;
 
   const rootRepository = {
-    findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
-      const id = where.id.toLowerCase();
-      const found = rows.find(item => item.id.toLowerCase() === id);
-      if (!found) return null;
-      return {
-        ...found,
-        state: states.find(s => s.id === found.stateId),
-        assignee: assignees.find(a => a.id === found.assigneeId) ?? null,
-      } as Task;
-    }),
+    findOne: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findTaskEntity(where.id)
+    ),
   } as unknown as Repository<Task>;
 
   return {
@@ -356,6 +372,8 @@ function setup(seed: Task[] = []) {
     states,
     assignees,
     queryLog,
+    rootRepository,
+    manager,
   };
 }
 
@@ -502,6 +520,107 @@ describe('TasksService core behavior', () => {
     expect(updateQuery?.sql).not.toContain('"title"');
     expect(updateQuery?.sql).not.toContain('"description"');
     expect(updateQuery?.sql).toContain('IS DISTINCT FROM');
+  });
+
+  it('persists unassigned -> P -> Q -> null assignee transitions with targeted SQL and fresh relations', async () => {
+    const { service, queryLog } = setup([
+      task('one', 0, {
+        title: 'Keep title',
+        description: 'Keep description',
+        assigneeId: null,
+      }),
+    ]);
+
+    const assignedP = await service.update('one', { assigneeId: assignee1 });
+    expect(assignedP.assigneeId).toBe(assignee1);
+    expect(assignedP.assignee?.id).toBe(assignee1);
+    expect(assignedP.version).toBe(2);
+
+    const assignedQ = await service.update('one', { assigneeId: assignee2 });
+    expect(assignedQ.assigneeId).toBe(assignee2);
+    expect(assignedQ.assignee?.id).toBe(assignee2);
+    expect(assignedQ.version).toBe(3);
+
+    const unassigned = await service.update('one', { assigneeId: null });
+    expect(unassigned.assigneeId).toBeNull();
+    expect(unassigned.assignee).toBeNull();
+    expect(unassigned.title).toBe('Keep title');
+    expect(unassigned.description).toBe('Keep description');
+    expect(unassigned.version).toBe(4);
+
+    const updateQueries = queryLog.filter(entry =>
+      entry.sql.startsWith('UPDATE "tasks" SET')
+    );
+    expect(updateQueries).toHaveLength(3);
+    for (const entry of updateQueries) {
+      expect(entry.sql).toContain('"assignee_id" = $1');
+      expect(entry.sql).not.toContain('"title"');
+      expect(entry.sql).not.toContain('"description"');
+      expect(entry.sql).not.toContain('"state_id"');
+    }
+  });
+
+  it('preserves disjoint partial PATCH fields ({ title } and { description }) without clobbering', async () => {
+    const { service, queryLog } = setup([
+      task('one', 0, {
+        title: 'Initial title',
+        description: 'Initial description',
+      }),
+    ]);
+
+    const afterTitle = await service.update('one', { title: 'Updated title' });
+    const afterDescription = await service.update('one', {
+      description: 'Concurrent description',
+    });
+
+    expect(afterTitle.title).toBe('Updated title');
+    expect(afterDescription.title).toBe('Updated title');
+    expect(afterDescription.description).toBe('Concurrent description');
+    expect(afterDescription.version).toBe(3);
+
+    const updateQueries = queryLog.filter(entry =>
+      entry.sql.startsWith('UPDATE "tasks" SET')
+    );
+    expect(updateQueries).toHaveLength(2);
+    expect(updateQueries[0].sql).toContain('"title" = $1');
+    expect(updateQueries[0].sql).not.toContain('"description"');
+    expect(updateQueries[1].sql).toContain('"description" = $1');
+    expect(updateQueries[1].sql).not.toContain('"title"');
+  });
+
+  it('rejects unknown assigneeId and missing task IDs during PATCH', async () => {
+    const { service } = setup([task('one', 0)]);
+
+    await expect(
+      service.update('one', {
+        assigneeId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.update('dddddddd-dddd-4ddd-8ddd-dddddddddddd', {
+        title: 'Ghost',
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('reads updated, archived, and restored tasks inside the transaction rather than post-commit', async () => {
+    const { service, rootRepository, manager } = setup([task('one', 0)]);
+
+    const updated = await service.update('one', { title: 'Locked read' });
+    expect(updated.title).toBe('Locked read');
+
+    const emptyPatch = await service.update('one', {});
+    expect(emptyPatch.title).toBe('Locked read');
+
+    const archived = await service.archive('one');
+    expect(archived.archivedAt).toBeInstanceOf(Date);
+
+    const restored = await service.restore('one');
+    expect(restored.archivedAt).toBeNull();
+
+    expect(manager.findOne).toHaveBeenCalledTimes(4);
+    expect(rootRepository.findOne).not.toHaveBeenCalled();
   });
 
   it('locks states in ascending UUID order even when moving from higher to lower UUID', async () => {
