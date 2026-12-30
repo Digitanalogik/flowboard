@@ -1,6 +1,6 @@
 services:
   database:
-    image: docker.io/library/postgres:17-alpine
+    image: docker.io/library/postgres:19-alpine
     environment:
       POSTGRES_DB: ${DB_NAME:-flowboard}
       POSTGRES_USER: ${DB_USER:-flowboard}
@@ -8,7 +8,10 @@ services:
     ports:
       - "127.0.0.1:${DB_EXPOSE_PORT:-5432}:5432"
     volumes:
-      - flowboard-data:/var/lib/postgresql/data
+      # PostgreSQL 18+ images store data under a major-version directory
+      # (default PGDATA=/var/lib/postgresql/19/docker); mount the volume at
+      # the parent so the cluster persists there.
+      - flowboard-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-flowboard} -d ${DB_NAME:-flowboard}"]
       interval: 5s

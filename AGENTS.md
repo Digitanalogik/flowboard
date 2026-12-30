@@ -17,7 +17,7 @@ For deeper context, see:
 
 Flowboard is a compact, production-shaped Kanban web application (`36` production source files, `4,327` LOC excluding test specs):
 
-- **Backend (`backend/`):** NestJS 11, TypeORM 0.3, PostgreSQL 17, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
+- **Backend (`backend/`):** NestJS 11, TypeORM 0.3, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
 - **Frontend (`frontend/`):** React 19, TypeScript 5.9, Vite 7, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
 - **Infra (`compose.yaml`, `kubernetes/`):** Docker Compose for local development/evaluation; security-hardened Kustomize manifests (`kubernetes/base`, `kubernetes/overlays/lan-nodeport`) for a local kubeadm LAN cluster (`http://10.15.10.4:30080`).
 
@@ -25,7 +25,7 @@ Flowboard is a compact, production-shaped Kanban web application (`36` productio
 
 Phase 0 housekeeping landed in `4a642cb` (`BL-01`–`BL-05` and `BL-20`), followed by the principal architectural review and empirical verification register (`AUD-01`–`AUD-48`). Inspect [current evidence](docs/AUDIT_REPORT.md) and [wave release gates](docs/ROADMAP_BACKLOG.md) before assuming a green runtime baseline:
 
-- **Trusted-LAN release gate (`Wave 0`–`Wave 1`):** `make verify` currently excludes browser E2E, real PostgreSQL 17 integration (`BL-09`), and real container smoke (`BL-38`). Hold the next release until all `P0` data-integrity, ordering, keyboard, advisory, and upgrade gates pass.
+- **Trusted-LAN release gate (`Wave 0`–`Wave 1`):** `make verify` currently excludes browser E2E, real PostgreSQL 19 integration (`BL-09`), and real container smoke (`BL-38`). Hold the next release until all `P0` data-integrity, ordering, keyboard, advisory, and upgrade gates pass.
 - **Public-Internet & M2M launch gate (`Wave 4`):** Flowboard currently has **no authentication or authorization** (`AUD-29`). Never expose Flowboard beyond localhost or a firewalled trusted LAN until `BL-42` (TLS/Ingress, explicit `TRUST_PROXY`, rate limiting) and `BL-27` (OIDC/session AuthN + default-deny `RequestPrincipal` guard) pass negative-access verification (`BL-43` adds scoped M2M API tokens; `BL-44` defines the PostgreSQL RLS multi-workspace seam).
 
 ---
@@ -44,7 +44,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 ├── .agents/skills/worktree-ops/ # Antigravity skill for worktree commands & sandbox handoffs
 ├── Makefile                     # Root convenience commands (make verify, check-roadmap, e2e)
 ├── scripts/check-roadmap.mjs    # Backlog, priority, cycle, audit & cross-doc validator
-├── compose.yaml                 # Local stack: postgres:17-alpine + backend + frontend
+├── compose.yaml                 # Local stack: postgres:19-alpine + backend + frontend
 ├── .env.example                 # Template env vars (never commit .env)
 ├── docs/
 │   ├── KNOWLEDGE_MAP.md         # Architecture, DB schema, API, DnD, infra & Wave 4 seams
@@ -132,7 +132,7 @@ kubectl kustomize kubernetes/overlays/lan-nodeport    # Render K8s manifests
 ### Minimum Verification Before Finishing a Task
 
 - **All tasks:** Run `make check-roadmap` and `make verify`.
-- **Backend / DB / OpenAPI changes:** `cd backend && npm run format:check && npm run lint && npm run build && npm test` **plus** real disposable PostgreSQL 17 HTTP/SQL verification (`BL-09`) and OpenAPI ↔ `frontend/src/types.ts` contract verification (`BL-39`).
+- **Backend / DB / OpenAPI changes:** `cd backend && npm run format:check && npm run lint && npm run build && npm test` **plus** real disposable PostgreSQL 19 HTTP/SQL verification (`BL-09`) and OpenAPI ↔ `frontend/src/types.ts` contract verification (`BL-39`).
 - **Frontend / UX / a11y changes:** `cd frontend && npm run format:check && npm run lint && npm run build && npm test`. For any drag-and-drop, responsive layout, modal, touch, or keyboard change, also run `CI=1 npm run test:e2e` across applicable viewports (`320×568` / `390×844` phone, `1024×600` palmbook, `768×1024` tablet, `1280×900`+ desktop).
 - **Docker / K8s / Nginx changes:** Validate YAML/Nginx syntax, verify port alignment (`3000` frontend, `8080` backend, `5432` DB, `30080` LAN NodePort), verify `localhost/digitanalogik` image prefix and Compose ↔ K8s `Restricted` PSS parity (`BL-38`), render Kustomize targets, and run `smoke-test.sh`.
 
@@ -155,7 +155,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 4. **Referential integrity & enum naming:**
    - Deleting the final workflow state is forbidden (`409 Conflict`). Deleting a state with active tasks requires `moveTasksToStateId` (`409` if missing, `400` if invalid/same) and migrates all active and archived tasks atomically.
    - Deleting an assignee sets `tasks.assignee_id = NULL` atomically; `Unassigned` is always SQL `NULL`.
-   - The PostgreSQL enum is named `task_priority_enum` (explicitly bind `enumName: 'task_priority_enum'` in `BL-12`). Never introduce `pgcrypto` requirements on PostgreSQL 17 (`gen_random_uuid()` is native).
+   - The PostgreSQL enum is named `task_priority_enum` (explicitly bind `enumName: 'task_priority_enum'` in `BL-12`). Never introduce `pgcrypto` requirements on PostgreSQL 19 (`gen_random_uuid()` is native).
 
 ### Backend API, OpenAPI & Security Boundaries
 
@@ -196,6 +196,6 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 2. **Use isolated Git worktrees & isolated `node_modules`:** Never develop concurrently in the primary `main` checkout. Create `../Kanban-worktrees/<slug>` on branch `ws/<slug>`, run `make install` (`npm ci`, never symlinking `node_modules` across worktrees) and `make verify`, and follow the **Two-Tier Lifecycle** (Fast-Track combined Stage 1–3 note for eligible single-track `S` fixes; Full 8-Stage Lifecycle for `M`/`L`, migrations, OpenAPI contracts, DnD, Auth, and K8s).
 3. **Mandatory independent review on 100% of PRs:** Every slice—including trivial Fast-Track fixes—MUST be reviewed in a detached checkout by a human or fresh AI session other than the implementer. Attach the [PR review handoff](.github/pull_request_template.md) and renew review after any change or rebase.
 4. **Batched central register bookkeeping (avoid Markdown conflicts):** Stay strictly inside your reserved write paths; only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`)—do **not** edit `ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, or `CHANGELOG.md` mid-wave; the coordinator batches register rollups at wave/release milestones.
-5. **Test honestly:** Use `CI=1` (and `PLAYWRIGHT_PORT` once `BL-35` lands) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 17 integration tests, and live container/K8s smoke checks.
+5. **Test honestly:** Use `CI=1` (and `PLAYWRIGHT_PORT` once `BL-35` lands) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
 6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
 7. **Antigravity (`agy`) terminal sandbox fallback:** Antigravity's OS sandbox blocks writes outside the active workspace plus `~/.ssh`, `.env`, external network (`git fetch`/`push`, `npm ci`), and `docker` sockets. Prefer running `agy` inside an already-bootstrapped worktree (`cd ../Kanban-worktrees/<slug> && agy`) or delegating via `Workspace: "share"` / `"branch"`. If **any** `git`, `worktree`, `.env`, `npm`, or `docker` command is blocked, **stop immediately** (never attempt workarounds), output the exact pre-filled host shell commands, and reference [`.agents/skills/worktree-ops/SKILL.md`](.agents/skills/worktree-ops/SKILL.md).

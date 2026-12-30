@@ -41,12 +41,12 @@ Browser :3000 (or K8s LAN NodePort :30080)
   └─ Nginx (static React 19 SPA + /api reverse proxy)
        └─ NestJS 11 :8080
             └─ TypeORM 0.3 migrations & transactional services
-                 └─ PostgreSQL 17 :5432 (named volume / 10Gi RWO PVC)
+                 └─ PostgreSQL 19 :5432 (named volume / 10Gi RWO PVC)
 ```
 
 - **Frontend:** React 19, TypeScript 5.9, Vite 7, TanStack Query 5, `@dnd-kit`, React Router 7, and plain semantic CSS. Server state is cached centrally; drag moves project optimistically without double-displacement and roll back cleanly on failure.
 - **Backend:** NestJS REST API with strict `ValidationPipe` DTO whitelisting, OpenAPI/Swagger, Helmet, explicit `CORS_ORIGINS`, and transactional TypeORM persistence.
-- **Database:** PostgreSQL 17 UUID entities managed exclusively via committed migrations (`synchronize: false`). Active task and workflow column ordering uses contiguous `0`-based integers.
+- **Database:** PostgreSQL 19 UUID entities managed exclusively via committed migrations (`synchronize: false`). Active task and workflow column ordering uses contiguous `0`-based integers.
 - **Production UI:** Multi-stage Node 24 build into `nginx-unprivileged:1.29-alpine`, serving static SPA routes and proxying `/api/*` same-origin to `backend:8080`.
 
 ## Product behavior and rules
@@ -108,7 +108,7 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 
 ## Builds and verification
 
-From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and Compose syntax validation). CI additionally runs Playwright Chromium E2E tests and Kustomize manifest validation (`BL-09` adds real PostgreSQL 17 integration tests and `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI).
+From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and Compose syntax validation). CI additionally runs Playwright Chromium E2E tests and Kustomize manifest validation (`BL-09` adds real PostgreSQL 19 integration tests and `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI).
 
 For Chromium drag-and-drop and layout verification (HTTP stubbed):
 

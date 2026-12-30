@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | Baseline reproduction & failing-then-passing regression | | |
 | `make check-roadmap` & `make verify` | | |
-| Applicable gates (PG 17 HTTP integration, `openapi:check`, Chromium viewports/keyboard, Compose `smoke-test.sh`, Kustomize render) | | |
+| Applicable gates (PG 19 HTTP integration, `openapi:check`, Chromium viewports/keyboard, Compose `smoke-test.sh`, Kustomize render) | | |
 
-Clearly distinguish mocked unit tests, browser E2E with stubbed HTTP, real disposable PostgreSQL 17 integration, OpenAPI contract checks, read-only Compose container runtime, static Kustomize rendering, and live cluster execution. Explain any skipped or sandbox-blocked checks. Strip all secrets and personal data.
+Clearly distinguish mocked unit tests, browser E2E with stubbed HTTP, real disposable PostgreSQL 19 integration, OpenAPI contract checks, read-only Compose container runtime, static Kustomize rendering, and live cluster execution. Explain any skipped or sandbox-blocked checks. Strip all secrets and personal data.
 
 ## Risk, compatibility & independent review
 

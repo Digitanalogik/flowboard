@@ -19,7 +19,7 @@ Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
   └── Reverse proxy: /api/* ──► Backend (NestJS 11 :8080)
                                     │  TypeORM 0.3 (pg driver)
                                     ▼
-                                PostgreSQL 17 (:5432)
+                                PostgreSQL 19 (:5432)
                                 (named volume / 10Gi RWO PVC)
 ```
 
@@ -67,7 +67,7 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 ### Current Tables & Planned Wave 1 Schema Hardening (`BL-07`)
 
 1. **`workflow_states`**
-   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()` — native in PostgreSQL 13–17; note `InitialSchema` loads `pgcrypto` unnecessarily, `AUD-38`)
+   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()` — native in PostgreSQL 13+; note `InitialSchema` loads `pgcrypto` unnecessarily, `AUD-38`)
    - `name`: `varchar(100) NOT NULL` — unique case-insensitively via `uq_workflow_states_lower_name` on `lower("name")`
    - `color`: `varchar(20) NOT NULL DEFAULT '#64748b'`
    - `position`: `integer NOT NULL` — non-unique index `idx_workflow_states_position` today (`BL-07` adds `CHECK ("position" >= 0)` and `UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED`)
@@ -156,8 +156,8 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 
 ## 5. Infrastructure, Security & Wave 4 Target Seams
 
-- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:17-alpine` + Node 24 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). `BL-38` adds `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges` to `compose.yaml` to match Kubernetes, plus a CI `compose-smoke` job running `smoke-test.sh`; `BL-06` switches Nginx to `location ^~ /api/` and deduplicates `/api/*` security headers.
-- **Kubernetes (`kubernetes/base`, `overlays/lan-nodeport`):** Namespace `flowboard` enforcing `pod-security.kubernetes.io/enforce: restricted`, hashed ConfigMap, external Secret `flowboard-database`, 10Gi RWO PostgreSQL `StatefulSet` (`Retain`), 1-replica `Recreate` backend `Deployment` with `database-migration` init container, 1-replica frontend `Deployment` (`NodePort 30080` in `lan-nodeport`), and default-deny `NetworkPolicies`. Backups use `backup-database.sh` (`pg_dump --format=custom`); restores MUST run atomically with `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner` (`BL-33`).
+- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:19-alpine` (PG 18+ major-version cluster dir `/var/lib/postgresql/19/docker`, mounted at `flowboard-data:/var/lib/postgresql`) + Node 24 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). `BL-38` adds `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges` to `compose.yaml` to match Kubernetes, plus a CI `compose-smoke` job running `smoke-test.sh`; `BL-06` switches Nginx to `location ^~ /api/` and deduplicates `/api/*` security headers.
+- **Kubernetes (`kubernetes/base`, `overlays/lan-nodeport`):** Namespace `flowboard` enforcing `pod-security.kubernetes.io/enforce: restricted`, hashed ConfigMap, external Secret `flowboard-database`, 10Gi RWO `postgres:19-alpine` `StatefulSet` (`Retain`), 1-replica `Recreate` backend `Deployment` with `database-migration` init container, 1-replica frontend `Deployment` (`NodePort 30080` in `lan-nodeport`), and default-deny `NetworkPolicies`. Backups use `backup-database.sh` (`pg_dump --format=custom`); restores MUST run atomically with `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner` (`BL-33`).
 - **Wave 4 Internet, M2M & Multi-Tenant Architecture Seams (`BL-42`, `BL-27`, `BL-43`, `BL-44`):**
   1. **Edge (`BL-42`):** Separate `kubernetes/overlays/public-ingress` with TLS 1.3, HSTS, ingress-only NetworkPolicy, explicit `TRUST_PROXY`, and `@nestjs/throttler` + edge rate limits.
   2. **AuthN/AuthZ (`BL-27`):** Global default-deny NestJS `APP_GUARD` injecting `RequestPrincipal` (`actorId`, `actorType: 'human' | 'service'`, `roles`, `scopes`, `workspaceId`), OIDC PKCE human sessions (`HttpOnly; Secure; SameSite=Lax` + CSRF), and `@Public()` limited strictly to health/auth handshakes.
@@ -172,7 +172,7 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 | -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | 44 `BL-*` & 48 `AUD-*` items, DAG cycles, monotonic priority rules, cross-doc refs        | `BL-35` adds full-repo lint/format gates; `BL-39` adds `openapi:check` DTO ↔ `types.ts` parity                                                             |
 | Backend unit                     | Jest (`backend/test/*.spec.ts`)                         | 2 suites, 10 mocked-repo tests                                                            | Kept fast for pure validation/domain unit logic                                                                                                            |
-| Backend HTTP + PG 17 integration | Jest (`backend/test/integration/*.spec.ts`)             | None committed yet (`AUD-08`)                                                             | **`BL-09`** lands disposable PG 17 harness in CI; **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs               |
+| Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | None committed yet (`AUD-08`)                                                             | **`BL-09`** lands disposable PG 19 harness in CI; **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs               |
 | Frontend unit & component        | Vitest + RTL (`frontend/src/**/*.spec.{ts,tsx}`)        | 3 suites, 17 tests (filters, pure DnD, mocked-dnd `Board`)                                | **`BL-08`**, **`BL-15`**, **`BL-16`**, **`BL-19`** add editor, modal focus-trap, overdue timezone, archive, and manager specs                              |
 | Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | 10 DnD/frame-stability scenarios (stubbed HTTP; `AUD-26` intermittent on keyboard pickup) | **`BL-35`** adds `PLAYWRIGHT_PORT`; **`BL-31`** fixes 10× keyboard gate; **`BL-40`**, **`BL-14`**, **`BL-19`** add phone/palmbook/tablet a11y & CRUD flows |
 | Full-stack container smoke       | `kubernetes/scripts/smoke-test.sh`                      | 6 live checks (manual only today, `AUD-44`)                                               | **`BL-38`** runs automatically in GitHub Actions against read-only Compose containers on every PR                                                          |

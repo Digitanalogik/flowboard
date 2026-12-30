@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Upgrade PostgreSQL from 17 to 19 (`postgres:19-alpine`) in Docker Compose and the Kubernetes StatefulSet. A major-version change requires a fresh database volume/PVC; existing PostgreSQL 17 data directories are not reusable. PostgreSQL 18+ images use a major-version data directory (`/var/lib/postgresql/19/docker`), so the Compose volume now mounts at `/var/lib/postgresql`.
 - Rebrand packages (`flowboard-backend`, `flowboard-frontend`), default database/volume names (`flowboard`, `flowboard_app`, `flowboard-data`), and container image prefix (`localhost/digitanalogik`).
 - Restore green frontend production build and zero-warning backend/frontend ESLint checks; remove orphaned refactoring files, legacy `.eslintignore` files, and stray `frontend/test-file.ts`.
 - Add GitHub Actions CI pipeline (`.github/workflows/ci.yml`) and root `Makefile` (`make verify`).
