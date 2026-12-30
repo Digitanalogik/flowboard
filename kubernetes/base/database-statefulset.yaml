@@ -35,7 +35,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: docker.io/library/postgres:19-alpine
+          # BL-25: base image pinned by registry digest; never a floating tag.
+          image: docker.io/library/postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
           imagePullPolicy: IfNotPresent
           env:
             - name: POSTGRES_DB
@@ -43,12 +44,25 @@ spec:
                 configMapKeyRef:
                   name: flowboard-backend-config
                   key: DB_NAME
+            # BL-25: bootstrap superuser from the separate admin Secret. The
+            # mounted init script creates the least-privilege application role
+            # on a fresh PGDATA; the backend never uses this account.
             - name: POSTGRES_USER
               valueFrom:
                 configMapKeyRef:
                   name: flowboard-backend-config
-                  key: DB_USER
+                  key: DB_ADMIN_USER
             - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flowboard-database-admin
+                  key: ADMIN_PASSWORD
+            - name: FLOWBOARD_APP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: flowboard-backend-config
+                  key: DB_USER
+            - name: FLOWBOARD_APP_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: flowboard-database
@@ -97,6 +111,9 @@ spec:
               mountPath: /var/run/postgresql
             - name: database-tmp
               mountPath: /tmp
+            - name: database-init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
       volumes:
         - name: database-run
           emptyDir:
@@ -104,6 +121,10 @@ spec:
         - name: database-tmp
           emptyDir:
             sizeLimit: 32Mi
+        - name: database-init
+          configMap:
+            name: flowboard-database-init
+            defaultMode: 0555
   volumeClaimTemplates:
     - metadata:
         name: database-data

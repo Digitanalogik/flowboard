@@ -11,6 +11,8 @@ resources:
   - frontend-service.yaml
   - frontend-deployment.yaml
   - network-policies.yaml
+  - backup-pvc.yaml
+  - backup-cronjob.yaml
 
 configMapGenerator:
   - name: flowboard-backend-config
@@ -20,9 +22,18 @@ configMapGenerator:
       - DB_HOST=database
       - DB_PORT=5432
       - DB_NAME=flowboard
+      # BL-25: backend connects as the least-privilege app role; the database
+      # StatefulSet boots with DB_ADMIN_USER from the separate admin Secret.
+      - DB_ADMIN_USER=flowboard_admin
       - DB_USER=flowboard_app
       - DB_SSL=false
       - CORS_ORIGINS=http://flowboard.invalid
+  - name: flowboard-database-init
+    files:
+      - 10-flowboard-app-role.sh=scripts/init-database-roles.sh
+  - name: flowboard-backup-script
+    files:
+      - backup-database-cluster.sh=scripts/backup-database-cluster.sh
 
 generatorOptions:
   disableNameSuffixHash: false

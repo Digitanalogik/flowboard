@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# BL-25: static validation of rendered Kubernetes manifests, Restricted PSS,
+# NetworkPolicy isolation, backup scheduling/storage, and image digest pins.
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+KUBECTL_BIN="${KUBECTL:-kubectl}"
+
+for tool in "$KUBECTL_BIN" python3; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Required command is missing: $tool" >&2
+    exit 1
+  fi
+done
+if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+  echo "Python PyYAML is required to validate the rendered manifests" >&2
+  exit 1
+fi
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+
+"$KUBECTL_BIN" kustomize "$repo_root/kubernetes/base" > "$tmpdir/base.yaml"
+"$KUBECTL_BIN" kustomize "$repo_root/kubernetes/overlays/lan-nodeport" > "$tmpdir/lan.yaml"
+
+python3 - "$tmpdir/base.yaml" "$tmpdir/lan.yaml" "$repo_root" <<'PY'
+import pathlib
+import re
+import sys
+
+import yaml
+
+base_path, overlay_path, repo_root = sys.argv[1:4]
+DIGEST_RE = re.compile(r'@sha256:[0-9a-f]{64}$')
+APP_IMAGE_PREFIX = 'localhost/digitanalogik/flowboard-'
+errors = []
+
+
+def fail(message):
+    errors.append(message)
+
+
+def load_docs(path):
+    with open(path, encoding='utf-8') as handle:
+        return [doc for doc in yaml.safe_load_all(handle) if doc]
+
+
+def pod_spec_for(doc):
+    kind = doc.get('kind')
+    if kind in ('Deployment', 'StatefulSet'):
+        return doc['spec']['template']['spec']
+    if kind == 'CronJob':
+        return doc['spec']['jobTemplate']['spec']['template']['spec']
+    return None
+
+
+def check_image(where, image):
+    if not isinstance(image, str) or not image:
+        fail(f'{where}: missing image')
+        return
+    if image.startswith(APP_IMAGE_PREFIX):
+        if image.endswith(':latest') or ':latest@' in image:
+            fail(f'{where}: app image must not use the mutable :latest tag: {image}')
+            return
+        if '@sha256:' in image:
+            if not DIGEST_RE.search(image):
+                fail(f'{where}: app image has an invalid @sha256 digest: {image}')
+            return
+        tag_match = re.search(r':([A-Za-z0-9._-]+)$', image)
+        if not tag_match or tag_match.group(1) == 'latest':
+            fail(f'{where}: app image must use an immutable non-latest tag: {image}')
+        return
+    if not DIGEST_RE.search(image):
+        fail(f'{where}: base image is not pinned by @sha256 digest: {image}')
+
+
+def check_security(where, pod_spec):
+    if pod_spec.get('hostNetwork') or pod_spec.get('hostPID') or pod_spec.get('hostIPC'):
+        fail(f'{where}: host namespaces are forbidden')
+    if pod_spec.get('automountServiceAccountToken') is not False:
+        fail(f'{where}: automountServiceAccountToken must be false')
+    pod_sc = pod_spec.get('securityContext') or {}
+    if pod_sc.get('runAsNonRoot') is not True:
+        fail(f'{where}: pod securityContext.runAsNonRoot must be true')
+    if (pod_sc.get('seccompProfile') or {}).get('type') != 'RuntimeDefault':
+        fail(f'{where}: pod seccompProfile.type must be RuntimeDefault')
+    for volume in pod_spec.get('volumes') or []:
+        if 'hostPath' in volume:
+            fail(f'{where}: hostPath volume is forbidden')
+    containers = (pod_spec.get('initContainers') or []) + (pod_spec.get('containers') or [])
+    if not containers:
+        fail(f'{where}: no containers found')
+    for container in containers:
+        cname = f"{where}/{container.get('name', 'unnamed')}"
+        check_image(cname, container.get('image'))
+        sc = container.get('securityContext') or {}
+        if sc.get('allowPrivilegeEscalation') is not False:
+            fail(f'{cname}: allowPrivilegeEscalation must be false')
+        if sc.get('privileged') is not False:
+            fail(f'{cname}: privileged must be false')
+        if sc.get('readOnlyRootFilesystem') is not True:
+            fail(f'{cname}: readOnlyRootFilesystem must be true')
+        if 'ALL' not in (sc.get('capabilities') or {}).get('drop', []):
+            fail(f'{cname}: capabilities.drop must include ALL')
+        for env in container.get('env') or []:
+            if 'PASSWORD' in str(env.get('name', '')).upper() and 'value' in env:
+                fail(f'{cname}: secret env {env.get("name")} must use valueFrom')
+for label, path in (('base', base_path), ('lan-nodeport', overlay_path)):
+    docs = load_docs(path)
+    kinds = {doc.get('kind') for doc in docs}
+    for required in ('Namespace', 'Deployment', 'StatefulSet', 'CronJob', 'PersistentVolumeClaim', 'NetworkPolicy'):
+        if required not in kinds:
+            fail(f'{label}: missing required resource kind {required}')
+    if 'Secret' in kinds:
+        fail(f'{label}: rendered manifests must not embed Secret resources')
+
+    for doc in docs:
+        kind = doc.get('kind')
+        name = (doc.get('metadata') or {}).get('name', kind)
+        where = f'{label}:{kind}/{name}'
+        if kind == 'Namespace':
+            if (doc.get('metadata') or {}).get('name') != 'flowboard':
+                fail(f'{where}: namespace must be named flowboard')
+            labels = (doc.get('metadata') or {}).get('labels') or {}
+            if labels.get('pod-security.kubernetes.io/enforce') != 'restricted':
+                fail(f'{where}: namespace must enforce Restricted PSS')
+            continue
+        if (doc.get('metadata') or {}).get('namespace') != 'flowboard':
+            fail(f'{where}: resource must target the flowboard namespace')
+        pod_spec = pod_spec_for(doc)
+        if pod_spec is not None:
+            check_security(where, pod_spec)
+
+    for name, key in (('flowboard-database-init', '10-flowboard-app-role.sh'),
+                      ('flowboard-backup-script', 'backup-database-cluster.sh')):
+        matching = [
+            doc for doc in docs
+            if doc.get('kind') == 'ConfigMap' and key in (doc.get('data') or {})
+        ]
+        if not matching:
+            fail(f'{label}: missing ConfigMap data key {key}')
+            continue
+        script = matching[0]['data'][key]
+        if name == 'flowboard-database-init':
+            for required in ('NOSUPERUSER', 'NOCREATEDB', 'NOCREATEROLE', 'NOBYPASSRLS'):
+                if required not in script:
+                    fail(f'{label}: init script missing {required}')
+        else:
+            for required in ('mktemp', 'pg_restore --list', 'mv -f', 'find '):
+                if required not in script:
+                    fail(f'{label}: cluster backup script missing {required}')
+
+    backend_deployments = [
+        doc for doc in docs
+        if doc.get('kind') == 'Deployment'
+        and (doc.get('metadata') or {}).get('name') == 'flowboard-backend'
+    ]
+    if backend_deployments:
+        backend_spec = backend_deployments[0].get('spec') or {}
+        if backend_spec.get('replicas') != 1:
+            fail(f'{label}: flowboard-backend must stay at replicas: 1 while migrations run in an init container')
+        if (backend_spec.get('strategy') or {}).get('type') != 'Recreate':
+            fail(f'{label}: flowboard-backend must keep strategy.type: Recreate at one replica')
+        backend_pod = backend_spec.get('template', {}).get('spec', {})
+        for container in (backend_pod.get('initContainers') or []) + (backend_pod.get('containers') or []):
+            for env in container.get('env') or []:
+                secret_ref = (env.get('valueFrom') or {}).get('secretKeyRef') or {}
+                if secret_ref.get('name') == 'flowboard-database-admin':
+                    fail(f'{label}: backend container {container.get("name")} must never use flowboard-database-admin')
+            for source in container.get('envFrom') or []:
+                if (source.get('secretRef') or {}).get('name') == 'flowboard-database-admin':
+                    fail(f'{label}: backend container {container.get("name")} must never use flowboard-database-admin')
+
+    statefulsets = [doc for doc in docs if doc.get('kind') == 'StatefulSet']
+    if statefulsets:
+        ss = statefulsets[0]
+        container = ss['spec']['template']['spec']['containers'][0]
+        env = {item['name']: item for item in container.get('env') or []}
+        if env.get('POSTGRES_USER', {}).get('valueFrom', {}).get('configMapKeyRef', {}).get('key') != 'DB_ADMIN_USER':
+            fail(f'{label}: statefulset POSTGRES_USER must come from DB_ADMIN_USER')
+        admin_password = env.get('POSTGRES_PASSWORD', {}).get('valueFrom', {}).get('secretKeyRef', {})
+        if admin_password != {'key': 'ADMIN_PASSWORD', 'name': 'flowboard-database-admin'}:
+            fail(f'{label}: statefulset must use the separate flowboard-database-admin secret')
+        if env.get('FLOWBOARD_APP_USER', {}).get('valueFrom', {}).get('configMapKeyRef', {}).get('key') != 'DB_USER':
+            fail(f'{label}: statefulset FLOWBOARD_APP_USER must come from DB_USER')
+        app_password = env.get('FLOWBOARD_APP_PASSWORD', {}).get('valueFrom', {}).get('secretKeyRef', {})
+        if app_password != {'key': 'DB_PASSWORD', 'name': 'flowboard-database'}:
+            fail(f'{label}: statefulset FLOWBOARD_APP_PASSWORD must use flowboard-database')
+        mounts = {m['mountPath']: m for m in container.get('volumeMounts') or []}
+        if '/docker-entrypoint-initdb.d' not in mounts or mounts['/docker-entrypoint-initdb.d'].get('readOnly') is not True:
+            fail(f'{label}: database init ConfigMap must mount read-only at /docker-entrypoint-initdb.d')
+    cronjobs = [doc for doc in docs if doc.get('kind') == 'CronJob']
+    if cronjobs:
+        cj = cronjobs[0]
+        if not cj['spec'].get('schedule') or len(cj['spec']['schedule'].split()) != 5:
+            fail(f'{label}: backup CronJob schedule must be a five-field cron expression')
+        if cj['spec'].get('concurrencyPolicy') != 'Forbid':
+            fail(f'{label}: backup CronJob must forbid concurrent runs')
+        if cj['spec'].get('timeZone') != 'Etc/UTC':
+            fail(f'{label}: backup CronJob must declare an explicit UTC timeZone')
+        backup = cj['spec']['jobTemplate']['spec']['template']['spec']['containers'][0]
+        env = {item['name']: item for item in backup.get('env') or []}
+        if env.get('PGUSER', {}).get('valueFrom', {}).get('configMapKeyRef', {}).get('key') != 'DB_ADMIN_USER':
+            fail(f'{label}: backup CronJob PGUSER must use DB_ADMIN_USER')
+        if env.get('PGPASSWORD', {}).get('valueFrom', {}).get('secretKeyRef', {}) != {'key': 'ADMIN_PASSWORD', 'name': 'flowboard-database-admin'}:
+            fail(f'{label}: backup CronJob must use the admin secret')
+        mounts = {m['mountPath']: m for m in backup.get('volumeMounts') or []}
+        if mounts.get('/backups', {}).get('name') != 'backups':
+            fail(f'{label}: backup CronJob must mount the backups PVC at /backups')
+        if mounts.get('/opt/flowboard', {}).get('readOnly') is not True:
+            fail(f'{label}: backup CronJob script mount must be read-only')
+        volumes = {v['name']: v for v in cj['spec']['jobTemplate']['spec']['template']['spec'].get('volumes') or []}
+        if volumes.get('backups', {}).get('persistentVolumeClaim', {}).get('claimName') != 'flowboard-backups':
+            fail(f'{label}: backup CronJob must mount flowboard-backups PVC')
+        if volumes.get('backup-script', {}).get('configMap', {}).get('defaultMode') != 0o555:
+            fail(f'{label}: backup script ConfigMap defaultMode must be 0555')
+
+    pvcs = {doc['metadata']['name']: doc for doc in docs if doc.get('kind') == 'PersistentVolumeClaim'}
+    backup_pvc = pvcs.get('flowboard-backups')
+    if not backup_pvc:
+        fail(f'{label}: missing flowboard-backups PVC')
+    elif backup_pvc['spec'].get('accessModes') != ['ReadWriteOnce']:
+        fail(f'{label}: backup PVC must be ReadWriteOnce')
+    policies = {doc['metadata']['name']: doc for doc in docs if doc.get('kind') == 'NetworkPolicy'}
+    for required in ('default-deny', 'allow-dns-egress', 'frontend-ingress', 'frontend-to-backend',
+                     'backend-from-frontend', 'backend-to-database', 'database-from-backend',
+                     'backup-to-database', 'database-from-backup'):
+        if required not in policies:
+            fail(f'{label}: missing NetworkPolicy {required}')
+    default_deny = policies.get('default-deny', {}).get('spec', {})
+    if default_deny.get('podSelector') != {} or set(default_deny.get('policyTypes') or []) != {'Ingress', 'Egress'}:
+        fail(f'{label}: default-deny must select all pods for Ingress and Egress')
+    if default_deny.get('ingress') or default_deny.get('egress'):
+        fail(f'{label}: default-deny must not allow any traffic')
+    for db_policy in ('database-from-backend', 'database-from-backup'):
+        spec = policies.get(db_policy, {}).get('spec', {})
+        rules = spec.get('ingress') or []
+        if not rules:
+            fail(f'{label}: {db_policy} has no ingress rules')
+        for rule in rules:
+            if not rule.get('from'):
+                fail(f'{label}: {db_policy} must not allow unrestricted database ingress')
+            ports = rule.get('ports') or []
+            if not ports or any(p.get('port') != 5432 or p.get('protocol') != 'TCP' for p in ports):
+                fail(f'{label}: {db_policy} may only allow TCP/5432')
+    backup_egress = policies.get('backup-to-database', {}).get('spec', {})
+    for rule in backup_egress.get('egress') or []:
+        if not rule.get('to'):
+            fail(f'{label}: backup-to-database must not allow unrestricted egress')
+        ports = rule.get('ports') or []
+        if not ports or any(p.get('port') != 5432 or p.get('protocol') != 'TCP' for p in ports):
+            fail(f'{label}: backup-to-database may only allow TCP/5432')
+
+overlay_docs = load_docs(overlay_path)
+node_ports = [
+    port.get('nodePort')
+    for doc in overlay_docs
+    if doc.get('kind') == 'Service'
+    for port in doc['spec'].get('ports') or []
+]
+if 30080 not in node_ports:
+    fail('lan-nodeport: NodePort 30080 is missing')
+cors_values = [
+    value for doc in overlay_docs if doc.get('kind') == 'ConfigMap'
+    for key, value in (doc.get('data') or {}).items()
+    if key == 'CORS_ORIGINS'
+]
+if cors_values != ['http://10.15.10.4:30080']:
+    fail('lan-nodeport: CORS_ORIGINS must equal http://10.15.10.4:30080')
+
+for dockerfile in ('backend/Dockerfile', 'frontend/Dockerfile'):
+    path = pathlib.Path(repo_root) / dockerfile
+    stages = set()
+    for line in path.read_text(encoding='utf-8').splitlines():
+        fields = line.strip().split()
+        if not fields or fields[0].upper() != 'FROM':
+            continue
+        ref = fields[1]
+        if ref in stages or ref == 'scratch':
+            continue
+        if not DIGEST_RE.search(ref):
+            fail(f'{dockerfile}: FROM {ref} is not pinned by @sha256 digest')
+        if len(fields) >= 4 and fields[2].upper() == 'AS':
+            stages.add(fields[3])
+compose = yaml.safe_load((pathlib.Path(repo_root) / 'compose.yaml').read_text(encoding='utf-8'))
+database = compose['services']['database']
+if not DIGEST_RE.search(database.get('image', '')):
+    fail('compose.yaml: database image is not pinned by @sha256 digest')
+if 'DB_ADMIN_USER' not in (database.get('environment') or {}).get('POSTGRES_USER', ''):
+    fail('compose.yaml: database POSTGRES_USER must use DB_ADMIN_USER')
+if 'DB_USER' not in (database.get('environment') or {}).get('FLOWBOARD_APP_USER', ''):
+    fail('compose.yaml: database FLOWBOARD_APP_USER must use DB_USER')
+mounts = database.get('volumes') or []
+if not any('init-database-roles.sh:/docker-entrypoint-initdb.d/10-flowboard-app-role.sh:ro' in str(m) for m in mounts):
+    fail('compose.yaml: database init script mount is missing or not read-only')
+for service_name in ('database', 'backend', 'frontend'):
+    service = compose['services'][service_name]
+    if service.get('read_only') is not True:
+        fail(f'compose.yaml: {service_name} must keep read_only: true')
+    if 'ALL' not in (service.get('cap_drop') or []):
+        fail(f'compose.yaml: {service_name} must keep cap_drop: [ALL]')
+    if 'no-new-privileges:true' not in (service.get('security_opt') or []):
+        fail(f'compose.yaml: {service_name} must keep no-new-privileges:true')
+
+if errors:
+    for error in errors:
+        print(f'ERROR: {error}', file=sys.stderr)
+    raise SystemExit(1)
+print('Kubernetes, Compose, PSS, NetworkPolicy, backup and digest-pin validation: PASS')
+PY

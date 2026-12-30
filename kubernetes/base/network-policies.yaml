@@ -121,3 +121,43 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-to-database
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: flowboard-backup
+      app.kubernetes.io/component: database-backup
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: flowboard-database
+              app.kubernetes.io/component: database
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-from-backup
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: flowboard-database
+      app.kubernetes.io/component: database
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: flowboard-backup
+              app.kubernetes.io/component: database-backup
+      ports:
+        - protocol: TCP
+          port: 5432
