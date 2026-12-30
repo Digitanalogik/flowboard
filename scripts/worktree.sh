@@ -1,0 +1,624 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROGRAM=${0##*/}
+HUB_DIR=
+GIT_COMMON_DIR=
+WORKTREES_DIR=
+CURRENT_ROOT=
+LOCK_FILE=
+LOCK_DIR=
+LOCK_FD=
+LOCK_HELD=0
+SLOT=
+FEATURE_COUNT=0
+PRINT_PATH=0
+WT_PATHS=()
+WT_BRANCHES=()
+WT_HEADS=()
+SLOT_COMPOSE_PROJECT=
+SLOT_IMAGE_TAG=
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+warn() {
+  printf 'warning: %s\n' "$*" >&2
+}
+
+usage() {
+  printf '%s\n' \
+    "Usage: $PROGRAM <command> [options]" \
+    "" \
+    "  new <slug> [--slot <1-4>] [--no-verify] [--print-path]" \
+    "  review <slug> <sha> [--slot <1-4>] [--no-verify]" \
+    "  env" \
+    "  list" \
+    "  rm <slug> (use review-<slug> for review checkouts)" \
+    "  help | --help" \
+    "" \
+    "Create isolated feature/review worktrees with unique host slots." \
+    "--no-verify skips make verify (make install still runs)." \
+    "--print-path prints only the new absolute path on stdout." \
+    "rm refuses dirty worktrees and never force-deletes branches."
+}
+
+validate_slug() {
+  local slug=$1
+  if [[ ! $slug =~ ^[a-z0-9][a-z0-9-]{0,48}$ ]]; then
+    die "invalid slug '$slug' (expected ^[a-z0-9][a-z0-9-]{0,48}$)"
+  fi
+  if [[ $slug == main || $slug == master || $slug == review-* || $slug == *..* ]]; then
+    die "reserved or unsafe slug '$slug'"
+  fi
+}
+
+validate_slot() {
+  local slot=$1
+  [[ $slot =~ ^[1-4]$ ]] || die "slot must be one of 1, 2, 3, or 4"
+}
+
+validate_sha() {
+  local sha=$1
+  [[ $sha =~ ^[0-9a-fA-F]{7,64}$ ]] ||
+    die "invalid commit SHA '$sha' (expected a hexadecimal commit ID)"
+}
+
+init_repo() {
+  local common
+  if ! CURRENT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null); then
+    die "run this command from the hub or an existing Git worktree"
+  fi
+  if ! common=$(git -C "$CURRENT_ROOT" rev-parse --git-common-dir); then
+    die "could not determine the Git common directory"
+  fi
+  common=${common%/}
+  if [[ $common != /* ]]; then
+    common="$CURRENT_ROOT/$common"
+  fi
+  if ! GIT_COMMON_DIR=$(cd "$common" && pwd -P); then
+    die "could not locate the Git common directory"
+  fi
+  if [[ $GIT_COMMON_DIR == */.git ]]; then
+    HUB_DIR=${GIT_COMMON_DIR%/.git}
+  else
+    HUB_DIR=$GIT_COMMON_DIR
+  fi
+  [[ -n $HUB_DIR && -d $HUB_DIR ]] || die "could not locate the repository hub"
+  WORKTREES_DIR="$(dirname "$HUB_DIR")/Kanban-worktrees"
+}
+
+release_lock() {
+  if [[ -n $LOCK_FD ]]; then
+    exec 9>&-
+    LOCK_FD=
+  fi
+  if ((LOCK_HELD)); then
+    if ! rmdir "$LOCK_DIR" 2>/dev/null; then
+      warn "could not release worktree lock: $LOCK_DIR"
+    fi
+    LOCK_HELD=0
+  fi
+}
+
+acquire_lock() {
+  LOCK_FILE="$GIT_COMMON_DIR/worktree-helper.lock"
+  if command -v flock >/dev/null 2>&1; then
+    if ! exec 9>>"$LOCK_FILE"; then
+      die "could not open worktree lock: $LOCK_FILE"
+    fi
+    if ! flock -x 9; then
+      die "could not acquire worktree lock: $LOCK_FILE"
+    fi
+    LOCK_FD=9
+  else
+    # Fallback for hosts without util-linux flock; the EXIT trap releases it.
+    LOCK_DIR="$GIT_COMMON_DIR/worktree-helper.lock.d"
+    while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+      sleep 0.05
+    done
+    LOCK_HELD=1
+  fi
+  trap release_lock EXIT
+}
+
+load_worktrees() {
+  local listing='' line
+  WT_PATHS=()
+  WT_BRANCHES=()
+  WT_HEADS=()
+  if ! listing=$(git -C "$HUB_DIR" worktree list --porcelain); then
+    die "could not list Git worktrees"
+  fi
+  while IFS= read -r line; do
+    case $line in
+      worktree\ *)
+        WT_PATHS+=("${line#worktree }")
+        WT_BRANCHES+=('(detached)')
+        WT_HEADS+=('')
+        ;;
+      HEAD\ *)
+        if ((${#WT_PATHS[@]} > 0)); then
+          WT_HEADS[$((${#WT_PATHS[@]} - 1))]=${line#HEAD }
+        fi
+        ;;
+      branch\ *)
+        if ((${#WT_PATHS[@]} > 0)); then
+          WT_BRANCHES[$((${#WT_PATHS[@]} - 1))]=${line#branch }
+        fi
+        ;;
+      bare)
+        if ((${#WT_PATHS[@]} > 0)); then
+          WT_BRANCHES[$((${#WT_PATHS[@]} - 1))]='(bare)'
+        fi
+        ;;
+    esac
+  done <<< "$listing"
+}
+
+read_slot() {
+  local file=$1 line='' value
+  [[ -f $file ]] || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    line=${line#export }
+    case $line in
+      WORKTREE_SLOT=*)
+        value=${line#WORKTREE_SLOT=}
+        if [[ $value =~ ^[1-4]$ ]]; then
+          printf '%s\n' "$value"
+          return 0
+        fi
+        ;;
+    esac
+  done < "$file"
+  return 1
+}
+
+slot_in_use() {
+  local wanted=$1 path slot=''
+  for path in "${WT_PATHS[@]}"; do
+    slot=$(read_slot "$path/.worktree.env" || true)
+    if [[ $slot == "$wanted" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+select_slot() {
+  local requested=${1:-} n
+  if [[ -n $requested ]]; then
+    validate_slot "$requested"
+    if slot_in_use "$requested"; then
+      die "slot $requested is already in use"
+    fi
+    SLOT=$requested
+    return
+  fi
+  for n in 1 2 3 4; do
+    if ! slot_in_use "$n"; then
+      SLOT=$n
+      return
+    fi
+  done
+  die "no unused worktree slot remains in 1..4"
+}
+
+count_feature_worktrees() {
+  local i
+  FEATURE_COUNT=0
+  for i in "${!WT_PATHS[@]}"; do
+    if [[ ${WT_BRANCHES[$i]} == refs/heads/ws/* && ${WT_PATHS[$i]} != "$HUB_DIR" ]]; then
+      FEATURE_COUNT=$((FEATURE_COUNT + 1))
+    fi
+  done
+}
+
+set_slot_names() {
+  local slug=$1 slot=$2 kind=$3
+  if [[ $kind == review ]]; then
+    SLOT_COMPOSE_PROJECT="flowboard-review-$slug-slot$slot"
+    SLOT_IMAGE_TAG="dev-review-$slug-slot$slot"
+  else
+    SLOT_COMPOSE_PROJECT="flowboard-$slug-slot$slot"
+    SLOT_IMAGE_TAG="dev-$slug-slot$slot"
+  fi
+}
+
+write_slot_env() {
+  local dir=$1 slug=$2 slot=$3 kind=$4
+  # Keep primary PostgreSQL 5432 reserved; allocated slots use 5532..5832.
+  local db_expose_port=$((5432 + slot * 100))
+  set_slot_names "$slug" "$slot" "$kind"
+  (
+    umask 077
+    {
+      printf 'WORKTREE_SLOT=%s\n' "$slot"
+      printf 'COMPOSE_PROJECT_NAME=%s\n' "$SLOT_COMPOSE_PROJECT"
+      printf 'IMAGE_TAG=%s\n' "$SLOT_IMAGE_TAG"
+      printf 'FRONTEND_PORT=127.0.0.1:3%s00\n' "$slot"
+      printf 'PLAYWRIGHT_PORT=3%s00\n' "$slot"
+      printf 'BACKEND_PORT=8%s80\n' "$slot"
+      printf 'DB_EXPOSE_PORT=%s\n' "$db_expose_port"
+      printf 'CORS_ORIGINS=http://localhost:3%s00\n' "$slot"
+    } > "$dir/.worktree.env"
+  )
+  chmod 600 "$dir/.worktree.env"
+}
+
+export_slot_env() {
+  local slug=$1 slot=$2 kind=$3
+  local db_expose_port=$((5432 + slot * 100))
+  set_slot_names "$slug" "$slot" "$kind"
+  export WORKTREE_SLOT="$slot"
+  export COMPOSE_PROJECT_NAME="$SLOT_COMPOSE_PROJECT"
+  export IMAGE_TAG="$SLOT_IMAGE_TAG"
+  export FRONTEND_PORT="127.0.0.1:3${slot}00"
+  export PLAYWRIGHT_PORT="3${slot}00"
+  export BACKEND_PORT="8${slot}80"
+  export DB_EXPOSE_PORT="$db_expose_port"
+  export CORS_ORIGINS="http://localhost:3${slot}00"
+}
+
+bootstrap_worktree() {
+  local dir=$1 slug=$2 slot=$3 kind=$4 no_verify=$5
+  (
+    cd "$dir"
+    test -e .env || install -m 600 .env.example .env
+    write_slot_env "$dir" "$slug" "$slot" "$kind"
+    export_slot_env "$slug" "$slot" "$kind"
+    make install
+    if [[ $no_verify == 0 ]]; then
+      make verify
+    fi
+  )
+}
+
+fetch_origin() {
+  git -C "$HUB_DIR" fetch origin
+}
+
+maybe_fast_forward_hub() {
+  local branch='' status=''
+  branch=$(git -C "$HUB_DIR" branch --show-current 2>/dev/null || true)
+  if ! status=$(git -C "$HUB_DIR" status --porcelain 2>/dev/null); then
+    return 0
+  fi
+  if [[ $branch == main && -z $status ]]; then
+    git -C "$HUB_DIR" pull --ff-only origin main
+  else
+    printf 'Hub is not a clean main checkout; skipping fast-forward.\n' >&2
+  fi
+}
+
+print_new_result() {
+  local dir=$1
+  if [[ $PRINT_PATH == 1 ]]; then
+    printf '%s\n' "$dir" >&3
+  else
+    printf 'Created %s\n' "$dir"
+    printf 'Next: cd "%s" && eval "$(./scripts/worktree.sh env)" && agy\n' "$dir"
+  fi
+}
+
+cmd_new() {
+  (($# >= 1)) || die "new requires a slug"
+  local slug=$1
+  shift
+  local requested_slot='' no_verify=0 print_path=0
+  while (($# > 0)); do
+    case $1 in
+      --slot)
+        (($# >= 2)) || die "--slot requires a value from 1 to 4"
+        requested_slot=$2
+        shift 2
+        ;;
+      --no-verify)
+        no_verify=1
+        shift
+        ;;
+      --print-path)
+        print_path=1
+        shift
+        ;;
+      *)
+        die "unknown new option '$1'"
+        ;;
+    esac
+  done
+  validate_slug "$slug"
+  if ((print_path)); then
+    PRINT_PATH=1
+    exec 3>&1
+    exec >&2
+  fi
+
+  init_repo
+  acquire_lock
+  local new_dir="$WORKTREES_DIR/$slug"
+  if [[ -e $new_dir ]]; then
+    die "worktree directory already exists: $new_dir"
+  fi
+  if git -C "$HUB_DIR" show-ref --verify --quiet "refs/heads/ws/$slug"; then
+    die "local branch already exists: ws/$slug"
+  fi
+  load_worktrees
+  count_feature_worktrees
+  if ((FEATURE_COUNT >= 4)); then
+    die "four non-review feature worktrees are already active"
+  fi
+  select_slot "$requested_slot"
+  fetch_origin
+  maybe_fast_forward_hub
+  mkdir -p "$WORKTREES_DIR"
+  git -C "$HUB_DIR" worktree add --no-track -b "ws/$slug" "$new_dir" origin/main
+  bootstrap_worktree "$new_dir" "$slug" "$SLOT" feature "$no_verify"
+  print_new_result "$new_dir"
+}
+
+cmd_review() {
+  (($# >= 2)) || die "review requires a slug and commit SHA"
+  local slug=$1 sha=$2
+  shift 2
+  local requested_slot='' no_verify=0
+  while (($# > 0)); do
+    case $1 in
+      --slot)
+        (($# >= 2)) || die "--slot requires a value from 1 to 4"
+        requested_slot=$2
+        shift 2
+        ;;
+      --no-verify)
+        no_verify=1
+        shift
+        ;;
+      *)
+        die "unknown review option '$1'"
+        ;;
+    esac
+  done
+  validate_slug "$slug"
+  validate_sha "$sha"
+
+  init_repo
+  acquire_lock
+  local review_dir="$WORKTREES_DIR/review-$slug"
+  if [[ -e $review_dir ]]; then
+    die "review worktree directory already exists: $review_dir"
+  fi
+  load_worktrees
+  select_slot "$requested_slot"
+  fetch_origin
+  if ! git -C "$HUB_DIR" cat-file -e "${sha}^{commit}" 2>/dev/null; then
+    die "commit not found in this repository: $sha"
+  fi
+  mkdir -p "$WORKTREES_DIR"
+  git -C "$HUB_DIR" worktree add --detach "$review_dir" "$sha"
+  bootstrap_worktree "$review_dir" "$slug" "$SLOT" review "$no_verify"
+  printf 'Created review worktree %s\n' "$review_dir"
+}
+
+cmd_env() {
+  (($# == 0)) || die "env takes no arguments"
+  local root file line='' key value escaped unsupported=0
+  if ! root=$(git rev-parse --show-toplevel 2>/dev/null); then
+    die "run env from inside a Git worktree"
+  fi
+  file="$root/.worktree.env"
+  [[ -f $file ]] || die "missing $file"
+  local -a output=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ -z $line || $line == \#* ]] && continue
+    line=${line#export }
+    [[ $line == *=* ]] || {
+      unsupported=1
+      continue
+    }
+    key=${line%%=*}
+    value=${line#*=}
+    case $key in
+      WORKTREE_SLOT|COMPOSE_PROJECT_NAME|IMAGE_TAG|FRONTEND_PORT|PLAYWRIGHT_PORT|BACKEND_PORT|DB_EXPOSE_PORT|CORS_ORIGINS)
+        ;;
+      *)
+        unsupported=1
+        continue
+        ;;
+    esac
+    escaped=${value//\'/\'\\\'\'}
+    output+=("export $key='$escaped'")
+  done < "$file"
+  if ((unsupported)); then
+    warn "ignored unsupported entries in .worktree.env"
+  fi
+  ((${#output[@]} > 0)) || die "no supported slot exports found in $file"
+  printf '%s\n' "${output[@]}"
+}
+
+read_compose_project() {
+  local file=$1 line='' value
+  [[ -f $file ]] || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    line=${line#export }
+    case $line in
+      COMPOSE_PROJECT_NAME=*)
+        value=${line#COMPOSE_PROJECT_NAME=}
+        if [[ $value =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+          printf '%s\n' "$value"
+          return 0
+        fi
+        return 1
+        ;;
+    esac
+  done < "$file"
+  return 1
+}
+
+cmd_list() {
+  (($# == 0)) || die "list takes no arguments"
+  init_repo
+  load_worktrees
+  local i path branch head status_text slot
+  local path_width=9 branch_width=6 head_width=4 status_width=20 slot_width=4
+  local -a branches=() heads=() statuses=() slots=()
+  for i in "${!WT_PATHS[@]}"; do
+    path=${WT_PATHS[$i]}
+    branch=${WT_BRANCHES[$i]#refs/heads/}
+    head=${WT_HEADS[$i]}
+    [[ -n $head ]] || head='-'
+    if status_text=$(git -C "$path" status --porcelain 2>/dev/null); then
+      if [[ -z $status_text ]]; then
+        status_text=clean
+      else
+        status_text=dirty
+      fi
+    else
+      status_text=dirty
+    fi
+    slot=$(read_slot "$path/.worktree.env" || true)
+    if [[ ! $slot =~ ^[1-4]$ ]]; then
+      slot='-'
+    fi
+    branches[$i]=$branch
+    heads[$i]=$head
+    statuses[$i]=$status_text
+    slots[$i]=$slot
+    if ((${#path} > path_width)); then path_width=${#path}; fi
+    if ((${#branch} > branch_width)); then branch_width=${#branch}; fi
+    if ((${#head} > head_width)); then head_width=${#head}; fi
+    if ((${#status_text} > status_width)); then status_width=${#status_text}; fi
+    if ((${#slot} > slot_width)); then slot_width=${#slot}; fi
+  done
+  printf '%-*s | %-*s | %-*s | %-*s | %-*s\n' \
+    "$path_width" WORKTREE "$branch_width" BRANCH "$head_width" HEAD \
+    "$status_width" 'STATUS (clean/dirty)' "$slot_width" SLOT
+  for i in "${!WT_PATHS[@]}"; do
+    printf '%-*s | %-*s | %-*s | %-*s | %-*s\n' \
+      "$path_width" "${WT_PATHS[$i]}" "$branch_width" "${branches[$i]}" \
+      "$head_width" "${heads[$i]}" "$status_width" "${statuses[$i]}" \
+      "$slot_width" "${slots[$i]}"
+  done
+}
+
+assert_detached_head_reachable() {
+  local dir=$1 head='' refs='' ref=''
+  if git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
+    return 0
+  fi
+  if ! head=$(git -C "$dir" rev-parse --verify 'HEAD^{commit}'); then
+    die "could not resolve detached HEAD: $dir"
+  fi
+  if ! refs=$(git -C "$HUB_DIR" for-each-ref --contains="$head" --format='%(refname)'); then
+    die "could not check persistent references for detached HEAD $head"
+  fi
+  while IFS= read -r ref; do
+    case $ref in
+      refs/heads/*|refs/remotes/*|refs/tags/*)
+        return 0
+        ;;
+    esac
+  done <<< "$refs"
+  die "refusing to remove detached worktree with unreferenced HEAD $head: $dir"
+}
+
+cmd_rm() {
+  (($# == 1)) || die "rm requires one slug"
+  local target=$1 review=0 feature_slug=''
+  feature_slug=$target
+  if [[ $target == main || $target == master || $target == *..* || $target == */* ]]; then
+    die "unsafe worktree slug '$target'"
+  fi
+  if [[ $target == review-* ]]; then
+    review=1
+    feature_slug=${target#review-}
+    validate_slug "$feature_slug"
+  else
+    validate_slug "$target"
+  fi
+
+  init_repo
+  acquire_lock
+  local dir="$WORKTREES_DIR/$target"
+  [[ -d $dir ]] || die "worktree directory not found: $dir"
+  [[ $dir != "$HUB_DIR" ]] || die "refusing to remove the repository hub"
+
+  local status=''
+  if ! status=$(git -C "$dir" status --porcelain); then
+    die "could not inspect worktree status: $dir"
+  fi
+  if [[ -n $status ]]; then
+    die "refusing to remove dirty worktree: $dir"
+  fi
+  assert_detached_head_reachable "$dir"
+
+  if [[ -f $dir/.worktree.env ]]; then
+    local slot='' project='' expected_project='' kind=feature
+    slot=$(read_slot "$dir/.worktree.env" || true)
+    [[ $slot =~ ^[1-4]$ ]] ||
+      die "cannot safely stop Compose: invalid WORKTREE_SLOT in $dir/.worktree.env"
+    project=$(read_compose_project "$dir/.worktree.env" || true)
+    [[ -n $project ]] ||
+      die "cannot safely stop Compose: invalid COMPOSE_PROJECT_NAME in $dir/.worktree.env"
+    if ((review)); then
+      kind=review
+    fi
+    set_slot_names "$feature_slug" "$slot" "$kind"
+    expected_project=$SLOT_COMPOSE_PROJECT
+    [[ $project == "$expected_project" ]] ||
+      die "COMPOSE_PROJECT_NAME in $dir/.worktree.env does not match $expected_project"
+    if ! command -v docker >/dev/null 2>&1; then
+      die "cannot safely stop Compose: docker is unavailable; keeping $dir"
+    fi
+    if ! (
+      cd "$dir" &&
+        COMPOSE_PROJECT_NAME="$expected_project" docker compose down
+    ); then
+      die "Compose teardown failed; keeping worktree and slot reservation: $dir"
+    fi
+  fi
+
+  git -C "$HUB_DIR" worktree remove "$dir"
+  if ((review == 0)); then
+    if ! git -C "$HUB_DIR" branch -d "ws/$target"; then
+      warn "could not delete ws/$target; keeping branch (it may be unmerged)"
+    fi
+  fi
+  git -C "$HUB_DIR" worktree prune
+  printf 'Removed %s\n' "$dir"
+}
+
+main() {
+  local command=${1:-help}
+  if (($# > 0)); then
+    shift
+  fi
+  case $command in
+    new)
+      cmd_new "$@"
+      ;;
+    review)
+      cmd_review "$@"
+      ;;
+    env)
+      cmd_env "$@"
+      ;;
+    list)
+      cmd_list "$@"
+      ;;
+    rm)
+      cmd_rm "$@"
+      ;;
+    help|--help|-h)
+      usage
+      ;;
+    *)
+      die "unknown command '$command' (try $PROGRAM help)"
+      ;;
+  esac
+}
+
+main "$@"

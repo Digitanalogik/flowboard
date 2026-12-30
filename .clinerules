@@ -1,0 +1,23 @@
+# Flowboard Cline rules
+
+## Begin every task with context
+- Work only in the current isolated worktree. Check `git status --short --branch`, the current branch, and the assigned workstream issue before editing. Confirm the track, BL/AUD IDs, exact exclusive write paths, base SHA, owner/reviewer, lifecycle tier, and host port slot.
+- Read `AGENTS.md`, `docs/KNOWLEDGE_MAP.md`, `docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md`, and `docs/WORKTREE_WORKFLOW.md`. Use `README.md`, `KUBERNETES.md`, and the relevant package/README sections for runtime and operational context.
+- Treat the issue and current source as authoritative for the current slice. Backlog and audit rows are historical evidence and can describe planned or stale work; verify them against current files and git history. In particular, use `.nvmrc` and package `engines` for the current Node 26 runtime decision, not an old Node 24 reference.
+- Keep the shared lockfiles, migrations, central registers, and other tracks' reserved files inside their coordination rules. Do not edit `ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, or `CHANGELOG.md` mid-wave.
+
+## Non-negotiable product and safety invariants
+- Preserve the database, migration, targeted-update, ordering, and locking rules in `AGENTS.md` section 4. Never enable TypeORM `synchronize` or save loaded entities for partial updates.
+- Preserve DnD projection, keyboard focus, filter, accessibility, and same-origin `/api` behavior. Do not change application behavior for a tooling-only slice.
+- Never expose Flowboard beyond localhost or a firewalled trusted LAN without the required auth/TLS/rate-limit gates. Never commit `.env`, Kubernetes secrets, dump files, or credentials.
+- Use disposable stacks and unique Compose project names, image tags, and port slots for write probes. Use `docker compose --env-file .env.example config --quiet` for sandbox-safe Compose validation.
+
+## Parallel work and review
+- Keep isolated `node_modules` per worktree. For browser tests use the reserved slot explicitly, for example `CI=1 PLAYWRIGHT_PORT=3100 make e2e`; never silently reuse another checkout's server.
+- Run `make check-roadmap` and `make verify`, then the surface-specific Jest, Vitest, Playwright, real PostgreSQL, container, or K8s checks required by the change. Label mocked, stubbed-HTTP, real integration, and live smoke evidence honestly.
+- Every PR needs independent human or fresh-AI review in a detached checkout. Renew review after edits or rebases. `GO!` permits the documented commit/push workflow, not merging without review.
+- If a git, npm, `.env`, worktree, or Docker command is sandbox-blocked, stop and provide the host handoff from `.agents/skills/worktree-ops/SKILL.md`; never bypass the restriction.
+
+## Knowledge to carry forward
+- Record reusable decisions, gotchas, and verification evidence in the workstream issue or the directly affected living technical doc. Keep `.clinerules` as a thin entry point; do not duplicate the full architecture or let it drift from `AGENTS.md` and `docs/`.
+- When requirements conflict or are ambiguous, ask before choosing silently. Preserve user-approved decisions and distinguish observed evidence from assumptions in every handoff.

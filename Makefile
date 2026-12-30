@@ -1,4 +1,20 @@
-.PHONY: install build test lint format format-check e2e validate-infra check-roadmap verify
+.PHONY: install build test lint format format-check e2e validate-infra check-roadmap test-worktree verify ws-new ws-review ws-list ws-rm
+
+ws-new:
+	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-new SLUG=<slug>)" >&2; exit 1; }
+	@./scripts/worktree.sh new "$(SLUG)" $(if $(SLOT),--slot "$(SLOT)",) $(WS_FLAGS)
+
+ws-review:
+	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-review SLUG=<slug> SHA=<sha>)" >&2; exit 1; }
+	@test -n "$(SHA)" || { echo "SHA is required (make ws-review SLUG=<slug> SHA=<sha>)" >&2; exit 1; }
+	@./scripts/worktree.sh review "$(SLUG)" "$(SHA)" $(if $(SLOT),--slot "$(SLOT)",) $(WS_FLAGS)
+
+ws-list:
+	@./scripts/worktree.sh list
+
+ws-rm:
+	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-rm SLUG=<slug>)" >&2; exit 1; }
+	@./scripts/worktree.sh rm "$(SLUG)"
 
 install:
 	cd backend && npm ci
@@ -28,9 +44,13 @@ e2e:
 	cd frontend && npm run test:e2e
 
 validate-infra:
-	docker compose config --quiet
+	docker compose --env-file .env.example config --quiet
 
 check-roadmap:
+	node --test scripts/check-roadmap.test.mjs
 	node scripts/check-roadmap.mjs
 
-verify: check-roadmap format-check lint build test validate-infra
+test-worktree:
+	node --test scripts/worktree.test.mjs
+
+verify: check-roadmap test-worktree format-check lint build test validate-infra

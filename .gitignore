@@ -1,4 +1,5 @@
 .env
+.worktree.env
 node_modules/
 dist/
 coverage/

@@ -17,8 +17,8 @@ For deeper context, see:
 
 Flowboard is a compact, production-shaped Kanban web application (`36` production source files, `4,327` LOC excluding test specs):
 
-- **Backend (`backend/`):** NestJS 12.8.0, TypeORM 0.3, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
-- **Frontend (`frontend/`):** React 19.3, TypeScript 5.9, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
+- **Backend (`backend/`):** NestJS 12.8.0, TypeORM 1.1, PostgreSQL 19, `class-validator`, Swagger/OpenAPI (`/api/docs`), Helmet. Runs on port **8080**.
+- **Frontend (`frontend/`):** React 19.3, TypeScript 7.1, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, plain CSS (`src/styles.css`). Runs on port **3000** (Vite dev server & Nginx runtime, proxying `/api` to backend `8080`).
 - **Infra (`compose.yaml`, `kubernetes/`):** Docker Compose for local development/evaluation; security-hardened Kustomize manifests (`kubernetes/base`, `kubernetes/overlays/lan-nodeport`) for a local kubeadm LAN cluster (`http://10.15.10.4:30080`).
 
 ### Baseline, release gates & trust posture
@@ -110,7 +110,7 @@ npm run migration:revert     # Revert last migration
 npm ci                       # Install exact lockfile deps (isolated per worktree)
 npm run build                # tsc (app + node) + vite build
 npm test                     # Vitest unit/component tests
-CI=1 npm run test:e2e        # tsc (e2e) + Playwright Chromium (PLAYWRIGHT_PORT after BL-35)
+CI=1 PLAYWRIGHT_PORT=3100 npm run test:e2e # tsc (e2e) + Chromium (default port: 3000)
 npm run lint                 # ESLint (--max-warnings 0)
 npm run format:check         # Prettier check
 npm run format               # Prettier write
@@ -196,6 +196,6 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 2. **Use isolated Git worktrees & isolated `node_modules`:** Never develop concurrently in the primary `main` checkout. Create `../Kanban-worktrees/<slug>` on branch `ws/<slug>`, run `make install` (`npm ci`, never symlinking `node_modules` across worktrees) and `make verify`, and follow the **Two-Tier Lifecycle** (Fast-Track combined Stage 1–3 note for eligible single-track `S` fixes; Full 8-Stage Lifecycle for `M`/`L`, migrations, OpenAPI contracts, DnD, Auth, and K8s).
 3. **Mandatory independent review on 100% of PRs:** Every slice—including trivial Fast-Track fixes—MUST be reviewed in a detached checkout by a human or fresh AI session other than the implementer. Attach the [PR review handoff](.github/pull_request_template.md) and renew review after any change or rebase.
 4. **Batched central register bookkeeping (avoid Markdown conflicts):** Stay strictly inside your reserved write paths; only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`)—do **not** edit `ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, or `CHANGELOG.md` mid-wave; the coordinator batches register rollups at wave/release milestones.
-5. **Test honestly:** Use `CI=1` (and `PLAYWRIGHT_PORT` once `BL-35` lands) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
+5. **Test honestly:** Use `CI=1` plus the assigned `PLAYWRIGHT_PORT` (for example, `3100`) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
 6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
 7. **Antigravity (`agy`) terminal sandbox fallback:** Antigravity's OS sandbox blocks writes outside the active workspace plus `~/.ssh`, `.env`, external network (`git fetch`/`push`, `npm ci`), and `docker` sockets. Prefer running `agy` inside an already-bootstrapped worktree (`cd ../Kanban-worktrees/<slug> && agy`) or delegating via `Workspace: "share"` / `"branch"`. If **any** `git`, `worktree`, `.env`, `npm`, or `docker` command is blocked, **stop immediately** (never attempt workarounds), output the exact pre-filled host shell commands, and reference [`.agents/skills/worktree-ops/SKILL.md`](.agents/skills/worktree-ops/SKILL.md).
