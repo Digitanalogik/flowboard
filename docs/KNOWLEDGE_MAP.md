@@ -157,12 +157,35 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 - [`frontend/src/App.tsx`](../frontend/src/App.tsx): `ToastProvider` (up to 5 toasts, 4s info/success with `role="status"`, 8s error with `role="alert"`, hover/focus timer pause, and evicted timer cleanup), `light`/`dark` theme in `localStorage['flowboard-theme']`, routes `/board` and `/archive`, header modals for `AssigneeManager` and `StateManager` with explicit `aria-label` names at all breakpoints (`BL-40`, `AUD-48`; note `AUD-23` / `BL-17`: `['tasks', false]` loads eagerly on `/archive`).
 - **Cache keys:** `['states']`, `['assignees']`, `['tasks', false]` (active board), `['tasks', true]` (archive).
 
-### Drag-and-Drop Projection State Machine (`Board.tsx`, `dragAndDrop.ts`, `dragSensors.ts`)
+### Board Page Decomposition (`pages/Board.tsx`, `components/FilterBar.tsx`, `hooks/`)
+
+`Board.tsx` is a composition shell: it owns the three server-state queries, editor identity, and the page loading/error branches, then delegates filtering, mutations, and drag orchestration to focused hooks. Hooks never import `Board.tsx` and share no mutable module state.
+
+| File | Responsibility |
+| --- | --- |
+| [`frontend/src/pages/Board.tsx`](../frontend/src/pages/Board.tsx) | Page composition: `['states']`, `['assignees']`, and `['tasks', false]` queries; editor/modal identity; loading and initial/background error branches; renders `FilterBar`, `DndContext`, `KanbanColumn`s, `DragOverlay`, and `TaskForm`. |
+| [`frontend/src/components/FilterBar.tsx`](../frontend/src/components/FilterBar.tsx) | Controlled filter fieldset (search, state, assignee/Unassigned, priority, Clear filters, shown count) with the existing accessible labels and layout; no routing, query, or task-filtering logic. |
+| [`frontend/src/hooks/useBoardFilters.ts`](../frontend/src/hooks/useBoardFilters.ts) | Makes React Router search params the filter source of truth, maps `q`/`state`/`assignee`/`priority` to `Filters`, derives `filtered`, `visibleTasks` (complete active `tasks` through AND `filterTasks`), and `shownStates`; individual updates preserve unrelated params with `replace: true`, while clearing resets to `{}` (dropping unrelated params, matching prior behavior). |
+| [`frontend/src/hooks/useTaskMutations.ts`](../frontend/src/hooks/useTaskMutations.ts) | Five non-move mutations (`createTask`, `updateTask`, `archiveTask`, `deleteTask`, quick `assignTask`), per-task `pendingAssignIds`, `editorBusy`, `['tasks']` prefix invalidation, and BL-36 conflict cache reconciliation (state/assignee catalog merge + active-task cache update/removal). |
+| [`frontend/src/hooks/useBoardDrag.ts`](../frontend/src/hooks/useBoardDrag.ts) | Drag state machine: sensors/collision config, frozen `dragSnapshot`, projected `boardTasks`, displayed-slot persistence, move mutation with optimistic cache and rollback, `settlingDrop` + synchronous `moveLocked`, keyboard focus management, and screen-reader announcements. |
+| [`frontend/src/dragAndDrop.ts`](../frontend/src/dragAndDrop.ts) | Pure `resolveDropTarget`, `projectTasks`, `sameTaskOrder`, `rollbackTaskOrder`, and `taskIndex` helpers. |
+| [`frontend/src/dragSensors.ts`](../frontend/src/dragSensors.ts) | `BoardKeyboardSensor`, `boardCollisionDetection`, and `boardKeyboardCoordinates`. |
+| [`frontend/src/components/TaskForm.tsx`](../frontend/src/components/TaskForm.tsx) | Form draft state, dirty-field `Partial<TaskInput>` + `expectedVersion` submissions, and non-destructive 409 conflict recovery. |
+
+**State ownership & contract boundaries:**
+
+- **URL state:** React Router search params remain authoritative for filters; `useBoardFilters` derives data without duplicating filter state in `useState` or syncing via effects.
+- **Complete tasks vs. filtered presentation:** `Board.tsx` passes the complete active `tasks` to `useBoardDrag` and `useBoardFilters`; `visibleTasks` is only the presentation fallback when no drag snapshot/settling drop is active, and `filtered` disables drag activation and edit controls.
+- **Query cache:** cache keys remain `['states']`, `['assignees']`, `['tasks', false]`, and `['tasks', true]`; ordinary task refresh invalidates the `['tasks']` prefix.
+- **Move ownership:** the move mutation stays inside `useBoardDrag` because it shares settlement lifetime, synchronous `moveLocked`, source-state rollback, and keyboard rollback focus with the drag state machine. The remaining five mutations live in `useTaskMutations` and never depend on drag internals.
+- **Conflict reconciliation:** `handleConflictDetected` updates cached catalogs and active tasks without remounting `TaskForm`, so the user's draft and conflict banner survive.
+
+### Drag-and-Drop Projection State Machine (`useBoardDrag.ts`, `dragAndDrop.ts`, `dragSensors.ts`)
 
 1. **Sensors:** `MouseSensor({ distance: 6 })` + `TouchSensor({ delay: 180, tolerance: 6 })` with `>=24×24px` `touch-action: manipulation` handles (`BL-40`, `AUD-43`) + `BoardKeyboardSensor` (`BL-31`, `AUD-26`, `AUD-40`), which reuses `@dnd-kit/core`'s `KeyboardSensor.activators` (including `Space`/`Enter`/`Tab` completion and `Escape` cancel), attaches its `document` `keydown` listener synchronously while ignoring only the activating event, and resolves logical column/index transitions directly (`ArrowUp`/`ArrowDown` within column; `ArrowLeft`/`ArrowRight` into adjacent column's first card or empty column) with synchronous `scrollIntoView` + `useLayoutEffect` handle focus preservation across cross-column `<TaskCard>` remounts.
 2. **Collision Detection (`boardCollisionDetection`):** Requires pointer/keyboard coordinates inside a `type === 'column'` droppable (`pointerWithin`), returning `[]` outside columns to cancel drops. `.board { align-items: stretch }` (`BL-40`, `AUD-41`) stretches short and empty columns to full board height so horizontal drops from lower cards in tall columns remain valid drop targets (`BL-41` evaluates optional viewport-locked column scroll).
-3. **Zero-Double-Displacement Projection (`projectTasks`):** `dragSnapshot` freezes board state at `dragStart`. `KanbanColumn` uses `projectedOrderStrategy = () => null` and `TaskCard` omits `useSortable` CSS transforms—React renders one `.drag-placeholder` directly in the projected slot while `DragOverlay` (`dropAnimation={null}`) tracks the pointer.
-4. **Drop Handoff (`settlingDrop` + `moveLocked`):** `dragEnd` persists `targetRef.current` (the exact displayed slot), cancels stale moves if `!sameTaskOrder(currentSession.tasks, tasks)`, holds `settlingDrop` across `cancelQueries` → optimistic cache write → HTTP `PATCH` → refetch, and on error runs `rollbackTaskOrder` + `focusAfterRollback`.
+3. **Zero-Double-Displacement Projection (`projectTasks`):** `useBoardDrag` freezes the complete board state in `dragSnapshot` at `dragStart`. `KanbanColumn` uses `projectedOrderStrategy = () => null` and `TaskCard` omits `useSortable` CSS transforms—React renders one `.drag-placeholder` directly in the projected slot while `DragOverlay` (`dropAnimation={null}`) tracks the pointer.
+4. **Drop Handoff (`settlingDrop` + `moveLocked`):** `dragEnd` persists `targetRef.current` (the exact displayed slot), cancels stale moves if `!sameTaskOrder(currentSession.tasks, tasks)`, holds `settlingDrop` across `cancelQueries` → optimistic cache write → HTTP `PATCH` → refetch, and on error runs `rollbackTaskOrder` (preserving concurrent metadata edits and removals) + `focusAfterRollback`.
 
 ---
 
