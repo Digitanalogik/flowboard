@@ -14,6 +14,8 @@ import { Board } from './Board';
 
 const dndHarness = vi.hoisted(() => ({
   props: null as Record<string, (...args: never[]) => unknown> | null,
+  keyboardTarget: null as
+    ((target: { stateId: string; targetIndex: number }) => void) | null,
 }));
 const apiMocks = vi.hoisted(() => ({
   states: vi.fn(),
@@ -48,7 +50,22 @@ vi.mock('@dnd-kit/core', async () => {
     PointerSensor: class PointerSensor {},
     closestCorners: vi.fn(),
     useDroppable: vi.fn(() => ({ isOver: false, setNodeRef: vi.fn() })),
-    useSensor: vi.fn(() => ({})),
+    useSensor: vi.fn(
+      (
+        _sensor: unknown,
+        options?: {
+          onTargetChange?: (target: {
+            stateId: string;
+            targetIndex: number;
+          }) => void;
+        }
+      ) => {
+        if (options?.onTargetChange) {
+          dndHarness.keyboardTarget = options.onTargetChange;
+        }
+        return {};
+      }
+    ),
     useSensors: vi.fn((...sensors: unknown[]) => sensors),
   };
 });
@@ -164,6 +181,7 @@ describe('Board drag feedback', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dndHarness.props = null;
+    dndHarness.keyboardTarget = null;
     apiMocks.states.mockResolvedValue([todo, done]);
     apiMocks.assignees.mockResolvedValue(assignees);
     apiMocks.tasks.mockResolvedValue(tasks);
@@ -324,5 +342,50 @@ describe('Board drag feedback', () => {
     expect(
       document.querySelector('[data-task-id="task-a"]')
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps keyboard focus on the drag handle across cross-column projection and cancel', async () => {
+    renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+
+    const initialHandle = document.querySelector<HTMLButtonElement>(
+      '[data-state-id="todo"] [data-task-id="task-a"] .drag-handle'
+    );
+    expect(initialHandle).not.toBeNull();
+    initialHandle?.focus();
+    expect(document.activeElement).toBe(initialHandle);
+
+    act(() => {
+      dndHarness.props?.onDragStart({
+        active: { id: 'task-a' },
+        activatorEvent: new KeyboardEvent('keydown', { code: 'Space' }),
+      } as never);
+    });
+    act(() => {
+      dndHarness.keyboardTarget?.({ stateId: 'done', targetIndex: 0 });
+    });
+    // Subsequent onDragOver during a keyboard drag must not recalculate target.
+    act(() => {
+      dndHarness.props?.onDragOver(dragEvent as never);
+    });
+
+    const projectedHandle = document.querySelector<HTMLButtonElement>(
+      '[data-state-id="done"] [data-task-id="task-a"] .drag-handle'
+    );
+    expect(projectedHandle).not.toBeNull();
+    expect(document.activeElement).toBe(projectedHandle);
+    expect(
+      document.querySelector('[data-state-id="done"] .task-card')
+    ).toHaveAttribute('data-task-id', 'task-a');
+
+    act(() => {
+      dndHarness.props?.onDragCancel(dragEvent as never);
+    });
+
+    const restoredHandle = document.querySelector<HTMLButtonElement>(
+      '[data-state-id="todo"] [data-task-id="task-a"] .drag-handle'
+    );
+    expect(restoredHandle).not.toBeNull();
+    expect(document.activeElement).toBe(restoredHandle);
   });
 });

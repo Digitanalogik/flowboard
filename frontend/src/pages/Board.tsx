@@ -2,7 +2,6 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
-  KeyboardSensor,
   MeasuringStrategy,
   PointerSensor,
   useSensor,
@@ -27,6 +26,7 @@ import {
 import {
   boardCollisionDetection,
   boardKeyboardCoordinates,
+  BoardKeyboardSensor,
 } from '../dragSensors';
 import { filterTasks } from '../filterTasks';
 import type { Filters, Task, TaskInput } from '../types';
@@ -39,6 +39,27 @@ interface SettlingDrop {
   id: string;
   target: DropTarget;
   tasks: Task[];
+}
+
+function findTaskDragHandle(
+  board: HTMLElement | null,
+  taskId: string,
+  stateId?: string
+): HTMLButtonElement | null {
+  return (
+    Array.from(
+      board?.querySelectorAll<HTMLButtonElement>(
+        '[data-task-id] .drag-handle'
+      ) ?? []
+    ).find(
+      element =>
+        element.closest('[data-task-id]')?.getAttribute('data-task-id') ===
+          taskId &&
+        (!stateId ||
+          element.closest('[data-state-id]')?.getAttribute('data-state-id') ===
+            stateId)
+    ) ?? null
+  );
 }
 
 export function Board({
@@ -65,6 +86,7 @@ export function Board({
   const moveLocked = useRef(false);
   const announcement = useRef('');
   const boardRef = useRef<HTMLElement>(null);
+  const keyboardFocusRestoreId = useRef<string | null>(null);
   const [focusAfterRollback, setFocusAfterRollback] = useState<{
     id: string;
     stateId: string;
@@ -79,7 +101,7 @@ export function Board({
     queryKey: ['tasks', false],
     queryFn: ({ signal }) => api.tasks(false, signal),
   });
-  const states = statesQuery.data ?? [];
+  const states = useMemo(() => statesQuery.data ?? [], [statesQuery.data]);
   const assignees = assigneesQuery.data ?? [];
   const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
   const filters = useMemo<Filters>(
@@ -96,9 +118,36 @@ export function Board({
     [tasks, filters]
   );
   const filtered = Object.values(filters).some(Boolean);
+  const setTarget = useCallback(
+    (target: DropTarget | null) => {
+      targetRef.current = target;
+      announcement.current = target
+        ? `${states.find(state => state.id === target.stateId)?.name ?? 'Column'}, position ${target.targetIndex + 1}.`
+        : 'Outside a drop target. Release to cancel.';
+      setDropTarget(current =>
+        current?.stateId === target?.stateId &&
+        current?.targetIndex === target?.targetIndex
+          ? current
+          : target
+      );
+    },
+    [states]
+  );
+  const handleKeyboardTarget = useCallback(
+    (target: DropTarget) => {
+      if (!session.current?.keyboard) return;
+      if (!states.some(state => state.id === target.stateId)) return;
+      setTarget(target);
+    },
+    [states, setTarget]
+  );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates })
+    useSensor(BoardKeyboardSensor, {
+      coordinateGetter: boardKeyboardCoordinates,
+      scrollBehavior: 'auto',
+      onTargetChange: handleKeyboardTarget,
+    })
   );
   const collisionDetection = useCallback<CollisionDetection>(args => {
     pointerY.current = args.pointerCoordinates?.y ?? null;
@@ -253,6 +302,35 @@ export function Board({
       notify(e instanceof Error ? e.message : 'Assignment failed', true),
   });
 
+  // Cross-column projection unmounts TaskCard from the source column and mounts
+  // a new instance in the destination column, which would otherwise drop focus
+  // to document.body mid-drag (or for a frame on Escape cancel).
+  useLayoutEffect(() => {
+    const activeKeyboardId =
+      activeTaskId && session.current?.keyboard ? activeTaskId : null;
+    const targetId = activeKeyboardId ?? keyboardFocusRestoreId.current;
+    if (!targetId) return;
+    if (!activeKeyboardId) keyboardFocusRestoreId.current = null;
+    const handle = findTaskDragHandle(
+      boardRef.current,
+      targetId,
+      activeKeyboardId ? dropTarget?.stateId : undefined
+    );
+    if (!handle) return;
+    if (activeKeyboardId) {
+      if (document.activeElement !== handle) {
+        handle.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (document.activeElement !== handle) {
+      handle.focus();
+    }
+    if (typeof handle.scrollIntoView === 'function') {
+      handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeTaskId, dropTarget?.stateId, boardTasks]);
+
   // Cross-column rollback remounts the card after dnd-kit's own end-of-drag
   // focus restoration has already run. Restore only if focus was still on it.
   useLayoutEffect(() => {
@@ -264,35 +342,16 @@ export function Board({
       setFocusAfterRollback(null);
       return;
     }
-    const handle = Array.from(
-      boardRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[data-task-id] .drag-handle'
-      ) ?? []
-    ).find(
-      element =>
-        element.closest('[data-task-id]')?.getAttribute('data-task-id') ===
-          focusAfterRollback.id &&
-        element.closest('[data-state-id]')?.getAttribute('data-state-id') ===
-          focusAfterRollback.stateId
+    const handle = findTaskDragHandle(
+      boardRef.current,
+      focusAfterRollback.id,
+      focusAfterRollback.stateId
     );
     if (handle) {
       handle.focus();
       setFocusAfterRollback(null);
     } else if (!move.isPending) setFocusAfterRollback(null);
   }, [focusAfterRollback, boardTasks, move.isPending]);
-
-  function setTarget(target: DropTarget | null) {
-    targetRef.current = target;
-    announcement.current = target
-      ? `${states.find(state => state.id === target.stateId)?.name ?? 'Column'}, position ${target.targetIndex + 1}.`
-      : 'Outside a drop target. Release to cancel.';
-    setDropTarget(current =>
-      current?.stateId === target?.stateId &&
-      current?.targetIndex === target?.targetIndex
-        ? current
-        : target
-    );
-  }
 
   function dragStart(event: DragStartEvent) {
     const id = String(event.active.id);
@@ -330,7 +389,7 @@ export function Board({
   }
 
   function dragMove(event: DragMoveEvent) {
-    if (!session.current) return;
+    if (!session.current || session.current.keyboard) return;
     if (!event.over) {
       setTarget(null);
       return;
@@ -345,6 +404,9 @@ export function Board({
   }
 
   function clearDrag() {
+    if (session.current?.keyboard) {
+      keyboardFocusRestoreId.current = session.current.id;
+    }
     session.current = null;
     pointerY.current = null;
     setDragSnapshot(null);
@@ -362,7 +424,7 @@ export function Board({
     if (!currentSession || currentSession.id !== id || moveLocked.current)
       return;
     if (
-      !event.over ||
+      (!currentSession.keyboard && !event.over) ||
       !target ||
       filtered ||
       !states.some(state => state.id === target.stateId)
@@ -530,7 +592,9 @@ export function Board({
             onDragMove: () => announcement.current,
             onDragOver: () => announcement.current,
             onDragEnd: ({ over }) =>
-              over
+              over ||
+              (announcement.current &&
+                !announcement.current.includes('canceled'))
                 ? `Drag ended. ${announcement.current}`
                 : 'Move canceled. The task was not moved.',
             onDragCancel: () => 'Move canceled. The task was not moved.',

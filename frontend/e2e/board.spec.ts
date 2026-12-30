@@ -277,14 +277,17 @@ test('keyboard moves between cards and into an empty column, restoring handle fo
   await expect(
     page.locator('[data-state-id="doing"] [data-task-id="a"]')
   ).toHaveClass(/drag-placeholder/);
+  await expect(handle).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(
     page.locator('[data-state-id="doing"] .task-card').nth(1)
   ).toHaveAttribute('data-task-id', 'a');
+  await expect(handle).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(
     page.locator('[data-state-id="done"] [data-task-id="a"]')
   ).toHaveClass(/drag-placeholder/);
+  await expect(handle).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
   await expect(handle).toBeFocused();
@@ -292,6 +295,102 @@ test('keyboard moves between cards and into an empty column, restoring handle fo
     .poll(() => moves)
     .toEqual([{ id: 'a', stateId: 'done', targetIndex: 0 }]);
 });
+
+test('keyboard Escape cancels a cross-column move and keeps handle focus in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { moves } = await workspace(page);
+  const handle = page.getByRole('button', { name: 'Drag Task A', exact: true });
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await expect(
+    page.locator('[data-state-id="doing"] [data-task-id="a"]')
+  ).toHaveClass(/drag-placeholder/);
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(
+    page.locator('[data-state-id="todo"] [data-task-id="a"]')
+  ).toBeVisible();
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+  await expect(handle).toBeFocused();
+  await expect(handle).toBeInViewport();
+  expect(moves).toEqual([]);
+});
+
+test('keyboard Tab completes a drag and persists the target slot', async ({
+  page,
+}) => {
+  const { moves } = await workspace(page);
+  const handle = page.getByRole('button', { name: 'Drag Task A', exact: true });
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+  await expect(handle).toBeFocused();
+  await expect(
+    page.locator('[data-state-id="doing"] .task-card').first()
+  ).toHaveAttribute('data-task-id', 'a');
+  await expect
+    .poll(() => moves)
+    .toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
+});
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+])
+  test(`keyboard single ArrowRight inserts at index 0 on ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { moves } = await workspace(page);
+    const handle = page.getByRole('button', {
+      name: 'Drag Task A',
+      exact: true,
+    });
+    await handle.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await expect(
+      page.locator('[data-state-id="doing"] .task-card').first()
+    ).toHaveAttribute('data-task-id', 'a');
+    await page.keyboard.press('Enter');
+    await expect(handle).toBeFocused();
+    await expect
+      .poll(() => moves)
+      .toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
+  });
+
+for (const viewport of [
+  { width: 1280, height: 900 },
+  { width: 390, height: 844 },
+])
+  test(`keyboard rapid consecutive ArrowRight reaches Done without intermediate waits (${viewport.width}x${viewport.height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { moves } = await workspace(page);
+    const handle = page.getByRole('button', {
+      name: 'Drag Task A',
+      exact: true,
+    });
+    await handle.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+    await expect(
+      page.locator('[data-state-id="done"] [data-task-id="a"]')
+    ).toBeVisible();
+    await expect(handle).toBeFocused();
+    await expect
+      .poll(() => moves)
+      .toEqual([{ id: 'a', stateId: 'done', targetIndex: 0 }]);
+  });
 
 test('failed save restores the source and allows another drag', async ({
   page,
