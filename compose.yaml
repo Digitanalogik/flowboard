@@ -1,6 +1,22 @@
 services:
   database:
     image: docker.io/library/postgres:19-alpine
+    # The image entrypoint escalates from root to the postgres user via gosu,
+    # which needs CAP_SETUID/CAP_CHOWN. BL-38 drops every capability, so this
+    # container starts directly as the image's non-root postgres user (uid 70)
+    # -- the Compose mirror of Kubernetes' runAsNonRoot for this workload.
+    user: postgres
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      # Scratch space a read-only root filesystem cannot provide: the Unix
+      # socket directory plus transient initdb/temp files. Database files stay
+      # on the flowboard-data volume.
+      - /tmp
+      - /var/run/postgresql
     environment:
       POSTGRES_DB: ${DB_NAME:-flowboard}
       POSTGRES_USER: ${DB_USER:-flowboard}
@@ -22,6 +38,16 @@ services:
   backend:
     image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-backend:${IMAGE_TAG:-1.0.4}
     build: ./backend
+    # BL-38: mirror the Restricted PSS container securityContext of
+    # kubernetes/base/backend-deployment.yaml (read-only root filesystem, no
+    # capabilities, no privilege escalation, /tmp as scratch space).
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
     environment:
       NODE_ENV: production
       PORT: 8080
@@ -36,6 +62,11 @@ services:
     depends_on:
       database:
         condition: service_healthy
+    # BL-38 / AUD-39: mirror kubernetes/base/backend-deployment.yaml's
+    # terminationGracePeriodSeconds: 30. Docker's 10s default is shorter than
+    # an ordinary in-flight write, so the shutdown hooks alone would still end
+    # in SIGKILL (exit 137) and roll back the blocked transaction.
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
@@ -47,6 +78,17 @@ services:
   frontend:
     image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-frontend:${IMAGE_TAG:-1.0.4}
     build: ./frontend
+    # BL-38: mirror kubernetes/base/frontend-deployment.yaml. nginx-unprivileged
+    # writes its pid file to /tmp and its transient cache to /var/cache/nginx,
+    # so both need writable mounts under a read-only root filesystem.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
