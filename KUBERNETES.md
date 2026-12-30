@@ -26,16 +26,18 @@ The Nginx proxy preserves `$http_host`, including NodePort `30080`. The LAN over
 ## Included resources
 
 - Restricted Pod Security namespace `flowboard`
-- hashed ConfigMap for non-secret runtime configuration
-- external Kubernetes Secret reference for the database password
+- hashed ConfigMaps for non-secret runtime configuration and the role-init/backup scripts
+- separate external Kubernetes Secrets for the bootstrap database administrator and the least-privilege application role (`BL-25`)
 - non-root frontend and backend Deployments
-- one-replica PostgreSQL StatefulSet with a 10 GiB `ReadWriteOnce` PVC
-- migration init container and separate liveness/readiness probes
+- one-replica PostgreSQL StatefulSet with a 10 GiB `ReadWriteOnce` PVC and a fresh-install role-init script
+- migration init container running as the non-superuser application role, plus separate liveness/readiness probes
 - ClusterIP Services for backend and database
 - NodePort Service for the frontend in the LAN overlay
 - resource requests/limits, read-only root filesystems and dropped capabilities
-- default-deny NetworkPolicies plus only the required DNS and application flows
-- external-route smoke test and PostgreSQL backup script
+- digest-pinned base images (`@sha256`) and immutable application tag references
+- default-deny NetworkPolicies plus only the required DNS, application and backup flows
+- optional scheduled backup CronJob writing verified dumps to a 5 GiB `flowboard-backups` PVC
+- external-route smoke test, atomic backup/restore scripts and manifest validation tests
 
 ## Prerequisites
 
@@ -64,7 +66,7 @@ The commands below describe the pinned `1.0.4` configuration. Never rebuild an e
 
 **Fresh installs only (`BL-33`, `AUD-28`, `AUD-38`):** Flowboard supports no legacy installation — there are no `kanban-data` volumes, `kanban` / `kanban_app` credentials, or PostgreSQL 17 `PGDATA` directories to upgrade. If a cluster still carries pre-rebrand StatefulSets, PVCs, or `PGDATA` volumes, delete them (the StatefulSet plus its PVCs, or the whole namespace) so the next apply provisions a fresh volume: the Postgres entrypoint then runs `initdb` and the `database-migration` init container builds the current schema from scratch. Never rebind an old volume: `StatefulSet` `selector` and `volumeClaimTemplates` are immutable, and an already-initialized `PGDATA` skips entrypoint role/database creation while `pg_isready` still reports `Ready`, stranding the migration init container (`AUD-38`).
 
-> Binding `POSTGRES_USER` directly to `DB_USER` (`flowboard_app`) currently grants it PostgreSQL superuser privileges (`rolsuper=true`); `BL-25` tracks separating the bootstrap admin secret from a least-privilege `NOSUPERUSER NOBYPASSRLS` application role.
+**Separated database roles (`BL-25`, `AUD-38`):** A fresh install creates a bootstrap administrator (`DB_ADMIN_USER=flowboard_admin`, password from the `flowboard-database-admin` Secret) and a least-privilege application role (`DB_USER=flowboard_app`, password from `flowboard-database`) through the read-only `10-flowboard-app-role.sh` init script. The backend and its migration init container connect only as `flowboard_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`); the administrator is used only by PostgreSQL init, backups and restores. Because the init script runs only on a fresh `PGDATA`, existing single-role installations must follow [Credential transition](#credential-transition-for-existing-installations) or start from a fresh volume.
 
 ## 1. Build immutable application images
 
@@ -100,18 +102,25 @@ sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.4'
 
 The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.4`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
-## 2. Create the namespace and database Secret
+## 2. Create the namespace and database Secrets
 
-The Secret is intentionally absent from source control and rendered manifests.
+Both Secrets are intentionally absent from source control and rendered manifests. `flowboard-database-admin` holds the bootstrap superuser password (`ADMIN_PASSWORD`) used only by PostgreSQL initialization, backup and restore; `flowboard-database` keeps the application role password (`DB_PASSWORD`) used by the backend and its migration init container.
 
 ```bash
 kubectl apply -f kubernetes/base/namespace.yaml
-read -rsp "Flowboard PostgreSQL password: " FLOWBOARD_DB_PASSWORD; echo
+read -rsp "Flowboard PostgreSQL bootstrap admin password: " FLOWBOARD_DB_ADMIN_PASSWORD; echo
+kubectl -n flowboard create secret generic flowboard-database-admin \
+  --from-literal=ADMIN_PASSWORD="$FLOWBOARD_DB_ADMIN_PASSWORD" \
+  --dry-run=client -o yaml | kubectl apply -f -
+unset FLOWBOARD_DB_ADMIN_PASSWORD
+read -rsp "Flowboard application role password: " FLOWBOARD_DB_PASSWORD; echo
 kubectl -n flowboard create secret generic flowboard-database \
   --from-literal=DB_PASSWORD="$FLOWBOARD_DB_PASSWORD" \
   --dry-run=client -o yaml | kubectl apply -f -
 unset FLOWBOARD_DB_PASSWORD
 ```
+
+Both passwords must be non-empty and different. The init script creates the application role only on a fresh `PGDATA`; never copy production Secrets into a disposable test environment.
 
 For long-lived production use, prefer an external secret manager or encrypted Secret workflow. A Kubernetes Secret is base64-encoded, not intrinsically encrypted in etcd.
 
@@ -119,11 +128,15 @@ For long-lived production use, prefer an external secret manager or encrypted Se
 
 ```bash
 kubectl kustomize kubernetes/overlays/lan-nodeport > /tmp/flowboard-lan.yaml
+./kubernetes/scripts/validate-manifests.sh
+./kubernetes/scripts/test-backup-scripts.sh
 kubectl apply --dry-run=server -f /tmp/flowboard-lan.yaml
 kubectl diff -k kubernetes/overlays/lan-nodeport || true
 ```
 
-Review the rendered image names, NodePort, CORS origin, PVC size, resource limits and namespace. The generated ConfigMap name contains a content hash, so a configuration change automatically changes the Pod template and triggers a rollout.
+`validate-manifests.sh` renders the base and LAN overlay and checks Restricted PSS fields, default-deny NetworkPolicies, the backup CronJob/PVC wiring, separated role wiring, Compose hardening, and `@sha256` digest pins (it requires `kubectl`, `python3`, and PyYAML). `test-backup-scripts.sh` proves failure, interruption, truncation and existing-archive preservation behavior for the backup scripts without touching a database. `./kubernetes/scripts/verify-disaster-recovery.sh` runs the full disposable Docker/PostgreSQL 19 drill: fresh role-init install, denied admin operations as `flowboard_app`, app-role migrations and HTTP CRUD, atomic backup failure/interruption checks, fail-closed restore guards (kubectl errors, omitted replicas, Pending backend Pods, active backup Pods), populated restore with exact data/FK/ordering verification, post-restore CRUD, and atomic rollback of a deliberately failed restore (requires Docker, Docker Compose v2, curl, jq and backend `npm ci` dependencies).
+
+Review the rendered image names, NodePort, CORS origin, PVC sizes, resource limits and namespace. The generated ConfigMap names contain content hashes, so a configuration change automatically changes a Pod template and triggers a rollout.
 
 ## 4. Deploy and wait for the complete path
 
@@ -138,7 +151,15 @@ kubectl -n flowboard get pods,svc,pvc
 kubectl -n flowboard get endpointslices
 ```
 
-The backend Pod waits for PostgreSQL, executes committed TypeORM migrations once in its init container, and then starts the API. `strategy: Recreate` and one backend replica prevent concurrent migration runners during an update.
+The backend Pod waits for PostgreSQL, executes committed TypeORM migrations once as the non-superuser application role in its init container, and then starts the API. `strategy: Recreate` and one backend replica prevent concurrent migration runners during an update. On a fresh volume, the PostgreSQL entrypoint runs the role-init script before creating the seeded schema; verify the intended role separation with:
+
+```bash
+kubectl -n flowboard exec statefulset/flowboard-database -- sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+  --command="SELECT rolname, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication FROM pg_roles ORDER BY rolname"'
+```
+
+`flowboard_app` must report `rolsuper = f`, `rolbypassrls = f`, `rolcreatedb = f`, and `rolcreaterole = f`.
 
 Open `http://10.15.10.4:30080` from a LAN workstation.
 
@@ -184,49 +205,212 @@ Common discriminators:
 
 - `ImagePullBackOff`: imported image name/tag does not exactly match, or it was not imported on the scheduled node.
 - backend init container retries: PostgreSQL is not ready, the Secret is missing, or NetworkPolicy/DNS/storage is failing.
+- `CreateContainerConfigError` / missing `flowboard-database-admin`: create both Secrets from section 2; the administrator and application passwords are separate.
+- PostgreSQL logs `BL-25 init:`: the role-init script rejected an empty/missing password, a reserved name, an app role equal to `POSTGRES_USER`, or an already-existing application role. Fix the Secrets/ConfigMap and use a fresh `PGDATA` or the credential-transition procedure.
+- Existing pod reports the app role is a superuser: the volume predated `BL-25` and skipped the init script; follow [Credential transition for existing installations](#credential-transition-for-existing-installations).
+- `restore-database.sh` refuses to run: scale `deployment/flowboard-backend` to `0` and wait until its Pods (including `Pending` migration-init Pods) are gone; wait for any active `flowboard-backup` Job or suspend the `flowboard-backup` CronJob; restore fails closed if it cannot verify Deployment/Pod state.
+- backup `CronJob` Pod `Pending`: the `flowboard-backups` PVC needs a compatible default StorageClass (or an overlay `storageClassName`); check `kubectl -n flowboard describe pvc flowboard-backups`.
 - PVC `Pending`: no compatible default StorageClass or provisioner.
 - frontend `502`: Nginx cannot resolve/reach the backend Service; inspect EndpointSlices and NetworkPolicies.
 - GET works but browser POST fails: check exact `Origin`, CORS value and the explicit `:30080` port.
 
+### Credential transition for existing installations
+
+Fresh installs need no extra work: the role-init ConfigMap creates the separated roles automatically. An existing pre-`BL-25` volume initialized with `POSTGRES_USER=flowboard_app` has `flowboard_app` (the initdb bootstrap role) as a superuser and skips the init script because `PGDATA` already exists. Prefer a fresh volume under the `BL-33` fresh-install policy. PostgreSQL 19 does not permit demoting the bootstrap superuser, and a session cannot rename its own role, so retaining existing data requires a two-stage rename/create/ownership-transfer transition:
+
+1. Back up and verify first: `./kubernetes/scripts/backup-database.sh /tmp/pre-role-transition.dump`, then stop writers: `kubectl -n flowboard scale deployment/flowboard-backend --replicas=0` and wait until its Pods are gone.
+2. As the **current legacy superuser**, create a separate permanent administrator (replace example passwords with your secret-manager values):
+   ```bash
+   kubectl -n flowboard exec -i statefulset/flowboard-database -- \
+     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --set=ON_ERROR_STOP=1' <<'SQL'
+   CREATE ROLE flowboard_admin LOGIN SUPERUSER PASSWORD 'replace-admin-password';
+   SQL
+   ```
+3. Reconnect **as the new `flowboard_admin`** and run the transactional rename/create/ownership transfer. This keeps the old bootstrap role as a disabled `NOLOGIN` `flowboard_bootstrap`, creates the least-privilege `flowboard_app`, transfers all existing `public` tables (and their owned sequences) plus the enum to it, and grants only database `CONNECT` and schema `USAGE, CREATE`:
+   ```bash
+   kubectl -n flowboard exec -i statefulset/flowboard-database -- \
+     sh -c 'psql --username=flowboard_admin --dbname="$POSTGRES_DB" --set=ON_ERROR_STOP=1' <<'SQL'
+   BEGIN;
+   ALTER ROLE flowboard_app RENAME TO flowboard_bootstrap;
+   ALTER ROLE flowboard_bootstrap NOLOGIN;
+   CREATE ROLE flowboard_app LOGIN PASSWORD 'replace-app-password'
+     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+   DO $$
+   DECLARE
+     rel record;
+     typ record;
+   BEGIN
+     FOR rel IN
+       SELECT n.nspname, c.relname
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+         AND pg_get_userbyid(c.relowner) = 'flowboard_bootstrap'
+     LOOP
+       EXECUTE format('ALTER TABLE %I.%I OWNER TO flowboard_app', rel.nspname, rel.relname);
+     END LOOP;
+     FOR typ IN
+       SELECT n.nspname, t.typname
+       FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'c')
+         AND pg_get_userbyid(t.typowner) = 'flowboard_bootstrap'
+         AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.reltype = t.oid)
+     LOOP
+       EXECUTE format('ALTER TYPE %I.%I OWNER TO flowboard_app', typ.nspname, typ.typname);
+     END LOOP;
+   END
+   $$;
+   ALTER DATABASE flowboard OWNER TO flowboard_admin;
+   REVOKE ALL ON DATABASE flowboard FROM PUBLIC;
+   GRANT CONNECT ON DATABASE flowboard TO flowboard_app;
+   REVOKE ALL ON SCHEMA public FROM PUBLIC;
+   GRANT USAGE, CREATE ON SCHEMA public TO flowboard_app;
+   COMMIT;
+   SQL
+   ```
+   If the legacy Compose role is named `flowboard` instead of `flowboard_app`, substitute that name in the rename/ownership queries; the result must be a login-disabled `flowboard_bootstrap` plus a new least-privilege `flowboard_app` owning the tables/enum.
+4. Create `flowboard-database-admin` with the new admin password, update `flowboard-database` (`DB_PASSWORD`) to the new application password, apply the updated manifests, restart the database Pod (`kubectl -n flowboard rollout restart statefulset/flowboard-database`) and wait for it; the existing `PGDATA` skips the init script while the new `POSTGRES_USER=flowboard_admin`/secrets take effect. Then scale the backend to `1`, wait for rollout, verify role attributes with the query in section 4, and run `smoke-test.sh`. The application tables/enum are owned by the new `flowboard_app`, so migrations and CRUD continue unchanged.
+5. **Rollback:** restore the previous Secrets (set the application Secret to the password of the new `flowboard_app` role, or reset it through `flowboard_admin` with `ALTER ROLE flowboard_app PASSWORD ...`) and the previous immutable image tags, then restart the Pods. The schema and application code are unchanged and the previous binary works with the least-privilege `flowboard_app`; keep the bootstrap role `flowboard_bootstrap` `NOLOGIN` (PostgreSQL 19 will not let it be demoted or dropped) and never delete the PVC or `PGDATA` as part of a credential rollback. Reverting to a single shared superuser topology requires a fresh volume.
+
+Compose behaves the same way: an existing `.env` with `DB_USER`/`DB_PASSWORD` keeps working against its existing volume because the init script is skipped. For a fresh Compose volume, update `.env` from `.env.example` (`DB_ADMIN_USER=flowboard_admin`, `DB_ADMIN_PASSWORD=...`, `DB_USER=flowboard_app`, `DB_PASSWORD=...`) before the first start. To adopt separated roles on an existing Compose volume, stop the backend, run the same two-stage SQL via `docker compose exec database psql ...`, update `.env`, and recreate only the database and backend containers (`docker compose up -d --force-recreate database backend`) without deleting the `flowboard-data` volume.
+
+
 ### Backup
 
-Create a restrictive-permission custom-format PostgreSQL dump before upgrades or destructive administration (and verify archive readability via `pg_restore --list` before relying on it; `BL-25` hardens atomic temp-file writes):
+`kubernetes/scripts/backup-database.sh` streams a custom-format dump from the database Pod into a private (`0600`) `mktemp` file in the destination directory, verifies it with `pg_restore --list` inside the Pod, and only then publishes it with an atomic `mv` in the same directory. On dump failure, verification failure, `SIGINT` or `SIGTERM`, the temporary file is removed and any pre-existing archive at the target path is preserved byte-for-byte. Dumps use `--no-owner --no-privileges` so they restore cleanly across environments with the separated roles.
 
 ```bash
-./kubernetes/scripts/backup-database.sh
-pg_restore --list flowboard-backup-*.dump >/dev/null
-ls -lh flowboard-backup-*.dump
+./kubernetes/scripts/backup-database.sh /secure/off-node/flowboard-backup-$(date -u +%Y%m%dT%H%M%SZ).dump
+ls -lh /secure/off-node/flowboard-backup-*.dump
 ```
 
-Copy backups off the Kubernetes node and periodically rehearse restoration in a disposable namespace/database.
+The host does not need PostgreSQL binaries; verification runs inside the `flowboard-database` Pod. An existing archive can also be re-verified before relying on it:
+
+```bash
+kubectl -n flowboard exec -i statefulset/flowboard-database -- pg_restore --list \
+  < flowboard-backup-YYYYMMDDTHHMMSSZ.dump >/dev/null
+```
+
+**Scheduled in-cluster backups (optional):** `kubernetes/base/backup-cronjob.yaml` runs `flowboard-backup` daily at `02:00` UTC (`concurrencyPolicy: Forbid`, `timeZone: Etc/UTC`). Each Job runs as the bootstrap administrator, writes to the 5 GiB `flowboard-backups` `ReadWriteOnce` PVC, verifies the archive with `pg_restore --list`, atomically publishes it, and then prunes archives older than `BACKUP_RETENTION_DAYS=14`. The Job pod is Restricted-PSS compliant, has no service-account token, and the `backup-to-database`/`database-from-backup` NetworkPolicies allow only TCP/5432 to PostgreSQL. To disable or tune it:
+
+```bash
+kubectl -n flowboard patch cronjob flowboard-backup -p '{"spec":{"suspend":true}}'   # pause without deleting
+kubectl -n flowboard create job --from=cronjob/flowboard-backup flowboard-backup-manual-$(date -u +%s)
+```
+
+The backup PVC needs the same default dynamic StorageClass as the database PVC; if you use a non-default class, add `storageClassName` in your overlay to both PVCs. The CronJob is optional—delete it from your overlay (or suspend it) if backups are scheduled externally.
+
+**Off-node retention runbook:** the in-cluster PVC is node-local and does not survive node or namespace loss. Copy archives off-node at least daily (or run `backup-database.sh` from a workstation/timer) and retain e.g. 30 daily archives plus 12 monthly archives on encrypted, access-controlled storage; record `sha256sum` checksums, verify each exported copy with `pg_restore --list`, and rehearse a restore into a disposable PostgreSQL 19 environment/namespace at least quarterly. To stream a PVC archive off-node with a short-lived Restricted-PSS helper Pod:
+
+```yaml
+# kubectl -n flowboard apply -f -   (then delete the Pod when finished)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: flowboard-backup-export
+  labels:
+    app.kubernetes.io/name: flowboard-backup
+    app.kubernetes.io/component: database-backup-export
+    app.kubernetes.io/part-of: flowboard
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: export
+      image: docker.io/library/postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+      command: ["sh", "-c", "sleep 3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        privileged: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: backups
+          mountPath: /backups
+          readOnly: true
+  volumes:
+    - name: backups
+      persistentVolumeClaim:
+        claimName: flowboard-backups
+```
+
+```bash
+kubectl -n flowboard wait --for=condition=Ready pod/flowboard-backup-export --timeout=120s
+latest=$(kubectl -n flowboard exec flowboard-backup-export -- sh -c 'ls -1t /backups/flowboard-backup-*.dump | head -1')
+(umask 077 && kubectl -n flowboard exec flowboard-backup-export -- cat "$latest" > "./$(basename "$latest")")
+kubectl -n flowboard exec -i flowboard-backup-export -- pg_restore --list < "./$(basename "$latest")" >/dev/null
+sha256sum "./$(basename "$latest")"
+kubectl -n flowboard delete pod flowboard-backup-export
+```
+
+The helper Pod intentionally uses the distinct `database-backup-export` component label so default-deny and the backup-to-database NetworkPolicies do not grant it database egress; it only mounts the backups PVC read-only. Never commit `.dump` archives, credentials, or rendered Secret manifests to Git.
 
 ### Restore (atomic single-transaction)
 
-Restore is destructive to current database contents. Verify the target cluster, stop backend writes first, take a pre-restore safety backup, and **always pass `--single-transaction --exit-on-error`** so a corrupt or incompatible archive rolls back cleanly instead of dropping live tables (`AUD-38`):
+Restore is destructive to current database contents. Put the verified archive in a writable directory (the script writes a pre-restore safety backup next to it), stop backend writes first, and **always restore with `--single-transaction --exit-on-error`** so a corrupt or incompatible archive rolls back atomically instead of leaving dropped or partially loaded tables (`AUD-38`). The restore script enforces these guards, verifies the archive, takes a pre-restore safety backup, creates restored objects as `flowboard_app` via `--role`, and confirms the application role can read the restored schema:
 
 ```bash
 kubectl -n flowboard scale deployment/flowboard-backend --replicas=0
-./kubernetes/scripts/backup-database.sh pre-restore-safety.dump
-pg_restore --list flowboard-backup-YYYYMMDDTHHMMSSZ.dump >/dev/null
+# Confirm no backend Pods remain before continuing.
+kubectl -n flowboard get pods -l app.kubernetes.io/name=flowboard-backend
 
-kubectl -n flowboard exec -i statefulset/flowboard-database -- sh -c \
-  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --clean --if-exists --no-owner' \
-  < flowboard-backup-YYYYMMDDTHHMMSSZ.dump
+./kubernetes/scripts/restore-database.sh flowboard-backup-YYYYMMDDTHHMMSSZ.dump --confirm
 
 kubectl -n flowboard scale deployment/flowboard-backend --replicas=1
 kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
+./kubernetes/scripts/smoke-test.sh http://10.15.10.4:30080
 ```
+
+The script fails closed: it refuses to run if it cannot query `deployment/flowboard-backend`, if `spec.replicas` is non-zero or omitted (defaults to 1), if any backend Pod still exists (including `Pending` migration-init Pods), or if an active `flowboard-backup` Pod may hold database locks. It rejects unreadable/truncated archives before touching data, writes `<archive>.pre-restore-safety-<timestamp>.dump`, and restores (inside the database Pod, authenticating over TCP) with:
+
+```bash
+PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error \
+  --clean --if-exists --no-owner --no-privileges \
+  --role="${FLOWBOARD_APP_USER:-flowboard_app}" \
+  --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"
+```
+
+`--role` is required so restored tables, the enum and the migrations table stay owned by the non-superuser application role (migrations and CRUD would otherwise fail with admin-owned objects). If you must run the command manually, first verify the archive with `pg_restore --list` exactly as above and keep the same flags. After a deliberate failure, compare row counts/checksums to confirm the transaction rolled back and no partial schema remains.
 
 ### Release update
 
 1. Build and test new immutable tags, for example `1.0.4`.
 2. Import them into every node or push them to the configured registry.
 3. Change both `newTag` values in the LAN overlay.
-4. Back up PostgreSQL and verify the archive with `pg_restore --list`.
+4. Back up PostgreSQL with `./kubernetes/scripts/backup-database.sh` (verified before publication).
 5. Render, server-side dry-run, inspect `kubectl diff`, and apply.
 6. Wait for all rollouts and run `smoke-test.sh`.
 
-Do not scale the backend beyond one replica while migrations are Pod init containers. Move migrations to a separately coordinated release Job before horizontally scaling it.
+Base images in the Dockerfiles, Compose database service, Kubernetes database/backup manifests and CI service are pinned by `@sha256` digest (`BL-25`); renovate them deliberately with a tested commit rather than relying on a mutable tag. Application images retain immutable release tags for local node import; when pushing to a registry, pin those image references by digest in the overlay as well.
+
+#### Migrations release Job and PodDisruptionBudget before scaling above one backend replica
+
+The default deployment keeps `flowboard-backend` at `replicas: 1` with `strategy: Recreate` so the `database-migration` init container is the only migration runner. **Before** raising `replicas` above `1` or switching to `RollingUpdate`:
+
+1. Move migrations out of the Deployment into a dedicated per-release **Job** (same immutable backend image, `completions: 1`, `backoffLimit: 0`, `restartPolicy: Never`, Restricted PSS securityContext, `node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js`, app-role credentials, `activeDeadlineSeconds` bound). Remove the init container from the Deployment in the same release; migrations use the non-superuser `flowboard_app` role.
+2. Make the rollout ordered: verified backup → run and await the migration Job (`kubectl -n flowboard wait --for=condition=complete job/flowboard-migrate-<tag> --timeout=10m`) → apply the Deployment rollout → verify `rollout status` and `smoke-test.sh`. Never run migrations concurrently from multiple Pods.
+3. Add a **PodDisruptionBudget** for the now multi-replica backend (and frontend), for example:
+   ```yaml
+   apiVersion: policy/v1
+   kind: PodDisruptionBudget
+   metadata:
+     name: flowboard-backend
+   spec:
+     minAvailable: 1
+     selector:
+       matchLabels:
+         app.kubernetes.io/name: flowboard-backend
+         app.kubernetes.io/component: backend
+   ```
+   With two or more replicas, `minAvailable: 1` protects availability during node drains; it would block voluntary eviction of the single current replica, so add it together with the replica increase. Also review database connection limits and `backend` resource requests/limits before scaling.
+4. Keep migrations backward-compatible with the previous application binary for at least one release so a rollout/rollback window is safe (`BL-07`); otherwise restore the verified pre-upgrade backup atomically using the restore procedure above.
 
 ### Rollback
 
@@ -238,7 +422,7 @@ kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
 kubectl -n flowboard rollout status deployment/flowboard-frontend --timeout=5m
 ```
 
-Application rollback is safe only when the already-applied database migration remains backward-compatible with the previous application binary (an explicit Wave 1 design requirement for `BL-07`). Otherwise restore the matching verified database backup during a maintenance window using the atomic single-transaction command above.
+Application rollback is safe only when the already-applied database migration remains backward-compatible with the previous application binary (an explicit Wave 1 design requirement for `BL-07`). Otherwise restore the matching verified database backup during a maintenance window using `restore-database.sh` (atomic single-transaction restore). For credential-rollback specifics see [Credential transition for existing installations](#credential-transition-for-existing-installations).
 
 ### Non-destructive shutdown and uninstall warning
 

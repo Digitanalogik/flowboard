@@ -64,17 +64,21 @@ Browser :3000 (or K8s LAN NodePort :30080)
 
 Copy `.env.example` to `.env` (never commit `.env`). Compose recognizes:
 
-| Variable         | Default in Compose         | Purpose                                                         |
-| ---------------- | -------------------------- | --------------------------------------------------------------- |
-| `DB_NAME`        | `flowboard`                | PostgreSQL database                                             |
-| `DB_USER`        | `flowboard`                | PostgreSQL user                                                 |
-| `DB_PASSWORD`    | `flowboard_local_password` | PostgreSQL password (change outside throwaway local dev)        |
-| `DB_EXPOSE_PORT` | `5432`                     | Host PostgreSQL port                                            |
-| `BACKEND_PORT`   | `8080`                     | Host backend port                                               |
-| `FRONTEND_PORT`  | `3000`                     | Host frontend port (use `127.0.0.1:3000` or slot ports locally) |
-| `CORS_ORIGINS`   | `http://localhost:3000`    | Comma-separated exact allowed browser origins                   |
-| `IMAGE_PREFIX`   | `localhost/digitanalogik`  | Application container image prefix                              |
-| `IMAGE_TAG`      | `1.0.4`                    | Immutable release tag (override with `dev-*` for local builds)  |
+| Variable           | Default in Compose             | Purpose                                                                 |
+| ------------------ | ------------------------------ | ----------------------------------------------------------------------- |
+| `DB_ADMIN_USER`    | `flowboard_admin`              | PostgreSQL bootstrap superuser (init/backup/restore only; `BL-25`)      |
+| `DB_ADMIN_PASSWORD` | `flowboard_admin_local_password` | Bootstrap admin password (change outside throwaway local dev)          |
+| `DB_NAME`          | `flowboard`                    | PostgreSQL database                                                     |
+| `DB_USER`          | `flowboard_app`                | Least-privilege application role (backend + migrations)                 |
+| `DB_PASSWORD`      | `flowboard_local_password`     | Application role password (change outside throwaway local dev)          |
+| `DB_EXPOSE_PORT`   | `5432`                         | Host PostgreSQL port                                                    |
+| `BACKEND_PORT`     | `8080`                         | Host backend port                                                       |
+| `FRONTEND_PORT`    | `3000`                         | Host frontend port (use `127.0.0.1:3000` or slot ports locally)         |
+| `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated exact allowed browser origins                           |
+| `IMAGE_PREFIX`     | `localhost/digitanalogik`      | Application container image prefix                                      |
+| `IMAGE_TAG`        | `1.0.4`                        | Immutable release tag (override with `dev-*` for local builds)          |
+
+On a fresh `flowboard-data` volume, Compose runs `kubernetes/base/scripts/init-database-roles.sh` once to create `DB_USER` (`flowboard_app`) with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` and grant it only `CONNECT` plus `USAGE, CREATE` on schema `public`. Existing volumes keep their current role and password (`DB_USER`/`DB_PASSWORD` remain compatible); see the credential transition and rollback procedure in [`KUBERNETES.md`](KUBERNETES.md#credential-transition-for-existing-installations).
 
 ## Local development
 
@@ -90,9 +94,9 @@ docker compose up -d database
 ```bash
 cd backend
 npm ci
-DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
+DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard_app \
 DB_PASSWORD=replace_with_a_local_password npm run migration:run
-DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
+DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard_app \
 DB_PASSWORD=replace_with_a_local_password npm run start:dev
 ```
 
@@ -108,7 +112,7 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 
 ## Builds and verification
 
-From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation, real PostgreSQL 19 integration tests against a disposable database (`BL-09`), and a real-stack Compose job (`BL-38`) that builds both images, boots the read-only hardened stack with ephemeral credentials, runs `smoke-test.sh`, and verifies that `SIGTERM` drains an in-flight database write.
+From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation with `kubernetes/scripts/validate-manifests.sh` (Restricted PSS, NetworkPolicies, backup CronJob/PVC, separated roles and digest pins) and `kubernetes/scripts/test-backup-scripts.sh`, real PostgreSQL 19 integration tests against a disposable database (`BL-09`), and a real-stack Compose job (`BL-38`) that builds both images, boots the read-only hardened stack with ephemeral credentials, asserts least-privilege database roles, runs `smoke-test.sh`, and verifies that `SIGTERM` drains an in-flight database write.
 
 Run `make openapi-check` or `cd backend && npm run openapi:check` for the same contract check used by `make verify` and backend CI. This builds the backend, fetches `/api/docs-json` from Nest on an ephemeral loopback port, and checks all 20 operations. It compares request and response schemas with the compiled DTOs and [frontend types](frontend/src/types.ts), including optional fields, nullable values, nested objects, and priority literals. Only backend dependencies are required. The check leaves TypeORM disconnected.
 
@@ -144,6 +148,7 @@ preflight check asserts the exact `Access-Control-Allow-Origin`):
   export FRONTEND_PORT=127.0.0.1:3100 BACKEND_PORT=8180 DB_EXPOSE_PORT=5532
   export CORS_ORIGINS=http://localhost:3100
   export DB_PASSWORD=local_disposable_only
+  export DB_ADMIN_PASSWORD=local_disposable_admin_only
   docker compose --env-file .env.example config --quiet
   # Cold starts run TypeORM migrations, so allow well beyond the 30s default.
   docker compose up --build -d --wait --wait-timeout 240
@@ -151,6 +156,14 @@ preflight check asserts the exact `Access-Control-Allow-Origin`):
   # Only reachable after every command above succeeded.
   docker compose down --volumes
 )
+```
+
+Back up and restore with the verified atomic scripts (see [`KUBERNETES.md`](KUBERNETES.md) for the full disaster-recovery runbook, role transition and off-node retention policy):
+
+```bash
+./kubernetes/scripts/backup-database.sh ./flowboard-backup.dump
+# Stop writers first, then restore atomically as the application role:
+./kubernetes/scripts/restore-database.sh ./flowboard-backup.dump --confirm
 ```
 
 ## REST API summary
@@ -167,5 +180,5 @@ preflight check asserts the exact `Access-Control-Allow-Origin`):
 Today (`1.0.3` / `4a642cb`), Flowboard operates as a **single trusted-LAN workspace** without authentication, server-paginated archives, or live multi-client push. The [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages Flowboard's evolution deliberately:
 
 1. **Waves 0–1:** Verification harnesses (`BL-35`, `BL-38`, `BL-09`, `BL-39`), PostgreSQL partial-`PATCH` and ordering integrity (`BL-29`, `BL-07`), keyboard/drop-lane stability (`BL-31`, `BL-40`), and the fresh-install clean slate with all legacy support removed (`BL-33`).
-2. **Waves 2–3:** Multi-device accessibility from smartphones and `1024×600` palmbooks to desktops (`BL-14`–`BL-18`, `BL-41`), configurable completion columns (`BL-10`), paginated archives and 500+ task DOM optimization (`BL-21`, `BL-22`), correlation-ID observability (`BL-24`), and non-superuser K8s DB operations (`BL-25`).
+2. **Waves 2–3:** Multi-device accessibility from smartphones and `1024×600` palmbooks to desktops (`BL-14`–`BL-18`, `BL-41`), configurable completion columns (`BL-10`), paginated archives and 500+ task DOM optimization (`BL-21`, `BL-22`), correlation-ID observability (`BL-24`), and non-superuser database roles, verified atomic backups and atomic restore drills (`BL-25`).
 3. **Wave 4 (Public-Internet, M2M & Platform Horizon):** Hardened TLS/Ingress + rate limiting (`BL-42`), OIDC/session AuthN + default-deny RBAC (`BL-27`), scoped server-to-server M2M API tokens over OpenAPI 3.1 (`BL-43`), lightweight SSE/polling sync (`BL-26`), and a PostgreSQL Row-Level Security multi-workspace seam (`BL-44`) enabling future multi-project task management.

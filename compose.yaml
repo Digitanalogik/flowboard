@@ -1,6 +1,7 @@
 services:
   database:
-    image: docker.io/library/postgres:19-alpine
+    # BL-25: base image pinned by registry digest, not a mutable tag.
+    image: docker.io/library/postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     # The image entrypoint escalates from root to the postgres user via gosu,
     # which needs CAP_SETUID/CAP_CHOWN. BL-38 drops every capability, so this
     # container starts directly as the image's non-root postgres user (uid 70)
@@ -19,8 +20,13 @@ services:
       - /var/run/postgresql
     environment:
       POSTGRES_DB: ${DB_NAME:-flowboard}
-      POSTGRES_USER: ${DB_USER:-flowboard}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-flowboard_local_password}
+      # BL-25: the bootstrap superuser owns the cluster and is used only for
+      # init/backup/restore; the backend connects as the least-privilege
+      # application role created by the mounted init script on a fresh volume.
+      POSTGRES_USER: ${DB_ADMIN_USER:-flowboard_admin}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-flowboard_admin_local_password}
+      FLOWBOARD_APP_USER: ${DB_USER:-flowboard_app}
+      FLOWBOARD_APP_PASSWORD: ${DB_PASSWORD:-flowboard_local_password}
     ports:
       - "127.0.0.1:${DB_EXPOSE_PORT:-5432}:5432"
     volumes:
@@ -28,8 +34,10 @@ services:
       # (default PGDATA=/var/lib/postgresql/19/docker); mount the volume at
       # the parent so the cluster persists there.
       - flowboard-data:/var/lib/postgresql
+      # Runs once on a fresh PGDATA (skipped on existing legacy volumes).
+      - ./kubernetes/base/scripts/init-database-roles.sh:/docker-entrypoint-initdb.d/10-flowboard-app-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-flowboard} -d ${DB_NAME:-flowboard}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-flowboard_app} -d ${DB_NAME:-flowboard}"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -54,7 +62,7 @@ services:
       DB_HOST: database
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-flowboard}
-      DB_USER: ${DB_USER:-flowboard}
+      DB_USER: ${DB_USER:-flowboard_app}
       DB_PASSWORD: ${DB_PASSWORD:-flowboard_local_password}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
     ports:
