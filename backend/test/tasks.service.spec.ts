@@ -8,101 +8,23 @@ import {
   TaskPriority,
   WorkflowState,
 } from '../src/database/entities';
-import { CreateTaskDto } from '../src/tasks/tasks.dto';
+import { CreateTaskDto, UpdateTaskDto } from '../src/tasks/tasks.dto';
 import { TasksService } from '../src/tasks/tasks.service';
 
 const state1 = '11111111-1111-4111-8111-111111111111';
 const state2 = '22222222-2222-4222-8222-222222222222';
 const assignee1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-class MemoryRepository<T extends { id: string }> {
-  constructor(public rows: T[] = []) {}
-  create(input: Partial<T>): T {
-    return { id: crypto.randomUUID(), ...input } as T;
-  }
-  async save(input: T): Promise<T> {
-    const index = this.rows.findIndex(row => row.id === input.id);
-    if (index >= 0) this.rows[index] = input;
-    else this.rows.push(input);
-    return input;
-  }
-  async existsBy(where: Partial<T>): Promise<boolean> {
-    return this.rows.some(row => this.matches(row, where));
-  }
-  async countBy(where: Partial<T>): Promise<number> {
-    return this.rows.filter(row => this.matches(row, where)).length;
-  }
-  async findOneBy(where: Partial<T>): Promise<T | null> {
-    return this.rows.find(row => this.matches(row, where)) ?? null;
-  }
-  async findOne(options: {
-    where?: Partial<T>;
-    order?: Partial<Record<keyof T, 'ASC' | 'DESC'>>;
-  }): Promise<T | null> {
-    const { where } = options;
-    const found = where
-      ? this.rows.filter(row => this.matches(row, where))
-      : [...this.rows];
-    this.sort(found, options.order);
-    return found[0] ?? null;
-  }
-  async find(
-    options: {
-      where?: Partial<T>;
-      order?: Partial<Record<keyof T, 'ASC' | 'DESC'>>;
-    } = {}
-  ): Promise<T[]> {
-    const { where } = options;
-    const found = where
-      ? this.rows.filter(row => this.matches(row, where))
-      : [...this.rows];
-    this.sort(found, options.order);
-    return found;
-  }
-  async update(
-    criteria: string | Partial<T>,
-    patch: Partial<T>
-  ): Promise<void> {
-    this.rows = this.rows.map(row =>
-      (
-        typeof criteria === 'string'
-          ? row.id === criteria
-          : this.matches(row, criteria)
-      )
-        ? { ...row, ...patch }
-        : row
-    );
-  }
-  async delete(id: string): Promise<void> {
-    this.rows = this.rows.filter(row => row.id !== id);
-  }
-  private matches(row: T, where: Partial<T>): boolean {
-    return Object.entries(where).every(([key, expected]) => {
-      if (expected && typeof expected === 'object' && '_type' in expected)
-        return (expected as { _type: string })._type === 'isNull'
-          ? row[key as keyof T] == null
-          : true;
-      return row[key as keyof T] === expected;
-    });
-  }
-  private sort(rows: T[], order?: Partial<Record<keyof T, 'ASC' | 'DESC'>>) {
-    if (!order) return;
-    const entries = Object.entries(order) as [keyof T, 'ASC' | 'DESC'][];
-    rows.sort((a, b) => {
-      for (const [key, direction] of entries) {
-        const result = String(a[key] ?? '').localeCompare(
-          String(b[key] ?? ''),
-          undefined,
-          { numeric: true }
-        );
-        if (result) return direction === 'ASC' ? result : -result;
-      }
-      return 0;
-    });
-  }
+interface QueryLogEntry {
+  sql: string;
+  params?: unknown[];
 }
 
-function task(id: string, position: number): Task {
+function task(
+  id: string,
+  position: number,
+  overrides: Partial<Task> = {}
+): Task {
   return {
     id,
     title: id,
@@ -112,21 +34,36 @@ function task(id: string, position: number): Task {
     priority: TaskPriority.MEDIUM,
     dueDate: null,
     position,
+    version: 1,
     archivedAt: null,
-    createdAt: new Date(position),
-    updatedAt: new Date(position),
+    createdAt: new Date(1_700_000_000_000 + position * 1000),
+    updatedAt: new Date(1_700_000_000_000 + position * 1000),
+    ...overrides,
   } as Task;
 }
 
+function readColumnValue(found: Task, column: string): unknown {
+  if (column === 'title') return found.title;
+  if (column === 'description') return found.description;
+  if (column === 'state_id') return found.stateId;
+  if (column === 'assignee_id') return found.assigneeId;
+  if (column === 'priority') return found.priority;
+  if (column === 'due_date') return found.dueDate;
+  if (column === 'position') return found.position;
+  return undefined;
+}
+
 function setup(seed: Task[] = []) {
-  const tasks = new MemoryRepository<Task>(seed);
-  const states = new MemoryRepository<WorkflowState>([
+  const rows: Task[] = seed.map(item => ({ ...item }));
+  const states: WorkflowState[] = [
     {
       id: state1,
       name: 'ToDo',
       color: '#000000',
       position: 0,
       isCompletionState: false,
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
     } as WorkflowState,
     {
       id: state2,
@@ -134,31 +71,297 @@ function setup(seed: Task[] = []) {
       color: '#00ff00',
       position: 1,
       isCompletionState: true,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
     } as WorkflowState,
-  ]);
-  const assignees = new MemoryRepository<Assignee>([
-    { id: assignee1, name: 'Alice', avatarColor: '#000000' } as Assignee,
-  ]);
+  ];
+  const assignees: Assignee[] = [
+    {
+      id: assignee1,
+      name: 'Alice',
+      avatarColor: '#000000',
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+    } as Assignee,
+  ];
+  const queryLog: QueryLogEntry[] = [];
+
+  const toTaskRow = (item: Task) => ({
+    id: item.id,
+    state_id: item.stateId,
+    position: item.position,
+    archived_at: item.archivedAt,
+    version: item.version,
+  });
+
   const manager = {
-    getRepository: (entity: unknown) =>
-      entity === Task ? tasks : entity === WorkflowState ? states : assignees,
+    query: jest.fn(async (sql: string, params?: unknown[]) => {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      queryLog.push({ sql: normalized, params });
+
+      if (
+        normalized.startsWith('SAVEPOINT') ||
+        normalized.startsWith('RELEASE SAVEPOINT') ||
+        normalized.startsWith('ROLLBACK TO SAVEPOINT')
+      ) {
+        return [];
+      }
+
+      if (
+        normalized.startsWith(
+          'SELECT "id" FROM "workflow_states" WHERE "id" = ANY($1::uuid[])'
+        )
+      ) {
+        const ids = ((params?.[0] as string[]) ?? []).map(id =>
+          id.toLowerCase()
+        );
+        return states
+          .filter(state => ids.includes(state.id.toLowerCase()))
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map(state => ({ id: state.id }));
+      }
+
+      if (
+        normalized.startsWith(
+          'SELECT "id", "position", "created_at" FROM "workflow_states"'
+        )
+      ) {
+        return states
+          .slice()
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map(state => ({
+            id: state.id,
+            position: state.position,
+            created_at: state.createdAt,
+          }));
+      }
+
+      if (
+        normalized ===
+        'SELECT "id" FROM "assignees" WHERE "id" = $1 FOR KEY SHARE'
+      ) {
+        const assigneeId = String(params?.[0] ?? '').toLowerCase();
+        return assignees
+          .filter(item => item.id.toLowerCase() === assigneeId)
+          .map(item => ({ id: item.id }));
+      }
+
+      if (
+        normalized.startsWith(
+          'SELECT COALESCE(MAX("position") + 1, 0)::integer AS "next_position" FROM "tasks"'
+        )
+      ) {
+        const stateId = String(params?.[0] ?? '').toLowerCase();
+        const active = rows.filter(
+          item =>
+            item.stateId.toLowerCase() === stateId && item.archivedAt === null
+        );
+        const next =
+          active.length === 0
+            ? 0
+            : Math.max(...active.map(item => item.position)) + 1;
+        return [{ next_position: next }];
+      }
+
+      if (normalized.startsWith('INSERT INTO "tasks"')) {
+        const [
+          title,
+          description,
+          stateId,
+          assigneeId,
+          priority,
+          dueDate,
+          position,
+        ] = params as [
+          string,
+          string,
+          string,
+          string | null,
+          TaskPriority,
+          string | null,
+          number,
+        ];
+        const created = task(crypto.randomUUID(), position, {
+          title,
+          description,
+          stateId,
+          assigneeId,
+          priority,
+          dueDate,
+          version: 1,
+          archivedAt: null,
+        });
+        rows.push(created);
+        return [{ id: created.id }];
+      }
+
+      if (normalized === 'SELECT "state_id" FROM "tasks" WHERE "id" = $1') {
+        const id = String(params?.[0] ?? '').toLowerCase();
+        const found = rows.find(item => item.id.toLowerCase() === id);
+        return found ? [{ state_id: found.stateId }] : [];
+      }
+
+      if (
+        normalized.startsWith(
+          'SELECT "id", "state_id", "position", "archived_at", "version" FROM "tasks" WHERE "id" = $1 FOR UPDATE'
+        )
+      ) {
+        const id = String(params?.[0] ?? '').toLowerCase();
+        const found = rows.find(item => item.id.toLowerCase() === id);
+        return found ? [toTaskRow(found)] : [];
+      }
+
+      if (
+        normalized.startsWith(
+          'SELECT "id", "position" FROM "tasks" WHERE "state_id" = $1 AND "archived_at" IS NULL AND "id" <> $2'
+        )
+      ) {
+        const stateId = String(params?.[0] ?? '').toLowerCase();
+        const excludedId = String(params?.[1] ?? '').toLowerCase();
+        return rows
+          .filter(
+            item =>
+              item.stateId.toLowerCase() === stateId &&
+              item.archivedAt === null &&
+              item.id.toLowerCase() !== excludedId
+          )
+          .sort(
+            (a, b) =>
+              a.position - b.position ||
+              a.createdAt.getTime() - b.createdAt.getTime() ||
+              a.id.localeCompare(b.id)
+          )
+          .map(item => ({ id: item.id, position: item.position }));
+      }
+
+      if (
+        normalized.startsWith(
+          'UPDATE "tasks" AS t SET "position" = v."new_position" FROM unnest'
+        )
+      ) {
+        const [ids, positions] = params as [string[], number[]];
+        for (let i = 0; i < ids.length; i++) {
+          const found = rows.find(
+            item => item.id.toLowerCase() === ids[i].toLowerCase()
+          );
+          if (found) found.position = positions[i];
+        }
+        return [];
+      }
+
+      if (normalized.startsWith('WITH ranked AS')) {
+        const stateId = String(params?.[0] ?? '').toLowerCase();
+        const active = rows
+          .filter(
+            item =>
+              item.stateId.toLowerCase() === stateId && item.archivedAt === null
+          )
+          .sort(
+            (a, b) =>
+              a.position - b.position ||
+              a.createdAt.getTime() - b.createdAt.getTime() ||
+              a.id.localeCompare(b.id)
+          );
+        active.forEach((item, index) => {
+          item.position = index;
+        });
+        return [];
+      }
+
+      if (normalized.startsWith('UPDATE "tasks" SET')) {
+        const id = String(params?.[params.length - 1] ?? '').toLowerCase();
+        const found = rows.find(item => item.id.toLowerCase() === id);
+        if (!found) return [];
+
+        const distinctMatch = /AND \((.+)\)$/.exec(normalized);
+        if (distinctMatch) {
+          const checks = distinctMatch[1]
+            .split(' OR ')
+            .map(part => part.trim());
+          const anyChanged = checks.some(clause => {
+            const match = /^"(\w+)" IS DISTINCT FROM \$(\d+)$/.exec(clause);
+            if (!match) return true;
+            const currentVal = readColumnValue(found, match[1]);
+            const nextVal = params?.[Number(match[2]) - 1];
+            return currentVal !== nextVal;
+          });
+          if (!anyChanged) return [];
+        }
+
+        const setBody = normalized
+          .replace(/^UPDATE "tasks" SET /, '')
+          .replace(/ WHERE "id" = \$\d+(?: AND \(.+\))?$/, '');
+        const assignments = setBody.split(',').map(part => part.trim());
+        for (const assignment of assignments) {
+          const paramMatch = /^"(\w+)" = \$(\d+)$/.exec(assignment);
+          if (paramMatch) {
+            const column = paramMatch[1];
+            const value = params?.[Number(paramMatch[2]) - 1];
+            if (column === 'title') found.title = value as string;
+            else if (column === 'description')
+              found.description = value as string;
+            else if (column === 'state_id') found.stateId = value as string;
+            else if (column === 'assignee_id')
+              found.assigneeId = value as string | null;
+            else if (column === 'priority')
+              found.priority = value as TaskPriority;
+            else if (column === 'due_date')
+              found.dueDate = value as string | null;
+            else if (column === 'position') found.position = value as number;
+          } else if (assignment === '"archived_at" = now()') {
+            found.archivedAt = new Date();
+          } else if (assignment === '"archived_at" = NULL') {
+            found.archivedAt = null;
+          } else if (assignment === '"version" = "version" + 1') {
+            found.version += 1;
+          } else if (assignment === '"updated_at" = now()') {
+            found.updatedAt = new Date(found.updatedAt.getTime() + 10_000);
+          }
+        }
+        return [];
+      }
+
+      if (normalized === 'DELETE FROM "tasks" WHERE "id" = $1') {
+        const id = String(params?.[0] ?? '').toLowerCase();
+        const index = rows.findIndex(item => item.id.toLowerCase() === id);
+        if (index >= 0) rows.splice(index, 1);
+        return [];
+      }
+
+      throw new Error(`Unexpected SQL in test harness: ${normalized}`);
+    }),
   };
+
   const dataSource = {
     transaction: (callback: (value: typeof manager) => unknown) =>
       callback(manager),
   } as unknown as DataSource;
-  const rootRepository = tasks as unknown as Repository<Task>;
+
+  const rootRepository = {
+    findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
+      const id = where.id.toLowerCase();
+      const found = rows.find(item => item.id.toLowerCase() === id);
+      if (!found) return null;
+      return {
+        ...found,
+        state: states.find(s => s.id === found.stateId),
+        assignee: assignees.find(a => a.id === found.assigneeId) ?? null,
+      } as Task;
+    }),
+  } as unknown as Repository<Task>;
+
   return {
     service: new TasksService(rootRepository, dataSource),
-    tasks,
+    rows,
     states,
     assignees,
+    queryLog,
   };
 }
 
 describe('TasksService core behavior', () => {
-  it('creates a valid unassigned task at the end of its state', async () => {
-    const { service, tasks } = setup([task('existing', 0)]);
+  it('creates a valid unassigned task at the end of its state with FOR NO KEY UPDATE lock and version 1', async () => {
+    const { service, rows, queryLog } = setup([task('existing', 0)]);
     const created = await service.create({
       title: 'New work',
       stateId: state1,
@@ -168,7 +371,84 @@ describe('TasksService core behavior', () => {
     expect(created.title).toBe('New work');
     expect(created.assigneeId).toBeNull();
     expect(created.position).toBe(1);
-    expect(tasks.rows).toHaveLength(2);
+    expect(created.version).toBe(1);
+    expect(rows).toHaveLength(2);
+    expect(
+      queryLog.some(
+        entry =>
+          entry.sql.includes('ORDER BY "id" ASC FOR NO KEY UPDATE') &&
+          JSON.stringify(entry.params) === JSON.stringify([[state1]])
+      )
+    ).toBe(true);
+  });
+
+  it('accepts valid uppercase UUIDs for create, update, and move', async () => {
+    const { service } = setup([task('existing', 0)]);
+    const created = await service.create({
+      title: 'Uppercase UUID work',
+      stateId: state1.toUpperCase(),
+      assigneeId: assignee1.toUpperCase(),
+      priority: TaskPriority.HIGH,
+    } as CreateTaskDto);
+    expect(created.stateId).toBe(state1);
+    expect(created.assigneeId).toBe(assignee1);
+
+    // Same-state uppercase PATCH must not falsely detect a state change or bump version
+    const unchanged = await service.update(created.id.toUpperCase(), {
+      stateId: state1.toUpperCase(),
+      assigneeId: assignee1.toUpperCase(),
+    });
+    expect(unchanged.version).toBe(1);
+
+    const moved = await service.move(created.id.toUpperCase(), {
+      stateId: state2.toUpperCase(),
+      targetIndex: 0,
+    });
+    expect(moved.stateId).toBe(state2);
+    expect(moved.version).toBe(2);
+  });
+
+  it('rejects explicit null for stateId while preserving nullable assigneeId and dueDate', async () => {
+    const invalidDto = plainToInstance(UpdateTaskDto, { stateId: null });
+    const invalidErrors = await validate(invalidDto);
+    expect(invalidErrors.some(error => error.property === 'stateId')).toBe(
+      true
+    );
+
+    const nullableDto = plainToInstance(UpdateTaskDto, {
+      assigneeId: null,
+      dueDate: null,
+    });
+    expect(await validate(nullableDto)).toHaveLength(0);
+
+    const { service } = setup([task('one', 0)]);
+    await expect(
+      service.update('one', { stateId: null } as unknown as UpdateTaskDto)
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('does not increment version or updatedAt when PATCH values are unchanged', async () => {
+    const { service, rows } = setup([
+      task('one', 0, {
+        title: 'Unchanged title',
+        description: 'Same body',
+        assigneeId: null,
+        dueDate: null,
+      }),
+    ]);
+    const beforeUpdatedAt = rows[0].updatedAt;
+
+    const updated = await service.update('one', {
+      title: 'Unchanged title',
+      description: 'Same body',
+      stateId: state1,
+      assigneeId: null,
+      priority: TaskPriority.MEDIUM,
+      dueDate: null,
+    });
+
+    expect(updated.version).toBe(1);
+    expect(rows[0].updatedAt).toBe(beforeUpdatedAt);
   });
 
   it('rejects blank titles through the public DTO contract', async () => {
@@ -191,15 +471,99 @@ describe('TasksService core behavior', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('moves tasks transactionally and produces deterministic positions', async () => {
-    const { service, tasks } = setup([
+  it('updates only targeted fields, persists FK changes, and increments version', async () => {
+    const { service, rows, queryLog } = setup([
+      task('one', 0, { description: 'Keep me', assigneeId: null }),
+      task('two', 1, { stateId: state1 }),
+    ]);
+    const neighborBefore = {
+      updatedAt: rows[1].updatedAt,
+      version: rows[1].version,
+    };
+
+    const updated = await service.update('one', {
+      assigneeId: assignee1,
+      stateId: state2,
+    });
+    expect(updated.assigneeId).toBe(assignee1);
+    expect(updated.stateId).toBe(state2);
+    expect(updated.description).toBe('Keep me');
+    expect(updated.version).toBe(2);
+    expect(updated.position).toBe(0);
+
+    // Neighbor in source column renumbered without bumping updated_at or version
+    expect(rows[1].position).toBe(0);
+    expect(rows[1].updatedAt).toBe(neighborBefore.updatedAt);
+    expect(rows[1].version).toBe(neighborBefore.version);
+
+    const updateQuery = queryLog.find(entry =>
+      entry.sql.startsWith('UPDATE "tasks" SET "state_id"')
+    );
+    expect(updateQuery?.sql).not.toContain('"title"');
+    expect(updateQuery?.sql).not.toContain('"description"');
+    expect(updateQuery?.sql).toContain('IS DISTINCT FROM');
+  });
+
+  it('locks states in ascending UUID order even when moving from higher to lower UUID', async () => {
+    const { service, rows, queryLog } = setup([
+      task('in-state2', 0, { stateId: state2 }),
+      task('in-state1', 0, { stateId: state1 }),
+    ]);
+    const neighborUpdatedAt = rows[1].updatedAt;
+    const neighborVersion = rows[1].version;
+
+    const moved = await service.move('in-state2', {
+      stateId: state1,
+      targetIndex: 0,
+    });
+
+    const lockQuery = queryLog.find(entry =>
+      entry.sql.includes('FOR NO KEY UPDATE')
+    );
+    expect(lockQuery?.params).toEqual([[state1, state2]]);
+    expect(moved.stateId).toBe(state1);
+    expect(moved.position).toBe(0);
+    expect(moved.version).toBe(2);
+
+    // Shifted neighbor retains original updatedAt and version
+    expect(rows[1].position).toBe(1);
+    expect(rows[1].updatedAt).toBe(neighborUpdatedAt);
+    expect(rows[1].version).toBe(neighborVersion);
+  });
+
+  it('moves tasks within the same column without incrementing version or neighbor timestamps', async () => {
+    const { service, rows } = setup([
       task('one', 0),
       task('two', 1),
       task('three', 2),
     ]);
+    const oneBefore = rows[0].updatedAt;
+    const threeBefore = rows[2].updatedAt;
+
+    const moved = await service.move('two', {
+      stateId: state1,
+      targetIndex: 0,
+    });
+
+    expect(moved.position).toBe(0);
+    expect(moved.version).toBe(1);
+    expect(rows[0].position).toBe(1);
+    expect(rows[0].version).toBe(1);
+    expect(rows[0].updatedAt).toBe(oneBefore);
+    expect(rows[2].position).toBe(2);
+    expect(rows[2].updatedAt).toBe(threeBefore);
+  });
+
+  it('moves tasks transactionally across columns and produces deterministic positions', async () => {
+    const { service, rows } = setup([
+      task('one', 0),
+      task('two', 1),
+      task('three', 2),
+    ]);
+    const threeUpdatedAt = rows[2].updatedAt;
     await service.move('two', { stateId: state2, targetIndex: 0 });
     expect(
-      tasks.rows
+      rows
         .filter(item => item.stateId === state1)
         .sort((a, b) => a.position - b.position)
         .map(item => [item.id, item.position])
@@ -207,30 +571,48 @@ describe('TasksService core behavior', () => {
       ['one', 0],
       ['three', 1],
     ]);
-    expect(tasks.rows.find(item => item.id === 'two')).toMatchObject({
+    expect(rows.find(item => item.id === 'three')?.updatedAt).toBe(
+      threeUpdatedAt
+    );
+    expect(rows.find(item => item.id === 'three')?.version).toBe(1);
+    expect(rows.find(item => item.id === 'two')).toMatchObject({
       stateId: state2,
       position: 0,
+      version: 2,
     });
   });
 
-  it('archives and restores without losing the task', async () => {
-    const { service, tasks } = setup([task('one', 0), task('two', 1)]);
-    await service.archive('one');
-    expect(
-      tasks.rows.find(item => item.id === 'one')?.archivedAt
-    ).toBeInstanceOf(Date);
-    expect(tasks.rows.find(item => item.id === 'two')?.position).toBe(0);
-    await service.restore('one');
-    expect(tasks.rows.find(item => item.id === 'one')).toMatchObject({
+  it('archives and restores without losing the task and bumps version on state transitions', async () => {
+    const { service, rows } = setup([task('one', 0), task('two', 1)]);
+    const twoUpdatedAt = rows[1].updatedAt;
+
+    const archived = await service.archive('one');
+    expect(archived.archivedAt).toBeInstanceOf(Date);
+    expect(archived.version).toBe(2);
+    expect(rows.find(item => item.id === 'two')?.position).toBe(0);
+    expect(rows.find(item => item.id === 'two')?.updatedAt).toBe(twoUpdatedAt);
+    expect(rows.find(item => item.id === 'two')?.version).toBe(1);
+
+    // Idempotent archive does not bump version again
+    const archivedAgain = await service.archive('one');
+    expect(archivedAgain.version).toBe(2);
+
+    const restored = await service.restore('one');
+    expect(restored).toMatchObject({
       archivedAt: null,
       position: 1,
+      version: 3,
     });
   });
 
   it('permanently deletes and later returns not found', async () => {
-    const { service, tasks } = setup([task('one', 0)]);
+    const { service, rows } = setup([task('one', 0), task('two', 1)]);
+    const twoUpdatedAt = rows[1].updatedAt;
     await service.remove('one');
-    expect(tasks.rows).toHaveLength(0);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].position).toBe(0);
+    expect(rows[0].updatedAt).toBe(twoUpdatedAt);
+    expect(rows[0].version).toBe(1);
     await expect(service.findOne('one')).rejects.toBeInstanceOf(
       NotFoundException
     );

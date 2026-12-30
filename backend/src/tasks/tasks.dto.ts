@@ -10,6 +10,7 @@ import {
   Length,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { TaskPriority } from '../database/entities';
 
@@ -46,7 +47,9 @@ export class UpdateTaskDto {
   @Length(1, 200)
   title?: string;
   @IsOptional() @IsString() @MaxLength(20_000) description?: string;
-  @IsOptional() @IsUUID('4') stateId?: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID('4')
+  stateId?: string;
   @IsOptional() @IsUUID('4') assigneeId?: string | null;
   @IsOptional() @IsEnum(TaskPriority) priority?: TaskPriority;
   @IsOptional() @IsDateString({ strict: true }) dueDate?: string | null;

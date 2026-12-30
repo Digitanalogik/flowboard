@@ -1,23 +1,34 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Brackets, DataSource, EntityManager, Repository } from 'typeorm';
 import {
-  Brackets,
-  DataSource,
-  EntityManager,
-  IsNull,
-  Repository,
-} from 'typeorm';
-import { Assignee, Task, WorkflowState } from '../database/entities';
+  lockAllWorkflowStates,
+  lockWorkflowStates,
+  normalizeUuid,
+  sortUniqueIds,
+} from '../common';
+import { Task } from '../database/entities';
 import {
   CreateTaskDto,
   MoveTaskDto,
   TaskQueryDto,
   UpdateTaskDto,
 } from './tasks.dto';
+
+interface LockedTaskRow {
+  id: string;
+  state_id: string;
+  position: number;
+  archived_at: Date | string | null;
+  version: number;
+}
+
+const MAX_STATE_LOCK_RETRIES = 5;
 
 @Injectable()
 export class TasksService {
@@ -81,193 +92,425 @@ export class TasksService {
   }
 
   async findOne(id: string): Promise<Task> {
-    const task = await this.tasks.findOne({ where: { id } });
+    const task = await this.tasks.findOne({ where: { id: normalizeUuid(id) } });
     if (!task) throw new NotFoundException('Task not found');
     return task;
   }
 
   async create(dto: CreateTaskDto): Promise<Task> {
-    return this.dataSource
-      .transaction(async manager => {
-        await this.validateRelations(manager, dto.stateId, dto.assigneeId);
-        const repository = manager.getRepository(Task);
-        const position = await repository.countBy({
-          stateId: dto.stateId,
-          archivedAt: IsNull(),
-        });
-        const task = repository.create({
-          ...dto,
-          description: dto.description ?? '',
-          assigneeId: dto.assigneeId ?? null,
-          dueDate: dto.dueDate ?? null,
+    const stateId = normalizeUuid(dto.stateId);
+    const assigneeId = dto.assigneeId ? normalizeUuid(dto.assigneeId) : null;
+
+    const createdId = await this.dataSource.transaction(async manager => {
+      const lockedStateIds = await lockWorkflowStates(
+        manager,
+        [stateId],
+        'FOR NO KEY UPDATE'
+      );
+      if (!lockedStateIds.has(stateId)) {
+        throw new BadRequestException('Workflow state does not exist');
+      }
+      if (assigneeId) {
+        await this.lockAssigneeExists(manager, assigneeId);
+      }
+      const position = await this.nextActivePosition(manager, stateId);
+      const inserted = (await manager.query(
+        `INSERT INTO "tasks" (
+           "title",
+           "description",
+           "state_id",
+           "assignee_id",
+           "priority",
+           "due_date",
+           "position",
+           "archived_at",
+           "version"
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 1)
+         RETURNING "id"`,
+        [
+          dto.title,
+          dto.description ?? '',
+          stateId,
+          assigneeId,
+          dto.priority,
+          dto.dueDate ?? null,
           position,
-          archivedAt: null,
-        });
-        return repository.save(task);
-      })
-      .then(task => this.findOne(task.id));
+        ]
+      )) as Array<{ id: string }>;
+      return inserted[0].id;
+    });
+    return this.findOne(createdId);
   }
 
   async update(id: string, dto: UpdateTaskDto): Promise<Task> {
-    await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Task);
-      const task = await repository.findOneBy({ id });
-      if (!task) throw new NotFoundException('Task not found');
-      const targetStateId = dto.stateId ?? task.stateId;
-      await this.validateRelations(manager, targetStateId, dto.assigneeId);
+    if ((dto.stateId as unknown) === null) {
+      throw new BadRequestException('stateId must be a valid UUID');
+    }
 
-      const oldStateId = task.stateId;
-      const stateChanged = !task.archivedAt && targetStateId !== oldStateId;
+    const taskId = normalizeUuid(id);
+    const dtoStateId =
+      dto.stateId !== undefined ? normalizeUuid(dto.stateId) : undefined;
+    const dtoAssigneeId =
+      typeof dto.assigneeId === 'string'
+        ? normalizeUuid(dto.assigneeId)
+        : dto.assigneeId;
+
+    await this.dataSource.transaction(async manager => {
+      const extraStateIds = dtoStateId !== undefined ? [dtoStateId] : [];
+      const { task, lockedStateIds } = await this.lockTaskAndStates(
+        manager,
+        taskId,
+        extraStateIds,
+        dtoAssigneeId ?? undefined
+      );
+      const targetStateId = dtoStateId ?? task.state_id;
+      if (!lockedStateIds.has(targetStateId)) {
+        throw new BadRequestException('Workflow state does not exist');
+      }
+
+      const oldStateId = task.state_id;
+      const stateChanged =
+        task.archived_at === null && targetStateId !== oldStateId;
+
+      const columnMap: ReadonlyArray<[keyof UpdateTaskDto, string]> = [
+        ['title', 'title'],
+        ['description', 'description'],
+        ['stateId', 'state_id'],
+        ['assigneeId', 'assignee_id'],
+        ['priority', 'priority'],
+        ['dueDate', 'due_date'],
+      ];
+      const normalizedValues: Partial<Record<keyof UpdateTaskDto, unknown>> = {
+        title: dto.title,
+        description: dto.description,
+        stateId: dtoStateId,
+        assigneeId: dtoAssigneeId,
+        priority: dto.priority,
+        dueDate: dto.dueDate,
+      };
+
+      const setClauses: string[] = [];
+      const distinctClauses: string[] = [];
+      const params: unknown[] = [];
+
+      for (const [dtoKey, column] of columnMap) {
+        if (dto[dtoKey] !== undefined) {
+          params.push(normalizedValues[dtoKey]);
+          const placeholder = `$${params.length}`;
+          setClauses.push(`"${column}" = ${placeholder}`);
+          distinctClauses.push(`"${column}" IS DISTINCT FROM ${placeholder}`);
+        }
+      }
+
       if (stateChanged) {
-        task.position = await repository.countBy({
-          stateId: targetStateId,
-          archivedAt: IsNull(),
-        });
+        const position = await this.nextActivePosition(manager, targetStateId);
+        params.push(position);
+        setClauses.push(`"position" = $${params.length}`);
       }
-      for (const key of [
-        'title',
-        'description',
-        'stateId',
-        'assigneeId',
-        'priority',
-        'dueDate',
-      ] as const) {
-        if (dto[key] !== undefined)
-          (task as unknown as Record<string, unknown>)[key] = dto[key];
+
+      if (setClauses.length > 0) {
+        setClauses.push('"version" = "version" + 1', '"updated_at" = now()');
+        params.push(taskId);
+        await manager.query(
+          `UPDATE "tasks"
+           SET ${setClauses.join(', ')}
+           WHERE "id" = $${params.length}
+             AND (${distinctClauses.join(' OR ')})`,
+          params
+        );
       }
-      await repository.save(task);
-      if (stateChanged) await this.renumber(manager, oldStateId);
+
+      if (stateChanged) {
+        await this.renumber(manager, oldStateId);
+      }
     });
-    return this.findOne(id);
+    return this.findOne(taskId);
   }
 
   async move(id: string, dto: MoveTaskDto): Promise<Task> {
+    const taskId = normalizeUuid(id);
+    const destinationStateId = normalizeUuid(dto.stateId);
+
     await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Task);
-      const task = await repository.findOneBy({ id });
-      if (!task) throw new NotFoundException('Task not found');
-      if (task.archivedAt)
+      const { task, lockedStateIds } = await this.lockTaskAndStates(
+        manager,
+        taskId,
+        [destinationStateId]
+      );
+      if (task.archived_at !== null) {
         throw new BadRequestException('Archived tasks cannot be moved');
-      if (
-        !(await manager
-          .getRepository(WorkflowState)
-          .existsBy({ id: dto.stateId }))
-      ) {
+      }
+      if (!lockedStateIds.has(destinationStateId)) {
         throw new BadRequestException(
           'Destination workflow state does not exist'
         );
       }
-      const sourceStateId = task.stateId;
-      const destinationTasks = await repository.find({
-        where: { stateId: dto.stateId, archivedAt: IsNull() },
-        order: { position: 'ASC', createdAt: 'ASC' },
-      });
-      const withoutMoved = destinationTasks.filter(
-        candidate => candidate.id !== id
-      );
-      if (dto.targetIndex > withoutMoved.length)
+
+      const sourceStateId = task.state_id;
+      const destinationNeighbors = (await manager.query(
+        `SELECT "id", "position"
+         FROM "tasks"
+         WHERE "state_id" = $1 AND "archived_at" IS NULL AND "id" <> $2
+         ORDER BY "position" ASC, "created_at" ASC, "id" ASC`,
+        [destinationStateId, taskId]
+      )) as Array<{ id: string; position: number }>;
+
+      if (
+        dto.targetIndex < 0 ||
+        dto.targetIndex > destinationNeighbors.length
+      ) {
         throw new BadRequestException(
           'targetIndex is outside the destination column'
         );
-      task.stateId = dto.stateId;
-      withoutMoved.splice(dto.targetIndex, 0, task);
-      for (const [position, candidate] of withoutMoved.entries()) {
-        await repository.update(candidate.id, {
-          stateId: dto.stateId,
-          position,
-        });
       }
-      if (sourceStateId !== dto.stateId)
+
+      const shiftedIds: string[] = [];
+      const shiftedPositions: number[] = [];
+      for (const [index, neighbor] of destinationNeighbors.entries()) {
+        const nextPosition = index < dto.targetIndex ? index : index + 1;
+        if (Number(neighbor.position) !== nextPosition) {
+          shiftedIds.push(neighbor.id);
+          shiftedPositions.push(nextPosition);
+        }
+      }
+
+      if (shiftedIds.length > 0) {
+        await manager.query(
+          `UPDATE "tasks" AS t
+           SET "position" = v."new_position"
+           FROM unnest($1::uuid[], $2::integer[]) AS v("id", "new_position")
+           WHERE t."id" = v."id"`,
+          [shiftedIds, shiftedPositions]
+        );
+      }
+
+      if (sourceStateId !== destinationStateId) {
+        await manager.query(
+          `UPDATE "tasks"
+           SET "state_id" = $1,
+               "position" = $2,
+               "version" = "version" + 1,
+               "updated_at" = now()
+           WHERE "id" = $3`,
+          [destinationStateId, dto.targetIndex, taskId]
+        );
         await this.renumber(manager, sourceStateId);
+      } else if (Number(task.position) !== dto.targetIndex) {
+        await manager.query(
+          `UPDATE "tasks"
+           SET "position" = $1,
+               "updated_at" = now()
+           WHERE "id" = $2`,
+          [dto.targetIndex, taskId]
+        );
+      }
     });
-    return this.findOne(id);
+    return this.findOne(taskId);
   }
 
   async archive(id: string): Promise<Task> {
+    const taskId = normalizeUuid(id);
     await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Task);
-      const task = await repository.findOneBy({ id });
-      if (!task) throw new NotFoundException('Task not found');
-      if (!task.archivedAt) {
-        const stateId = task.stateId;
-        task.archivedAt = new Date();
-        await repository.save(task);
-        await this.renumber(manager, stateId);
+      const { task } = await this.lockTaskAndStates(manager, taskId);
+      if (task.archived_at === null) {
+        await manager.query(
+          `UPDATE "tasks"
+           SET "archived_at" = now(),
+               "version" = "version" + 1,
+               "updated_at" = now()
+           WHERE "id" = $1`,
+          [taskId]
+        );
+        await this.renumber(manager, task.state_id);
       }
     });
-    return this.findOne(id);
+    return this.findOne(taskId);
   }
 
   async restore(id: string): Promise<Task> {
+    const taskId = normalizeUuid(id);
     await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Task);
-      const task = await repository.findOneBy({ id });
-      if (!task) throw new NotFoundException('Task not found');
-      if (!task.archivedAt) return;
-      let stateId = task.stateId;
-      if (
-        !(await manager.getRepository(WorkflowState).existsBy({ id: stateId }))
-      ) {
-        const fallback = await manager
-          .getRepository(WorkflowState)
-          .findOne({ order: { position: 'ASC' } });
-        if (!fallback)
+      let { task, lockedStateIds } = await this.lockTaskAndStates(
+        manager,
+        taskId
+      );
+      if (task.archived_at === null) return;
+
+      let targetStateId = task.state_id;
+      if (!lockedStateIds.has(targetStateId)) {
+        const allStates = await lockAllWorkflowStates(
+          manager,
+          'FOR NO KEY UPDATE'
+        );
+        const orderedStates = [...allStates].sort((a, b) => {
+          const posDiff = Number(a.position) - Number(b.position);
+          if (posDiff !== 0) return posDiff;
+          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        });
+        if (orderedStates.length === 0) {
           throw new BadRequestException(
             'No workflow state is available for restore'
           );
-        stateId = fallback.id;
+        }
+        const refreshedRows = (await manager.query(
+          `SELECT "id", "state_id", "position", "archived_at", "version"
+           FROM "tasks"
+           WHERE "id" = $1
+           FOR UPDATE`,
+          [taskId]
+        )) as LockedTaskRow[];
+        if (refreshedRows.length === 0) {
+          throw new NotFoundException('Task not found');
+        }
+        task = {
+          ...refreshedRows[0],
+          id: normalizeUuid(refreshedRows[0].id),
+          state_id: normalizeUuid(refreshedRows[0].state_id),
+        };
+        if (task.archived_at === null) return;
+        lockedStateIds = new Set(orderedStates.map(state => state.id));
+        targetStateId = lockedStateIds.has(task.state_id)
+          ? task.state_id
+          : orderedStates[0].id;
       }
-      task.stateId = stateId;
-      task.position = await repository.countBy({
-        stateId,
-        archivedAt: IsNull(),
-      });
-      task.archivedAt = null;
-      await repository.save(task);
+
+      const position = await this.nextActivePosition(manager, targetStateId);
+      await manager.query(
+        `UPDATE "tasks"
+         SET "state_id" = $1,
+             "position" = $2,
+             "archived_at" = NULL,
+             "version" = "version" + 1,
+             "updated_at" = now()
+         WHERE "id" = $3`,
+        [targetStateId, position, taskId]
+      );
     });
-    return this.findOne(id);
+    return this.findOne(taskId);
   }
 
   async remove(id: string): Promise<void> {
+    const taskId = normalizeUuid(id);
     await this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(Task);
-      const task = await repository.findOneBy({ id });
-      if (!task) throw new NotFoundException('Task not found');
-      await repository.delete(id);
-      if (!task.archivedAt) await this.renumber(manager, task.stateId);
+      const { task } = await this.lockTaskAndStates(manager, taskId);
+      await manager.query(`DELETE FROM "tasks" WHERE "id" = $1`, [taskId]);
+      if (task.archived_at === null) {
+        await this.renumber(manager, task.state_id);
+      }
     });
   }
 
-  private async validateRelations(
+  private async lockTaskAndStates(
     manager: EntityManager,
-    stateId: string,
-    assigneeId?: string | null
-  ): Promise<void> {
-    if (
-      !(await manager.getRepository(WorkflowState).existsBy({ id: stateId }))
-    ) {
-      throw new BadRequestException('Workflow state does not exist');
+    taskId: string,
+    extraStateIds: readonly string[] = [],
+    assigneeId?: string
+  ): Promise<{ task: LockedTaskRow; lockedStateIds: Set<string> }> {
+    for (let attempt = 0; attempt < MAX_STATE_LOCK_RETRIES; attempt++) {
+      const initialRows = (await manager.query(
+        `SELECT "state_id" FROM "tasks" WHERE "id" = $1`,
+        [taskId]
+      )) as Array<{ state_id: string }>;
+      if (initialRows.length === 0) {
+        throw new NotFoundException('Task not found');
+      }
+
+      const initialStateId = normalizeUuid(initialRows[0].state_id);
+      const targetStateIds = sortUniqueIds([initialStateId, ...extraStateIds]);
+
+      await manager.query(`SAVEPOINT "lock_task_states"`);
+      const lockedStateIds = await lockWorkflowStates(
+        manager,
+        targetStateIds,
+        'FOR NO KEY UPDATE'
+      );
+
+      // Preserve lock hierarchy: workflow_states -> assignees -> tasks
+      if (assigneeId) {
+        await this.lockAssigneeExists(manager, assigneeId);
+      }
+
+      const taskRows = (await manager.query(
+        `SELECT "id", "state_id", "position", "archived_at", "version"
+         FROM "tasks"
+         WHERE "id" = $1
+         FOR UPDATE`,
+        [taskId]
+      )) as LockedTaskRow[];
+
+      if (taskRows.length === 0) {
+        await manager.query(`RELEASE SAVEPOINT "lock_task_states"`);
+        throw new NotFoundException('Task not found');
+      }
+
+      const task: LockedTaskRow = {
+        ...taskRows[0],
+        id: normalizeUuid(taskRows[0].id),
+        state_id: normalizeUuid(taskRows[0].state_id),
+      };
+      if (lockedStateIds.has(task.state_id)) {
+        await manager.query(`RELEASE SAVEPOINT "lock_task_states"`);
+        return { task, lockedStateIds };
+      }
+
+      await manager.query(`ROLLBACK TO SAVEPOINT "lock_task_states"`);
+      await manager.query(`RELEASE SAVEPOINT "lock_task_states"`);
+
+      if (task.state_id === initialStateId) {
+        return { task, lockedStateIds: new Set<string>() };
+      }
     }
-    if (
-      assigneeId &&
-      !(await manager.getRepository(Assignee).existsBy({ id: assigneeId }))
-    ) {
+
+    throw new ConflictException(
+      'Task state changed concurrently; please retry'
+    );
+  }
+
+  private async lockAssigneeExists(
+    manager: EntityManager,
+    assigneeId: string
+  ): Promise<void> {
+    const rows = (await manager.query(
+      `SELECT "id" FROM "assignees" WHERE "id" = $1 FOR KEY SHARE`,
+      [assigneeId]
+    )) as Array<{ id: string }>;
+    if (rows.length === 0) {
       throw new BadRequestException('Assignee does not exist');
     }
+  }
+
+  private async nextActivePosition(
+    manager: EntityManager,
+    stateId: string
+  ): Promise<number> {
+    const rows = (await manager.query(
+      `SELECT COALESCE(MAX("position") + 1, 0)::integer AS "next_position"
+       FROM "tasks"
+       WHERE "state_id" = $1 AND "archived_at" IS NULL`,
+      [stateId]
+    )) as Array<{ next_position: number }>;
+    return Number(rows[0]?.next_position ?? 0);
   }
 
   private async renumber(
     manager: EntityManager,
     stateId: string
   ): Promise<void> {
-    const repository = manager.getRepository(Task);
-    const tasks = await repository.find({
-      where: { stateId, archivedAt: IsNull() },
-      order: { position: 'ASC', createdAt: 'ASC' },
-    });
-    for (const [position, task] of tasks.entries()) {
-      if (task.position !== position)
-        await repository.update(task.id, { position });
-    }
+    await manager.query(
+      `WITH ranked AS (
+         SELECT
+           "id",
+           (ROW_NUMBER() OVER (ORDER BY "position" ASC, "created_at" ASC, "id" ASC) - 1)::integer AS "new_position"
+         FROM "tasks"
+         WHERE "state_id" = $1 AND "archived_at" IS NULL
+       )
+       UPDATE "tasks" AS t
+       SET "position" = ranked."new_position"
+       FROM ranked
+       WHERE t."id" = ranked."id"
+         AND t."position" IS DISTINCT FROM ranked."new_position"`,
+      [stateId]
+    );
   }
 }

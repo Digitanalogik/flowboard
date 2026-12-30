@@ -78,6 +78,7 @@ export class Task {
   @Column({ name: 'due_date', type: 'date', nullable: true }) dueDate:
     string | null;
   @Column({ type: 'integer' }) position: number;
+  @Column({ type: 'integer', default: 1 }) version: number;
   @Index()
   @Column({ name: 'archived_at', type: 'timestamptz', nullable: true })
   archivedAt: Date | null;
