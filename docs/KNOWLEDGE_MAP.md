@@ -172,7 +172,24 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 | -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | 44 `BL-*` & 48 `AUD-*` items, 10 checked documents, DAG cycles, monotonic priority rules, cross-doc refs        | `BL-35` provides full-repo lint/format gates; `BL-39` adds `openapi:check` DTO ↔ `types.ts` parity                                                             |
 | Backend unit                     | Jest (`backend/test/*.spec.ts`)                         | 2 suites, 10 mocked-repo tests                                                            | Kept fast for pure validation/domain unit logic                                                                                                            |
-| Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | None committed yet (`AUD-08`)                                                             | **`BL-09`** lands disposable PG 19 harness in CI; **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs               |
+| Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | 1 suite, 10 tests on a disposable `flowboard_it_*` PG 19 database (disposable-name guard + preservation, env/registry isolation, migration idempotency, migration-agnostic revert/reapply, `/api/health/ready`, unknown-field `400`, barrier blocking + concurrency) (`BL-09`, `AUD-08`) | **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs on the `BL-09` harness               |
 | Frontend unit & component        | Vitest + RTL (`frontend/src/**/*.spec.{ts,tsx}`)        | 3 suites, 17 tests (filters, pure DnD, mocked-dnd `Board`)                                | **`BL-08`**, **`BL-15`**, **`BL-16`**, **`BL-19`** add editor, modal focus-trap, overdue timezone, archive, and manager specs                              |
 | Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | 10 DnD/frame-stability scenarios (stubbed HTTP; `AUD-26` intermittent on keyboard pickup) | **`BL-35`** provides `PLAYWRIGHT_PORT` isolation; **`BL-31`** fixes 10× keyboard gate; **`BL-40`**, **`BL-14`**, **`BL-19`** add phone/palmbook/tablet a11y & CRUD flows |
 | Full-stack container smoke       | `kubernetes/scripts/smoke-test.sh`                      | 6 live checks (manual only today, `AUD-44`)                                               | **`BL-38`** runs automatically in GitHub Actions against read-only Compose containers on every PR                                                          |
+
+### Running the PostgreSQL 19 integration harness (`BL-09`)
+
+The suite never touches a named database: `backend/test/integration/support/` creates a unique `flowboard_it_<timestamp>_<pid>_<random>` database on a disposable server, migrates/reverts it, boots `AppModule` (`/api` prefix + production `ValidationPipe`) against it, and drops it in `afterAll` — only when this suite created it. `assertDisposableDatabaseName()` refuses every other name, and the default `npm test` excludes `test/integration/` entirely.
+
+```bash
+# Disposable PostgreSQL 19 on the worktree's reserved slot (port = 5432 + 100×slot; slot 1–4 → 5532–5832)
+COMPOSE_PROJECT_NAME=flowboard-<slug>-slot<N> DB_EXPOSE_PORT=<port> \
+  docker compose --env-file .env.example up -d database
+cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT=<port> \
+  INTEGRATION_DB_USER=flowboard INTEGRATION_DB_PASSWORD=<disposable> \
+  INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration
+# Teardown: re-export the same COMPOSE_PROJECT_NAME/DB_EXPOSE_PORT, then
+# docker compose --env-file .env.example down -v
+```
+
+Env contract: `INTEGRATION_DB_HOST/USER/PASSWORD` are required (the suite fails fast otherwise), `INTEGRATION_DB_PORT` defaults to `5432`, `INTEGRATION_DB_ADMIN_DB` (the admin connection used only to create/drop) defaults to `postgres`. `setup-env.ts` forces `DB_SSL=false` and points every `DB_*` variable at the disposable database, so no host environment can leak in. The harness reuses the production entity/migration registries **by reference**, so every migration future slices register (`BL-07`+) is exercised automatically; CI runs the suite in the dedicated `backend-integration` job against a `postgres:19-alpine` service.
