@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Task, WorkflowState } from '../src/types';
+import type { Assignee, Task, WorkflowState } from '../src/types';
 
 // Only HTTP is stubbed. Components, dnd-kit, sensors, layout and animations run
 // in Chromium. This suite does not exercise PostgreSQL persistence.
@@ -59,20 +59,27 @@ async function workspace(
   page: Page,
   holdMove = false,
   failMove = false,
-  tallCards = false
+  tallCards = false,
+  options?: {
+    customTasks?: Task[];
+    assignees?: Assignee[];
+  }
 ) {
-  let tasks = [
-    fixtureTask(
-      'a',
-      states[0],
-      0,
-      'A taller card with enough description to exercise unequal card heights.'
-    ),
-    fixtureTask('b', states[0], 1),
-    fixtureTask('c', states[1], 0),
-    fixtureTask('d', states[1], 1),
-  ];
-  if (tallCards) {
+  let tasks = options?.customTasks
+    ? options.customTasks.map(task => ({ ...task }))
+    : [
+        fixtureTask(
+          'a',
+          states[0],
+          0,
+          'A taller card with enough description to exercise unequal card heights.'
+        ),
+        fixtureTask('b', states[0], 1),
+        fixtureTask('c', states[1], 0),
+        fixtureTask('d', states[1], 1),
+      ];
+  const assignees = options?.assignees ?? [];
+  if (tallCards && !options?.customTasks) {
     for (const index of [0, 3]) {
       tasks[index].title =
         'A long task title that wraps onto many lines inside this narrow Kanban card. '
@@ -92,7 +99,8 @@ async function workspace(
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/states') return route.fulfill({ json: states });
-    if (url.pathname === '/api/assignees') return route.fulfill({ json: [] });
+    if (url.pathname === '/api/assignees')
+      return route.fulfill({ json: assignees });
     if (url.pathname.endsWith('/move')) {
       const input = route.request().postDataJSON();
       const id = url.pathname.split('/')[3];
@@ -130,7 +138,7 @@ async function workspace(
     });
   });
   await page.goto('/board');
-  await expect(page.locator('[data-task-id="a"]')).toBeVisible();
+  await expect(page.locator(`[data-task-id="${tasks[0].id}"]`)).toBeVisible();
   return { moves, release };
 }
 
@@ -399,7 +407,7 @@ test('failed save restores the source and allows another drag', async ({
   await pickUp(page);
   await hoverBeforeC(page);
   await page.mouse.up();
-  await expect(page.getByText('Position save failed')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Position save failed');
   await expect(
     page.locator('[data-state-id="todo"] [data-task-id="a"]')
   ).toBeVisible();
@@ -457,6 +465,8 @@ test('touch handle can move to an empty column with dark theme and reduced motio
     type: 'touchStart',
     touchPoints: [start],
   });
+  // TouchSensor requires holding for 180ms before moving to distinguish drags from scrolling.
+  await page.waitForTimeout(220);
   for (let step = 1; step <= 16; step++) {
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove',
@@ -553,9 +563,253 @@ for (const focusMovedElsewhere of [false, true])
     const otherControl = page.locator('.theme-toggle');
     if (focusMovedElsewhere) await otherControl.focus();
     release();
-    await expect(page.getByText('Position save failed')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Position save failed');
     await expect(
       page.locator('[data-state-id="todo"] [data-task-id="a"]')
     ).toBeVisible();
     await expect(focusMovedElsewhere ? otherControl : handle).toBeFocused();
   });
+
+test('quick touch swipe on a drag handle scrolls natively without activating drag', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const page = await context.newPage();
+    const tallColumnTasks = Array.from({ length: 15 }, (_, index) =>
+      fixtureTask(
+        `t${index + 1}`,
+        states[0],
+        index,
+        `Task ${index + 1} description for touch scroll test.`
+      )
+    );
+    const { moves } = await workspace(page, false, false, false, {
+      customTasks: tallColumnTasks,
+    });
+    const handleLocator = page.getByRole('button', {
+      name: 'Drag Task T4',
+      exact: true,
+    });
+    await expect(handleLocator).toHaveCSS('touch-action', 'manipulation');
+
+    const handle = (await handleLocator.boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    const start = {
+      x: Math.round(handle.x + handle.width / 2),
+      y: Math.round(handle.y + handle.height / 2),
+    };
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [start],
+    });
+    for (let step = 1; step <= 10; step++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: start.x, y: start.y - step * 20 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(scrollBefore + 50);
+    await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+    await expect(
+      page.locator('[data-state-id="todo"] [data-task-id="t4"]')
+    ).toBeAttached();
+    expect(moves).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('full-height columns accept horizontal drop from card #15 into an adjacent empty column', async ({
+  page,
+}) => {
+  const tallColumnTasks = Array.from({ length: 15 }, (_, index) =>
+    fixtureTask(
+      `t${index + 1}`,
+      states[0],
+      index,
+      `Task ${index + 1} in a tall column.`
+    )
+  );
+  const { moves } = await workspace(page, false, false, false, {
+    customTasks: tallColumnTasks,
+  });
+
+  const todoBox = (await page.locator('[data-state-id="todo"]').boundingBox())!;
+  const doingBox = (await page
+    .locator('[data-state-id="doing"]')
+    .boundingBox())!;
+  expect(Math.abs(todoBox.height - doingBox.height)).toBeLessThanOrEqual(2);
+
+  const handle = page.getByRole('button', {
+    name: 'Drag Task T15',
+    exact: true,
+  });
+  await handle.scrollIntoViewIfNeeded();
+  const handleBox = (await handle.boundingBox())!;
+  const doingColumn = (await page
+    .locator('[data-state-id="doing"]')
+    .boundingBox())!;
+
+  await page.mouse.move(
+    handleBox.x + handleBox.width / 2,
+    handleBox.y + handleBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    handleBox.x + handleBox.width / 2 + 12,
+    handleBox.y + handleBox.height / 2,
+    { steps: 3 }
+  );
+  await expect(page.locator('.drag-overlay-card')).toBeVisible();
+
+  await page.mouse.move(
+    doingColumn.x + doingColumn.width / 2,
+    handleBox.y + handleBox.height / 2,
+    { steps: 14 }
+  );
+  await expect(
+    page.locator('[data-state-id="doing"] [data-task-id="t15"]')
+  ).toHaveClass(/drag-placeholder/);
+
+  await page.mouse.up();
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+  await expect
+    .poll(() => moves)
+    .toEqual([{ id: 't15', stateId: 'doing', targetIndex: 0 }]);
+});
+
+const deviceViewports = [
+  { name: 'small smartphone', width: 320, height: 568 },
+  { name: 'modern smartphone', width: 390, height: 844 },
+  { name: 'palmbook', width: 1024, height: 600 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'ultrabook', width: 1366, height: 768 },
+  { name: 'desktop', width: 1920, height: 1080 },
+] as const;
+
+for (const device of deviceViewports) {
+  test(`multi-device usability and accessibility checks on ${device.name} (${device.width}x${device.height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: device.width, height: device.height });
+    const lightAssignee: Assignee = {
+      id: 'light',
+      name: 'Sunny Yellow',
+      avatarColor: '#facc15',
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+    };
+    const darkAssignee: Assignee = {
+      id: 'dark',
+      name: 'Deep Blue',
+      avatarColor: '#1d4ed8',
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+    };
+    const taskWithLight = {
+      ...fixtureTask('a', states[0], 0, 'With light avatar and due date.'),
+      assigneeId: lightAssignee.id,
+      assignee: lightAssignee,
+      dueDate: '2026-12-31',
+    };
+    const taskWithDark = {
+      ...fixtureTask('b', states[0], 1, 'With dark avatar.'),
+      assigneeId: darkAssignee.id,
+      assignee: darkAssignee,
+    };
+    await workspace(page, false, false, false, {
+      customTasks: [taskWithLight, taskWithDark],
+      assignees: [lightAssignee, darkAssignee],
+    });
+
+    // Header actions retain accessible names across all breakpoints.
+    await expect(
+      page.getByRole('button', { name: 'Assignees', exact: true })
+    ).toBeVisible();
+    const workflowButton = page.getByRole('button', {
+      name: 'Workflow',
+      exact: true,
+    });
+    await expect(workflowButton).toBeVisible();
+
+    // Drag handle meets WCAG 2.5.8 minimum target size (24x24px).
+    const handleBox = (await page
+      .locator('[data-task-id="a"] .drag-handle')
+      .boundingBox())!;
+    expect(handleBox.width).toBeGreaterThanOrEqual(24);
+    expect(handleBox.height).toBeGreaterThanOrEqual(24);
+
+    // Columns stretch to matching full height.
+    const todoBox = (await page
+      .locator('[data-state-id="todo"]')
+      .boundingBox())!;
+    const doneBox = (await page
+      .locator('[data-state-id="done"]')
+      .boundingBox())!;
+    expect(Math.abs(todoBox.height - doneBox.height)).toBeLessThanOrEqual(2);
+
+    // Micro-fonts lifted to readable minimums (>= 11px).
+    const fontSizes = await page.evaluate(() => {
+      const read = (selector: string) =>
+        parseFloat(
+          getComputedStyle(document.querySelector(selector)!).fontSize
+        );
+      return {
+        priority: read('[data-task-id="a"] .priority'),
+        avatar: read('[data-task-id="a"] .avatar'),
+        dueDate: read('[data-task-id="a"] .due-date'),
+        assigneeSelect: read('[data-task-id="a"] .quick-assignee select'),
+      };
+    });
+    expect(fontSizes.priority).toBeGreaterThanOrEqual(11);
+    expect(fontSizes.avatar).toBeGreaterThanOrEqual(11);
+    expect(fontSizes.dueDate).toBeGreaterThanOrEqual(11);
+    expect(fontSizes.assigneeSelect).toBeGreaterThanOrEqual(11);
+
+    // Avatar text adapts to background luminance.
+    await expect(page.locator('[data-task-id="a"] .avatar')).toHaveCSS(
+      'color',
+      'rgb(17, 24, 39)'
+    );
+    await expect(page.locator('[data-task-id="b"] .avatar')).toHaveCSS(
+      'color',
+      'rgb(255, 255, 255)'
+    );
+
+    // Workflow modal fits within viewport and .state-row does not crush or overflow.
+    await workflowButton.click();
+    const modal = page.locator('.modal');
+    await expect(modal).toBeVisible();
+    const modalBox = (await modal.boundingBox())!;
+    expect(modalBox.height).toBeLessThanOrEqual(device.height);
+
+    const stateRowMetrics = await page.evaluate(() => {
+      const modalEl = document.querySelector<HTMLElement>('.modal')!;
+      const modalRight = modalEl.getBoundingClientRect().right;
+      const row = document.querySelector<HTMLElement>('.state-row')!;
+      const saveBtn = row.querySelector<HTMLElement>('.button.small')!;
+      return {
+        rowRight: row.getBoundingClientRect().right,
+        modalRight,
+        saveWidth: saveBtn.getBoundingClientRect().width,
+        rowScrollOverflow: row.scrollWidth - row.clientWidth,
+      };
+    });
+    expect(stateRowMetrics.saveWidth).toBeGreaterThanOrEqual(40);
+    expect(stateRowMetrics.rowScrollOverflow).toBeLessThanOrEqual(1);
+    expect(stateRowMetrics.rowRight).toBeLessThanOrEqual(
+      stateRowMetrics.modalRight + 1
+    );
+  });
+}

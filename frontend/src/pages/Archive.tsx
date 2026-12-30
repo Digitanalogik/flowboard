@@ -10,6 +10,17 @@ export function ArchivePage({
 }) {
   const client = useQueryClient();
   const [search, setSearch] = useState('');
+  const [pendingTaskIds, setPendingTaskIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const markPending = (id: string, pending: boolean) => {
+    setPendingTaskIds(current => {
+      const next = new Set(current);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const {
     data: tasks = [],
     isLoading,
@@ -28,21 +39,25 @@ export function ArchivePage({
   const refresh = () => client.invalidateQueries({ queryKey: ['tasks'] });
   const restore = useMutation({
     mutationFn: api.restoreTask,
+    onMutate: id => markPending(id, true),
     onSuccess: async () => {
       await refresh();
       notify('Task restored to the board.');
     },
     onError: e =>
       notify(e instanceof Error ? e.message : 'Restore failed', true),
+    onSettled: (_data, _error, id) => markPending(id, false),
   });
   const remove = useMutation({
     mutationFn: api.deleteTask,
+    onMutate: id => markPending(id, true),
     onSuccess: async () => {
       await refresh();
       notify('Archived task permanently deleted.');
     },
     onError: e =>
       notify(e instanceof Error ? e.message : 'Delete failed', true),
+    onSettled: (_data, _error, id) => markPending(id, false),
   });
 
   return (
@@ -116,8 +131,10 @@ export function ArchivePage({
             <div className="archive-actions">
               <button
                 className="button"
-                onClick={() => restore.mutate(task.id)}
-                disabled={restore.isPending}
+                onClick={() => {
+                  if (!pendingTaskIds.has(task.id)) restore.mutate(task.id);
+                }}
+                disabled={pendingTaskIds.has(task.id)}
               >
                 <ArchiveRestore size={17} />
                 Restore
@@ -125,11 +142,13 @@ export function ArchivePage({
               <button
                 className="button danger"
                 onClick={() =>
+                  !pendingTaskIds.has(task.id) &&
                   window.confirm(
                     `Permanently delete “${task.title}”? This cannot be undone.`
-                  ) && remove.mutate(task.id)
+                  ) &&
+                  remove.mutate(task.id)
                 }
-                disabled={remove.isPending}
+                disabled={pendingTaskIds.has(task.id)}
               >
                 <Trash2 size={17} />
                 Delete forever

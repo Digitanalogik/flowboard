@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -16,6 +17,7 @@ const dndHarness = vi.hoisted(() => ({
   props: null as Record<string, (...args: never[]) => unknown> | null,
   keyboardTarget: null as
     ((target: { stateId: string; targetIndex: number }) => void) | null,
+  sensors: [] as { sensor: unknown; options: unknown }[],
 }));
 const apiMocks = vi.hoisted(() => ({
   states: vi.fn(),
@@ -47,12 +49,13 @@ vi.mock('@dnd-kit/core', async () => {
     DragOverlay: ({ children }: { children: React.ReactNode }) =>
       React.createElement('div', { 'data-testid': 'drag-overlay' }, children),
     KeyboardSensor: class KeyboardSensor {},
-    PointerSensor: class PointerSensor {},
+    MouseSensor: class MouseSensor {},
+    TouchSensor: class TouchSensor {},
     closestCorners: vi.fn(),
     useDroppable: vi.fn(() => ({ isOver: false, setNodeRef: vi.fn() })),
     useSensor: vi.fn(
       (
-        _sensor: unknown,
+        sensor: unknown,
         options?: {
           onTargetChange?: (target: {
             stateId: string;
@@ -60,6 +63,7 @@ vi.mock('@dnd-kit/core', async () => {
           }) => void;
         }
       ) => {
+        dndHarness.sensors.push({ sensor, options });
         if (options?.onTargetChange) {
           dndHarness.keyboardTarget = options.onTargetChange;
         }
@@ -182,6 +186,7 @@ describe('Board drag feedback', () => {
     vi.clearAllMocks();
     dndHarness.props = null;
     dndHarness.keyboardTarget = null;
+    dndHarness.sensors = [];
     apiMocks.states.mockResolvedValue([todo, done]);
     apiMocks.assignees.mockResolvedValue(assignees);
     apiMocks.tasks.mockResolvedValue(tasks);
@@ -387,5 +392,56 @@ describe('Board drag feedback', () => {
     );
     expect(restoredHandle).not.toBeNull();
     expect(document.activeElement).toBe(restoredHandle);
+  });
+
+  it('configures MouseSensor (distance: 6) and TouchSensor (delay: 180, tolerance: 6)', async () => {
+    renderBoard();
+    await screen.findByRole('main', { name: 'Kanban board' });
+
+    const mouseConfig = dndHarness.sensors.find(
+      entry => (entry.sensor as { name?: string })?.name === 'MouseSensor'
+    );
+    const touchConfig = dndHarness.sensors.find(
+      entry => (entry.sensor as { name?: string })?.name === 'TouchSensor'
+    );
+    expect(mouseConfig?.options).toEqual({
+      activationConstraint: { distance: 6 },
+    });
+    expect(touchConfig?.options).toEqual({
+      activationConstraint: { delay: 180, tolerance: 6 },
+    });
+  });
+
+  it('locks only the task being quick-assigned while other tasks remain assignable', async () => {
+    const alice: Assignee = {
+      id: 'alice',
+      name: 'Alice',
+      avatarColor: '#2563eb',
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+    };
+    apiMocks.assignees.mockResolvedValue([alice]);
+    const pendingAssign = deferred<Task>();
+    apiMocks.updateTask.mockReturnValue(pendingAssign.promise);
+
+    renderBoard();
+    const selectA = await screen.findByLabelText('Assignee for Task A');
+    const selectB = screen.getByLabelText('Assignee for Task B');
+
+    fireEvent.change(selectA, { target: { value: 'alice' } });
+
+    await waitFor(() => expect(selectA).toBeDisabled());
+    expect(selectB).toBeEnabled();
+
+    await act(async () => {
+      pendingAssign.resolve({
+        ...tasks[0],
+        assigneeId: 'alice',
+        assignee: alice,
+      });
+      await pendingAssign.promise;
+    });
+
+    await waitFor(() => expect(selectA).toBeEnabled());
   });
 });
