@@ -22,7 +22,7 @@ All backlog work is organized into **Wave 0 → Wave 4** across **4 file-aligned
 | **Ordering & partial-update services (`tasks.service.ts`, `states.service.ts`)**   | Reserve exact files. Enforce targeted column-only SQL `UPDATE`s (never `repository.save(loadedEntity)` on partial updates) and ascending-UUID `workflow_states` row locking across all writers (`BL-29`, `BL-07`).                                                                                                                                                                                                                |
 | **`Board.tsx`, `Managers.tsx`, `styles.css`, E2E fixtures**                        | Serialize shared page/stylesheet edits within `WS-3`. Land Wave 2 `Board.tsx` modularization (`BL-18`) before parallelizing filter and dialog slices.                                                                                                                                                                                                                                                                             |
 | **`package.json` + lockfiles, `.github/workflows/ci.yml`, `Makefile`, image tags** | Land Wave 0 foundation updates (`BL-35`, `BL-38`, `BL-09`) before Wave 1 feature fan-out. Separate dependency upgrades (`BL-32`) from feature PRs. Re-run `npm ci` after lockfile changes and build throwaway `dev-*` image tags only.                                                                                                                                                                                            |
-| **Central registers (`ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, `CHANGELOG.md`)**    | **Batched milestone bookkeeping (zero mid-wave conflicts):** Feature PRs update code, tests, and directly changed technical reference docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`), **not** the central backlog/audit/changelog registers. Live status stays in the Issue and PR; the coordinator batches `Delivered` table moves, audit resolution notes, and `CHANGELOG.md` rollups at wave/integration checkpoints. |
+| **Central registers (`ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, `CHANGELOG.md`)**    | **Self-service status, batched history (updated 2026-12-31):** A merging PR updates code, tests, and directly changed technical reference docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`) in the present tense, and **moves its own `S`/`M` row** into the `Delivered` table of `docs/ROADMAP_BACKLOG.md` with the merge SHA and a one-line outcome. `AUDIT_REPORT.md`, `CHANGELOG.md`, wave-level rollups, and `L` items stay with the coordinator. A finding counts as resolved when its owning `BL-*` row is `DONE`. |
 
 If scope grows mid-slice, pause the unreserved edits, post the newly needed path and affected track in the issue, and wait for reservation amendment or rebase after the current owner lands. File unrelated discoveries as separate issues with minimal reproductions.
 
@@ -44,7 +44,7 @@ If scope grows mid-slice, pause the unreserved edits, post the newly needed path
 | 5 · Document             | Implementer                        | Update affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`), config examples, and rollback notes, plus an acceptance-to-evidence table in the PR _(central registers batch at wave checkpoints)_.                                                         |
 | 6 · Verify & review      | Implementer + independent reviewer | Submit the [PR handoff](../.github/pull_request_template.md). An independent reviewer checks out the exact head SHA in a detached worktree, attempts to falsify acceptance criteria, runs checks + one adverse probe independently, and records `APPROVE` or `REQUEST CHANGES`. |
 | 7 · Resolve              | Implementer + reviewer             | Address every review finding (or link an explicitly approved deferral issue), re-run checks on the final SHA, and **renew independent review after any code change, rebase, or conflict resolution**.                                                                           |
-| 8 · Integrate & clean up | Coordinator                        | Re-verify dependencies, reviewed SHA, and green CI against `origin/main`; merge one PR at a time; verify `main`; tear down disposable Compose/worktree resources; batch central register updates at wave/release milestones.                                                    |
+| 8 · Integrate & clean up | Coordinator                        | Re-verify dependencies, reviewed SHA, and green CI against `origin/main`; merge one PR at a time; verify `main`; tear down disposable Compose/worktree resources. The merged `S`/`M` row moves to `Delivered` with its merge SHA (in the PR or a follow-up); wave-level rollups, `AUDIT_REPORT.md`, and `CHANGELOG.md` stay batched. |
 
 ### AI agent safety & escalation gates
 
@@ -88,7 +88,9 @@ make ws-rm SLUG=bl29-targeted-patch
 The helper uses the documented DB host ports `5532`–`5832`, leaving primary
 `5432` reserved. `WS_FLAGS=--no-verify` skips only `make verify`; `make install`
 still runs. Use `./scripts/worktree.sh new <slug> --print-path` for path-only stdout, and
-`eval "$(./scripts/worktree.sh env)"` to load slot exports. Lifecycle mutations
+`eval "$(./scripts/worktree.sh env)"` to load slot exports.
+`tools/worktree-command-generator.html` is an offline page that emits the same
+bootstrap commands and slot exports for a chosen slug and slot. Lifecycle mutations
 use a repository-wide lock to serialize slot reservation. Removal refuses dirty
 worktrees, detached heads that are not reachable from a persistent Git ref, and
 Compose metadata that does not match the target. Use `rm review-<slug>` (or

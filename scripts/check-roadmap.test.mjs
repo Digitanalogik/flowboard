@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { checkedDocs, validateRepo } from './check-roadmap.mjs';
+import { checkedDocs, frontier, validateRepo } from './check-roadmap.mjs';
 
 const validRoadmap = String.raw`| ID | Priority / size | Stream | After | Evidence | Outcome |
 | BL-01 | P0 M | WS-2 | - | AUD-01 | valid \| outcome |
@@ -100,5 +100,58 @@ test('rejects unknown BL and AUD references in checked documents', t => {
         makeFixture(t, { documents: { '.clinerules': 'Unknown AUD-99.' } })
       ),
     /Unknown reference AUD-99 in .clinerules/
+  );
+});
+
+test('frontier reports ready rows, blockers, and write-path collisions', () => {
+  const roadmap = [
+    '| BL-01 | P0 M | WS-1 | BL-02 | AUD-01 | **Start:** `backend/src/tasks/tasks.service.ts`, `docs/` **Proceed:** p |',
+    '| BL-02 | DONE | Core | - | AUD-02 | `abc1234` merged |',
+    '| BL-03 | P0 M | WS-2 | - | AUD-03 | **Start:** `backend/src/tasks/tasks.service.ts`, `frontend/src/components/{A,B}.tsx` **Proceed:** p |',
+    '| BL-04 | P0 M | WS-3 | BL-01 | AUD-04 | **Start:** `other.ts` **Proceed:** p |',
+  ].join('\n');
+  const result = frontier(roadmap);
+  assert.deepEqual(
+    result.ready.map(item => item.id),
+    ['BL-01', 'BL-03']
+  );
+  assert.deepEqual(result.blocked, [{ id: 'BL-04', needs: ['BL-01'] }]);
+  assert.deepEqual(result.collisions, [
+    {
+      a: 'BL-01',
+      b: 'BL-03',
+      path: 'backend/src/tasks/tasks.service.ts',
+    },
+  ]);
+  assert.deepEqual(result.ready[1].writes, [
+    'backend/src/tasks/tasks.service.ts',
+    'frontend/src/components/A.tsx',
+    'frontend/src/components/B.tsx',
+  ]);
+});
+
+test('requires DONE rows to carry a merge SHA and no dependencies', t => {
+  const missingSha = String.raw`| BL-01 | DONE | Core | - | AUD-01 | merged without a commit |
+`;
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap: missingSha })),
+    /Missing merge SHA in DONE item BL-01/
+  );
+
+  const withSha =
+    '| BL-01 | DONE | Core | - | AUD-01 | `abc1234` merged: visible change |\n';
+  assert.deepEqual(runValidator(makeFixture(t, { roadmap: withSha })), {
+    itemCount: 1,
+    findingCount: 1,
+    checkedDocCount: checkedDocs.length,
+  });
+
+  const withDependency =
+    '| BL-01 | DONE | Core | BL-02 | AUD-01 | `abc1234` |\n' +
+    '| BL-02 | P0 M | WS-2 | - | AUD-02 | open |\n';
+  const audit = `${validAudit}| AUD-02 | Observed | lower priority |\n`;
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap: withDependency, audit })),
+    /DONE item BL-01 must not keep dependencies/
   );
 });

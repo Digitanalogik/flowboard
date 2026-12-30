@@ -1,4 +1,4 @@
-.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap test-worktree verify ws-new ws-review ws-list ws-rm
+.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap docs-check test-worktree verify ws-new ws-review ws-list ws-rm
 
 ws-new:
 	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-new SLUG=<slug>)" >&2; exit 1; }
@@ -58,7 +58,11 @@ check-roadmap:
 	node --test scripts/check-roadmap.test.mjs
 	node scripts/check-roadmap.mjs
 
+docs-check:
+	node --test scripts/check-doc-facts.test.mjs
+	node scripts/check-doc-facts.mjs --strict
+
 test-worktree:
 	node --test scripts/worktree.test.mjs
 
-verify: check-roadmap test-worktree format-check lint openapi-check build-frontend test validate-infra
+verify: check-roadmap docs-check test-worktree format-check lint openapi-check build-frontend test validate-infra

@@ -6,7 +6,7 @@ Phase 0 build and lint blockers from the initial snapshot (`AUD-01`–`AUD-04`) 
 
 The main **trusted-network release blockers** are **TypeORM entity-save mutations that drop relation changes or overwrite concurrent partial `PATCH` edits**, **unconstrained ordering and `READ COMMITTED` state-deletion races**, **asynchronous keyboard drag listener registration and mid-drag focus loss**, **unverified real-stack container builds in CI**, and **unrehearsed `kanban` → `flowboard` database upgrades**. Separately, **public internet exposure and server-to-server integration** remain blocked until Wave 4 authentication, TLS/rate-limit edge controls, and scoped service tokens pass negative-access verification.
 
-Use the [delivery plan](ROADMAP_BACKLOG.md) for wave sequencing, track ownership, starting points, and closure criteria. For the initial verbose Phase 0 report, run `git show 4a642cb:docs/AUDIT_REPORT.md`. Record resolutions at wave/integration checkpoints with merge references and verification evidence.
+Use the [delivery plan](ROADMAP_BACKLOG.md) for wave sequencing, track ownership, starting points, and closure criteria. For the initial verbose Phase 0 report, run `git show 4a642cb:docs/AUDIT_REPORT.md`. **Resolution rule (updated 2026-12-31):** a finding counts as resolved when its owning `BL-*` row appears in the `Delivered` table of the delivery plan with a merge SHA; findings whose owning slice is still open stay in force. The rows below are historical evidence and are not rewritten.
 
 ## What was actually exercised
 
