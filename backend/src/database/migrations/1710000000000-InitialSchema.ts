@@ -1,10 +1,16 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
+/**
+ * Single fresh-baseline schema (BL-33): no legacy installation exists, so
+ * ordering constraints, `version`, and the `active_position` generated
+ * column ship inline in the initial CREATE TABLE instead of a second
+ * migration, and the redundant `pgcrypto` extension is gone (native
+ * `gen_random_uuid()` is PostgreSQL 13+).
+ */
 export class InitialSchema1710000000000 implements MigrationInterface {
   name = 'InitialSchema1710000000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query('CREATE EXTENSION IF NOT EXISTS "pgcrypto"');
     await queryRunner.query(
       `CREATE TYPE "task_priority_enum" AS ENUM ('LOW','MEDIUM','HIGH','CRITICAL')`
     );
@@ -16,7 +22,9 @@ export class InitialSchema1710000000000 implements MigrationInterface {
         "position" integer NOT NULL,
         "is_completion_state" boolean NOT NULL DEFAULT false,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now()
+        "updated_at" timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT "chk_workflow_states_position_non_negative" CHECK ("position" >= 0),
+        CONSTRAINT "uq_workflow_states_position" UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED
       )
     `);
     await queryRunner.query(
@@ -44,9 +52,14 @@ export class InitialSchema1710000000000 implements MigrationInterface {
         "priority" "task_priority_enum" NOT NULL DEFAULT 'MEDIUM',
         "due_date" date,
         "position" integer NOT NULL,
+        "version" integer NOT NULL DEFAULT 1,
         "archived_at" timestamptz,
+        "active_position" integer GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now()
+        "updated_at" timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT "chk_tasks_position_non_negative" CHECK ("position" >= 0),
+        CONSTRAINT "chk_tasks_version_positive" CHECK ("version" >= 1),
+        CONSTRAINT "uq_tasks_state_active_position" UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED
       )
     `);
     await queryRunner.query(
@@ -67,7 +80,6 @@ export class InitialSchema1710000000000 implements MigrationInterface {
         ('In Progress', '#3b82f6', 1, false),
         ('Testing', '#a855f7', 2, false),
         ('Done', '#22c55e', 3, true)
-      ON CONFLICT DO NOTHING
     `);
   }
 
