@@ -1,27 +1,28 @@
 ---
 name: Workstream
-about: Reserve one reviewable slice of the Flowboard backlog
-title: "[BL-] "
+about: Reserve one reviewable slice inside Flowboard's 4 tracks (WS-1..WS-4)
+title: "[WS-][BL-] "
 ---
 
-## Outcome
+## Outcome & lifecycle tier
 
-- Backlog and audit IDs, problem, user impact and reproduction
-- Observable success, failure case and exclusions
-- Dependencies, interface decision, rollout and rollback
+- Wave (`Wave 0`–`4`), Track (`WS-1`–`WS-4`), Backlog ID(s), and Audit ID(s)
+- Lifecycle tier: `Fast-Track (S, single-track, no schema/contract/DnD/Auth/K8s changes)` or `Full 8-Stage`
+- Problem statement, user/integration impact, and baseline reproduction or metric
+- Observable success criteria, adverse/failure test case, non-goals, and what would falsify the plan
+- Dependencies (`After`), interface/SQL/OpenAPI design agreement, rollout, and prior-binary rollback safety
 
 ## Reservation
 
-- Coordinator confirmation, accountable person and implementer/session
-- Independent reviewer and any human sign-off needed
-- Branch, worktree slug, base SHA, host/slot and shared locks
-- Exclusive files including tests and affected doc sections
-- First failing check, planned verification and evidence boundaries
+- Coordinator confirmation, accountable owner, and implementing person/AI session
+- Independent reviewer (must differ from implementer) and any required human sign-off
+- Branch (`ws/<slug>`), worktree path, base SHA, host Compose/Playwright port slot, and shared locks (e.g. migration lock)
+- Exact exclusive write paths (source, tests, configs, and directly affected technical doc sections; leave `ROADMAP_BACKLOG.md`, `AUDIT_REPORT.md`, and `CHANGELOG.md` for batched wave rollups)
 
-## Handoff
+## Handoff & status
 
-- Status, stage, timestamp and next check-in (UTC)
-- Last verified SHA, outstanding local changes, linked PR or decision
-- Blocker, owner, revisit time and next action
+- Status (`claimed → coding → review → merged → verified`), current stage, UTC timestamp, and next UTC check-in
+- Last verified SHA, outstanding local diff, verification commands run, and linked PR
+- Active blocker, owner, revisit time, and next smallest action
 
-Follow the [worktree workflow](https://github.com/Digitanalogik/flowboard/blob/main/docs/WORKTREE_WORKFLOW.md). Keep this issue current through verification. Use synthetic data and redact logs.
+Follow [`docs/WORKTREE_WORKFLOW.md`](https://github.com/Digitanalogik/flowboard/blob/main/docs/WORKTREE_WORKFLOW.md) and [`AGENTS.md`](https://github.com/Digitanalogik/flowboard/blob/main/AGENTS.md). Use synthetic fixtures and redact secrets/logs.

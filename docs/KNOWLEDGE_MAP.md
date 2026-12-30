@@ -1,22 +1,23 @@
 # Flowboard Knowledge Map
 
-> Living technical reference for the Flowboard Kanban codebase.
-> Last mapped: **2026-12-30** at commit `4a642cb` (packages at `1.0.3`). See [observed failures](AUDIT_REPORT.md) for exceptions to the intended API behavior.
+> Living technical and architectural reference for the Flowboard Kanban repository (`36` production source files, `4,327` LOC excluding test specs).
+> Last mapped: **2026-12-30** at planning baseline `75ca639` (application source at `4a642cb`, packages labeled `1.0.3`). Cross-reference [observed deviations](AUDIT_REPORT.md) and [wave sequencing](ROADMAP_BACKLOG.md) before assuming intended behavior holds at runtime.
 
 ---
 
-## 1. System Topology & Runtime Contract
+## 1. System Topology, Trust Posture & Strategic Evolution
 
-Flowboard is a three-tier, single-workspace Kanban application with no authentication layer (designed for local use or trusted LAN deployment).
+Flowboard currently runs as a three-tier, single-workspace Kanban web application with **no authentication layer** (`AUD-29`), restricted strictly to localhost or a firewalled trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) lands.
 
 ```text
-Browser
+Browser (Desktop / Ultrabook / Tablet / 1024x600 Palmbook / Smartphone)
   │  HTTP :3000 (local/Compose) or :30080 (K8s LAN NodePort)
+  │  [Wave 4 Target: HTTPS :443 Ingress + TLS 1.3 + Rate Limits + OIDC / M2M Bearer]
   ▼
 Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
-  ├── Static SPA assets (React 19 + React Router)
-  └── Reverse proxy: /api/* ──► Backend (NestJS :8080)
-                                    │  TypeORM (pg driver)
+  ├── Static SPA assets (React 19 + React Router 7 + TanStack Query 5 + @dnd-kit)
+  └── Reverse proxy: /api/* ──► Backend (NestJS 11 :8080)
+                                    │  TypeORM 0.3 (pg driver)
                                     ▼
                                 PostgreSQL 19 (:5432)
                                 (named volume / 10Gi RWO PVC)
@@ -24,36 +25,34 @@ Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
 
 ### Port & Origin Matrix
 
-| Environment | Browser URL | Frontend Port | Backend Port | DB Port | CORS Origin(s) |
-| --- | --- | --- | --- | --- | --- |
-| Local dev (Vite + Nest) | `http://localhost:3000` | `3000` (Vite) | `8080` (Nest) | `5432` | `http://localhost:3000` |
-| Docker Compose | `http://localhost:3000` | `3000:3000` | `127.0.0.1:8080:8080` | `127.0.0.1:5432:5432` | `http://localhost:3000` |
-| K8s Base | `http://flowboard.invalid` | `3000` (ClusterIP) | `8080` (ClusterIP) | `5432` (ClusterIP) | `http://flowboard.invalid` |
-| K8s LAN Overlay | `http://10.15.10.4:30080` | `30080 -> 3000` (NodePort) | `8080` (ClusterIP) | `5432` (ClusterIP) | `http://10.15.10.4:30080` |
+| Environment             | Browser URL                | Frontend Port              | Backend Port          | DB Port               | CORS Origin(s)             |
+| ----------------------- | -------------------------- | -------------------------- | --------------------- | --------------------- | -------------------------- |
+| Local dev (Vite + Nest) | `http://localhost:3000`    | `3000` (Vite)              | `8080` (Nest)         | `5432`                | `http://localhost:3000`    |
+| Docker Compose          | `http://localhost:3000`    | `3000:3000`                | `127.0.0.1:8080:8080` | `127.0.0.1:5432:5432` | `http://localhost:3000`    |
+| K8s Base                | `http://flowboard.invalid` | `3000` (ClusterIP)         | `8080` (ClusterIP)    | `5432` (ClusterIP)    | `http://flowboard.invalid` |
+| K8s LAN Overlay         | `http://10.15.10.4:30080`  | `30080 -> 3000` (NodePort) | `8080` (ClusterIP)    | `5432` (ClusterIP)    | `http://10.15.10.4:30080`  |
 
 ### Environment Variables
 
-| Variable | Consumer | Default | Purpose |
-| --- | --- | --- | --- |
-| `NODE_ENV` | Backend | — (`production` in containers) | Runtime mode |
-| `PORT` | Backend | `8080` | NestJS listen port (`0.0.0.0`) |
-| `DB_HOST` | Backend | `localhost` (`database` in Compose/K8s) | PostgreSQL host |
-| `DB_PORT` | Backend | `5432` | PostgreSQL port |
-| `DB_NAME` | Backend / Postgres | `flowboard` | Database name |
-| `DB_USER` | Backend / Postgres | `flowboard` (`flowboard_app` in K8s) | Database user |
-| `DB_PASSWORD` | Backend / Postgres | `flowboard` (code) / `flowboard_local_password` (Compose) / K8s Secret | Database password |
-| `DB_SSL` | Backend | `false` | When `'true'`, enables SSL with `rejectUnauthorized: false` |
-| `DB_LOGGING` | Backend | `false` | When `'true'`, enables TypeORM SQL query logging |
-| `CORS_ORIGINS` | Backend | `http://localhost:3000` | Comma-separated exact allowed browser origins |
-| `IMAGE_PREFIX` | Compose | `localhost/digitanalogik` | Container image prefix |
-| `IMAGE_TAG` | Compose | `1.0.3` | Container image tag |
-| `DB_EXPOSE_PORT` / `BACKEND_PORT` / `FRONTEND_PORT` | Compose | `5432` / `8080` / `3000` | Host port mappings |
+| Variable                                            | Consumer           | Current Default                          | Purpose & Known Caveats                                                                                                                                  |
+| --------------------------------------------------- | ------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                          | Backend            | — (`production` in containers)           | Runtime mode (`BL-13` will gate Swagger off when `production`)                                                                                           |
+| `PORT`                                              | Backend            | `8080`                                   | NestJS listen port (`0.0.0.0`)                                                                                                                           |
+| `DB_HOST` / `DB_PORT`                               | Backend            | `localhost` / `5432`                     | PostgreSQL host (`database` in Compose/K8s) and port                                                                                                     |
+| `DB_NAME`                                           | Backend / Postgres | `flowboard`                              | Database name (was `kanban` prior to `4a642cb`; see `AUD-28`, `BL-33`)                                                                                   |
+| `DB_USER`                                           | Backend / Postgres | `flowboard` (`flowboard_app` in K8s)     | DB role. **Caveat (`AUD-38`):** K8s binds `POSTGRES_USER=DB_USER`, making `flowboard_app` a PG superuser (`rolsuper=true`) until `BL-25` separates roles |
+| `DB_PASSWORD`                                       | Backend / Postgres | `flowboard` (code) / `.env` / K8s Secret | Database password (never commit `.env` or `kubernetes/secret.yaml`)                                                                                      |
+| `DB_SSL`                                            | Backend            | `false`                                  | **Caveat (`AUD-14`):** When `'true'`, currently sets `rejectUnauthorized: false` (`BL-12` hardens CA verification)                                       |
+| `DB_LOGGING`                                        | Backend            | `false`                                  | When `'true'`, enables TypeORM SQL query logging                                                                                                         |
+| `CORS_ORIGINS`                                      | Backend            | `http://localhost:3000`                  | Comma-separated exact allowed browser origins                                                                                                            |
+| `IMAGE_PREFIX` / `IMAGE_TAG`                        | Compose            | `localhost/digitanalogik` / `1.0.3`      | Container image prefix and immutable release tag (override `IMAGE_TAG=dev-*` locally)                                                                    |
+| `DB_EXPOSE_PORT` / `BACKEND_PORT` / `FRONTEND_PORT` | Compose            | `5432` / `8080` / `3000`                 | Host port mappings (bind `FRONTEND_PORT=127.0.0.1:3<N>00` per worktree slot)                                                                             |
 
 ---
 
-## 2. Database Schema & Persistence Map
+## 2. Database Schema, Persistence & Concurrency Map
 
-Schema is managed exclusively via committed TypeORM migrations (`synchronize: false`, `migrationsRun: false`).
+Schema is managed strictly via committed TypeORM migrations (`synchronize: false`, `migrationsRun: false`).
 
 - **Data source:** [`backend/src/database/data-source.ts`](../backend/src/database/data-source.ts)
 - **Entities:** [`backend/src/database/entities.ts`](../backend/src/database/entities.ts)
@@ -65,174 +64,115 @@ Schema is managed exclusively via committed TypeORM migrations (`synchronize: fa
 workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] ──► (0..1) assignees
 ```
 
-### Tables, Columns & Indexes
+### Current Tables & Planned Wave 1 Schema Hardening (`BL-07`)
 
 1. **`workflow_states`**
-   - `id`: `uuid` PK (`gen_random_uuid()`, requires `pgcrypto` extension)
+   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()` — native in PostgreSQL 13+; note `InitialSchema` loads `pgcrypto` unnecessarily, `AUD-38`)
    - `name`: `varchar(100) NOT NULL` — unique case-insensitively via `uq_workflow_states_lower_name` on `lower("name")`
    - `color`: `varchar(20) NOT NULL DEFAULT '#64748b'`
-   - `position`: `integer NOT NULL` — indexed (`idx_workflow_states_position`), 0-based contiguous
-   - `is_completion_state`: `boolean NOT NULL DEFAULT false` — controls overdue indicator suppression
+   - `position`: `integer NOT NULL` — non-unique index `idx_workflow_states_position` today (`BL-07` adds `CHECK ("position" >= 0)` and `UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED`)
+   - `is_completion_state`: `boolean NOT NULL DEFAULT false` — suppresses overdue indicator (`BL-10` exposes in DTOs and `StateManager`)
    - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
-   - **Seeded rows (idempotent `ON CONFLICT DO NOTHING`):**
-     - `ToDo` (`#64748b`, pos `0`, completion `false`)
-     - `In Progress` (`#3b82f6`, pos `1`, completion `false`)
-     - `Testing` (`#a855f7`, pos `2`, completion `false`)
-     - `Done` (`#22c55e`, pos `3`, completion `true`)
+   - **Seeded rows (`ON CONFLICT DO NOTHING`):** `ToDo` (`0`, `false`), `In Progress` (`1`, `false`), `Testing` (`2`, `false`), `Done` (`3`, `true`).
 
 2. **`assignees`**
-   - `id`: `uuid` PK (`gen_random_uuid()`)
-   - `name`: `varchar(120) NOT NULL` (no uniqueness constraint)
+   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()`)
+   - `name`: `varchar(120) NOT NULL` (duplicates permitted; `BL-34` evaluates handle/email disambiguation)
    - `avatar_color`: `varchar(20) NOT NULL DEFAULT '#6366f1'`
    - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
 
 3. **`tasks`**
-   - `id`: `uuid` PK (`gen_random_uuid()`)
+   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()`)
    - `title`: `varchar(200) NOT NULL`
    - `description`: `text NOT NULL DEFAULT ''`
    - `state_id`: `uuid NOT NULL` FK → `workflow_states(id) ON DELETE RESTRICT` (`eager: true` in TypeORM)
    - `assignee_id`: `uuid NULL` FK → `assignees(id) ON DELETE SET NULL` (`eager: true` in TypeORM)
-   - `priority`: `task_priority_enum NOT NULL DEFAULT 'MEDIUM'` (`LOW | MEDIUM | HIGH | CRITICAL`)
-   - `due_date`: `date NULL` (ISO `YYYY-MM-DD` string)
-   - `position`: `integer NOT NULL` (0-based contiguous among active tasks per `state_id`)
+   - `priority`: `task_priority_enum NOT NULL DEFAULT 'MEDIUM'` (`LOW | MEDIUM | HIGH | CRITICAL`; `BL-12` adds explicit `enumName: 'task_priority_enum'` on the entity)
+   - `due_date`: `date NULL` (ISO `YYYY-MM-DD`)
+   - `position`: `integer NOT NULL` (0-based contiguous among active tasks per `state_id`; retained as `NOT NULL` on archived rows for `1.0.3` binary rollback compatibility)
    - `archived_at`: `timestamptz NULL` (`NULL` = active board task; non-null = archived)
    - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
-   - **Indexes:** `idx_tasks_state (state_id)`, `idx_tasks_assignee (assignee_id)`, `idx_tasks_archived (archived_at)`, `idx_tasks_state_archive_position (state_id, archived_at, position)`
+   - **Indexes:** `idx_tasks_state`, `idx_tasks_assignee`, `idx_tasks_archived`, `idx_tasks_state_archive_position (state_id, archived_at, position)`
+   - **Planned Wave 1 Migration #2 (`BL-07`):**
+     - `active_position`: `integer GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED` + `CHECK ("position" >= 0)` + `UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED` (prevents negative and duplicate active positions at `COMMIT` while keeping `1.0.3` archive/rollback compatibility; gap-free `0..N-1` contiguity is enforced by ascending-UUID `workflow_states` row locks + bulk SQL renumbering).
+     - `version`: `integer NOT NULL DEFAULT 1` (incremented **only** on content/relation/archive mutations so neighbor position shifts never trigger false `BL-36` edit conflicts).
 
-### Migration Execution Paths
-- **Local dev:** `cd backend && npm run migration:run` (uses `typeorm-ts-node-commonjs` against `src/database/data-source.ts`).
-- **Docker Compose:** `backend/Dockerfile` `CMD` runs `node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && node dist/main.js`.
-- **Kubernetes:** `flowboard-backend` init container `database-migration` waits up to 120s for Postgres TCP connectivity, runs `migration:run`, and then the main container starts `node dist/main.js` directly.
+### Critical TypeORM & PostgreSQL Pitfalls
+
+- **Never call `repository.save(loadedEntity)` for partial updates (`AUD-24`, `AUD-31`):** First, eager `task.state` and `task.assignee` objects on a loaded `Task` overwrite changed scalar `stateId`/`assigneeId` fields during `save()`. Second, under PostgreSQL `READ COMMITTED`, TypeORM's internal diff `SELECT` inside `save()` compares stale in-memory fields against concurrent commits and overwrites unrelated columns! Always execute **targeted column-only SQL `UPDATE` statements** (`BL-29`).
+- **Migration execution paths:** Local dev runs `npm run migration:run`; Docker Compose runs `node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && node dist/main.js`; Kubernetes runs `migration:run` inside `flowboard-backend`'s `database-migration` init container (`replicas: 1`, `strategy: Recreate`).
 
 ---
 
-## 3. Backend Architecture & REST API Map
+## 3. Backend Architecture & REST API Contract
 
 - **Entrypoint:** [`backend/src/main.ts`](../backend/src/main.ts)
-  - `trust proxy = 1`
-  - Global route prefix: `api`
-  - Security: `helmet()` (default configuration)
-  - Validation: global `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`
-  - CORS: `origin: allowedOrigins`, `methods: ['GET', 'POST', 'PATCH', 'DELETE']`, `credentials: false`
-  - OpenAPI / Swagger UI: `/api/docs` (always mounted)
+  - Currently sets unconditional `trust proxy = 1` (`BL-42` makes `TRUST_PROXY` explicit), global prefix `api`, `helmet()`, global `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`, and `CORS_ORIGINS`. Currently omits `app.enableShutdownHooks()` (`AUD-39` / `BL-38`) and uses Express's default `100kb` JSON limit vs. Nginx's `256k` (`AUD-36` / `BL-06`).
+  - Mounts Swagger at `/api/docs`, but because [nest-cli.json](../backend/nest-cli.json) lacks `@nestjs/swagger` plugin and DTOs lack `@ApiProperty`/response DTOs, `/api/docs-json` currently emits empty `{}` schemas (`AUD-34` / `BL-39`).
 
-### Module & File Map
+### REST Endpoints (Current Behavior & Tracked Fixes)
 
-| Module | Files | Responsibility |
-| --- | --- | --- |
-| Root | `app.module.ts`, `main.ts`, `common.ts` | Wiring, bootstrap, PG `23505` unique conflict translation |
-| Database | `database/database.module.ts`, `data-source.ts`, `entities.ts`, `migrations/` | TypeORM root connection & schema |
-| Health | `health/health.controller.ts` | Liveness, readiness, and general health checks |
-| States | `states/states.{module,controller,service,dto}.ts` | Workflow columns CRUD, reorder, transactional delete + task migration |
-| Assignees | `assignees/assignees.{module,controller,service,dto}.ts` | People CRUD, transactional delete + task unassignment |
-| Tasks | `tasks/tasks.{module,controller,service,dto}.ts` | Task CRUD, query filters, transactional move/renumber, archive/restore |
-
-### REST API Contract
-
-| Method & Path | Input / Query | Response | Business Rules & Errors |
-| --- | --- | --- | --- |
-| `GET /api/health` | — | `200 { status, database, timestamp }` | Executes `SELECT 1` |
-| `GET /api/health/live` | — | `200 { status, uptimeSeconds }` | Process liveness (no DB call) |
-| `GET /api/health/ready` | — | `200 { status, database }` | Executes `SELECT 1` (K8s readiness probe) |
-| `GET /api/states` | — | `200 WorkflowState[]` | Ordered by `position ASC` |
-| `POST /api/states` | `{ name (1..100, trimmed), color (hex) }` | `201 WorkflowState` | Appends at `count()`, `isCompletionState: false`; `409` on duplicate name (case-insensitive) |
-| `PATCH /api/states/reorder` | `{ stateIds: uuid[] }` | `200 WorkflowState[]` | Transactional; must contain every existing state ID exactly once (`400` otherwise) |
-| `PATCH /api/states/:id` | `{ name?, color? }` | `200 WorkflowState` | `404` missing, `409` duplicate name. Note: `isCompletionState` is not editable |
-| `DELETE /api/states/:id` | Body: `{ moveTasksToStateId?: uuid }` | `204 No Content` | Transactional; `404` missing, `409` if last state or has active tasks without destination, `400` if destination invalid/same. Migrates active & archived tasks; renumbers remaining states |
-| `GET /api/assignees` | — | `200 Assignee[]` | Ordered by `name ASC` |
-| `POST /api/assignees` | `{ name (1..120, trimmed), avatarColor? (hex) }` | `201 Assignee` | Default avatar color `#6366f1` |
-| `PATCH /api/assignees/:id` | `{ name?, avatarColor? }` | `200 Assignee` | `404` missing |
-| `DELETE /api/assignees/:id` | — | `204 No Content` | Transactional; `404` missing; sets `tasks.assignee_id = NULL` before deleting |
-| `GET /api/tasks` | Query: `stateId?`, `assigneeId?` (UUID or `'unassigned'`), `priority?`, `search?` (max 200), `archived?` (`true`/`false`) | `200 Task[]` | Active sorted by `state.position ASC, task.position ASC, created_at ASC`. Archived sorted by `archived_at DESC, task.position ASC, created_at ASC`. No pagination |
-| `GET /api/tasks/:id` | UUID param | `200 Task` | `404` missing |
-| `POST /api/tasks` | `{ title (1..200), description? (<=20000), stateId, assigneeId?, priority, dueDate? }` | `201 Task` | Transactional; validates state & assignee (`400`); appends to end of column |
-| `PATCH /api/tasks/:id` | Partial `CreateTaskDto` | `200 Task` | Intended to append on state change and renumber source. Eager relations can prevent FK changes persisting (AUD-24) |
-| `PATCH /api/tasks/:id/move` | `{ stateId: uuid, targetIndex: int >= 0 }` | `200 Task` | Transactional; rejects archived tasks (`400`), unknown state (`400`), out-of-bounds `targetIndex` (`400`); renumbers destination & source |
-| `POST /api/tasks/:id/archive` | UUID param | `201 Task` | Transactional; idempotent if already archived; sets `archivedAt = now()` and renumbers source column |
-| `POST /api/tasks/:id/restore` | UUID param | `201 Task` | Transactional; idempotent if active; appends to task's `stateId` (or first state fallback) and clears `archivedAt` |
-| `DELETE /api/tasks/:id` | UUID param | `204 No Content` | Transactional permanent delete; renumbers column if task was active |
+| Method & Path                 | Input / Query                                                                                     | Current Status & Response             | Business Rules & Tracked Deviations                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`             | —                                                                                                 | `200 { status, database, timestamp }` | Runs `SELECT 1`; leaks raw `500` on DB error (`AUD-13` / `BL-13` → sanitized `503`)                                                                                                                                                                                  |
+| `GET /api/health/live`        | —                                                                                                 | `200 { status, uptimeSeconds }`       | Process liveness (no DB query)                                                                                                                                                                                                                                       |
+| `GET /api/health/ready`       | —                                                                                                 | `200 { status, database }`            | K8s readiness probe (`SELECT 1`; `BL-13` → sanitized `503`)                                                                                                                                                                                                          |
+| `GET /api/states`             | —                                                                                                 | `200 WorkflowState[]`                 | Ordered by `position ASC`                                                                                                                                                                                                                                            |
+| `POST /api/states`            | `{ name (1..100, trimmed), color (hex) }`                                                         | `201 WorkflowState`                   | Appends at `count()` (unlocked today, `AUD-06`/`BL-07`); forces `isCompletionState: false` (`AUD-09`/`BL-10`); `409` on duplicate `lower(name)`                                                                                                                      |
+| `PATCH /api/states/reorder`   | `{ stateIds: uuid[] }`                                                                            | `200 WorkflowState[]`                 | Transactional; requires every state ID exactly once (`400`)                                                                                                                                                                                                          |
+| `PATCH /api/states/:id`       | `{ name?, color? }`                                                                               | `200 WorkflowState`                   | `404` missing, `409` duplicate name; uses `save()` outside transaction today (`AUD-31`/`BL-29`); `BL-10` adds `isCompletionState?`                                                                                                                                   |
+| `DELETE /api/states/:id`      | Body: `{ moveTasksToStateId?: uuid }` (`BL-23` adds query fallback)                               | `204 No Content`                      | Transactional; `404` missing, `409` if last state or active tasks lack destination, `400` invalid/same destination. Migrates active & archived tasks (`AUD-33`/`BL-07` fixes unlocked TOCTOU race)                                                                   |
+| `GET /api/assignees`          | —                                                                                                 | `200 Assignee[]`                      | Ordered by `name ASC`                                                                                                                                                                                                                                                |
+| `POST /api/assignees`         | `{ name (1..120, trimmed), avatarColor? }`                                                        | `201 Assignee`                        | Default `avatarColor: '#6366f1'`                                                                                                                                                                                                                                     |
+| `PATCH /api/assignees/:id`    | `{ name?, avatarColor? }`                                                                         | `200 Assignee`                        | `404` missing (`BL-29` replaces `save()` with targeted `UPDATE`)                                                                                                                                                                                                     |
+| `DELETE /api/assignees/:id`   | —                                                                                                 | `204 No Content`                      | Transactional; `404` missing; nulls `tasks.assignee_id` before delete                                                                                                                                                                                                |
+| `GET /api/tasks`              | `stateId?`, `assigneeId?` (UUID or `'unassigned'`), `priority?`, `search?` (`<=200`), `archived?` | `200 Task[]`                          | Active ordered `state.position ASC, task.position ASC, created_at ASC`; archived ordered `archived_at DESC, task.position ASC, created_at ASC`. Unescaped `ILIKE` & loose `archived` coercion today (`AUD-10`, `AUD-19` / `BL-11`); unpaginated (`AUD-17` / `BL-21`) |
+| `GET /api/tasks/:id`          | UUID param                                                                                        | `200 Task`                            | `404` missing                                                                                                                                                                                                                                                        |
+| `POST /api/tasks`             | `{ title (1..200), description? (<=20000), stateId, assigneeId?, priority, dueDate? }`            | `201 Task`                            | Transactional; validates relations (`400`); appends at column end (`AUD-06` / `BL-07`)                                                                                                                                                                               |
+| `PATCH /api/tasks/:id`        | Partial `CreateTaskDto` (`BL-36` adds `expectedVersion?`)                                         | `200 Task`                            | Intended to append on column change & renumber source. Currently broken on FK changes (`AUD-24`) and concurrent partial patches (`AUD-31` / `BL-29`), and permits `null` title `500` (`AUD-25` / `BL-30`)                                                            |
+| `PATCH /api/tasks/:id/move`   | `{ stateId: uuid, targetIndex: int >= 0 }`                                                        | `200 Task`                            | Transactional; rejects archived tasks (`400`), bad state (`400`), out-of-bounds index (`400`); renumbers destination & source (`BL-07` converts to locked bulk SQL)                                                                                                  |
+| `POST /api/tasks/:id/archive` | UUID param                                                                                        | `201 Task` (`BL-11` → `200`)          | Transactional, idempotent; sets `archivedAt = now()` and renumbers column                                                                                                                                                                                            |
+| `POST /api/tasks/:id/restore` | UUID param                                                                                        | `201 Task` (`BL-11` → `200`)          | Transactional, idempotent; appends to `stateId` (or first state fallback) and clears `archivedAt`                                                                                                                                                                    |
+| `DELETE /api/tasks/:id`       | UUID param                                                                                        | `204 No Content`                      | Transactional permanent delete; renumbers column if task was active                                                                                                                                                                                                  |
 
 ---
 
-## 4. Frontend Architecture Map
+## 4. Frontend, Multi-Device UX & Drag-and-Drop Architecture
 
-### Runtime Providers & Routing
-- [`frontend/src/main.tsx`](../frontend/src/main.tsx): Mounts `StrictMode` → `QueryClientProvider` (`staleTime: 15_000`, `retry: 1`) → `BrowserRouter` → `App`.
-- [`frontend/src/App.tsx`](../frontend/src/App.tsx):
-  - Wraps shell in `ToastProvider` (stack of up to 5 toasts; auto-dismiss 4s success/info, 8s error).
-  - Manages `theme` (`light` / `dark`) persisted in `localStorage['flowboard-theme']` and applied via `document.documentElement.dataset.theme`.
-  - Routes: `/board` → `Board`, `/archive` → `ArchivePage`, `*` → redirect `/board`.
-  - Header opens `AssigneeManager` or `StateManager` inside `Modal`, passing `activeTasks` fetched via `['tasks', false]`.
+### Providers, Shell & TanStack Query Cache
 
-### TanStack Query Cache Map
+- [`frontend/src/main.tsx`](../frontend/src/main.tsx): `StrictMode` → `QueryClientProvider` (`staleTime: 15_000`, `retry: 1`) → `BrowserRouter` → `App`.
+- [`frontend/src/App.tsx`](../frontend/src/App.tsx): `ToastProvider` (up to 5 toasts, 4s info/success, 8s error), `light`/`dark` theme in `localStorage['flowboard-theme']`, routes `/board` and `/archive`, header modals for `AssigneeManager` and `StateManager` _(note `AUD-48` / `BL-40`: header buttons currently lose accessible names below `820px`, and `AUD-23` / `BL-17`: `['tasks', false]` loads eagerly on `/archive`)_.
+- **Cache keys:** `['states']`, `['assignees']`, `['tasks', false]` (active board), `['tasks', true]` (archive).
 
-| Query Key | Fetcher | Consumers | Invalidated By |
-| --- | --- | --- | --- |
-| `['states']` | `api.states` | `Board`, `StateManager` | State create/update/reorder/delete |
-| `['assignees']` | `api.assignees` | `Board`, `AssigneeManager` | Assignee create/update/delete |
-| `['tasks', false]` | `({ signal }) => api.tasks(false, signal)` | `App`, `Board` | Task create/update/move/archive/restore/delete; state/assignee mutations (`['tasks']`) |
-| `['tasks', true]` | `() => api.tasks(true)` | `ArchivePage` | Task restore/delete/archive; state/assignee mutations (`['tasks']`) |
+### Drag-and-Drop Projection State Machine (`Board.tsx`, `dragAndDrop.ts`, `dragSensors.ts`)
 
-### Frontend Source Layout
-
-| Layer | Files | Responsibility |
-| --- | --- | --- |
-| Entry & shell | `main.tsx`, `App.tsx`, `styles.css` | Providers, routing (`/board`, `/archive`), theme toggle, toast stack, manager modals |
-| Data & utilities | `api.ts`, `types.ts`, `filterTasks.ts`, `dragAndDrop.ts`, `dragSensors.ts` | REST client, TS types, AND filters, pure DnD projection/rollback, custom sensors |
-| Pages | `pages/Board.tsx`, `pages/Archive.tsx` | Main board view and archive management |
-| Components | `components/{KanbanColumn,TaskCard,TaskForm,Managers,Modal,Toast}.tsx` | Columns, cards/overlay preview, task editor form, state/assignee managers, dialogs, toasts |
-
-### Drag-and-Drop State Machine (`Board.tsx`, `dragAndDrop.ts`, `dragSensors.ts`)
-
-This is the most intricate subsystem in the repository and has strong test coverage.
-
-1. **Sensors:** `PointerSensor` (activation `distance: 6`) + `KeyboardSensor` with custom `boardKeyboardCoordinates` (`ArrowUp`/`ArrowDown` step within column; `ArrowLeft`/`ArrowRight` enter adjacent column at first card or empty column).
-2. **Collision Detection (`boardCollisionDetection`):**
-   - Pointer/keyboard point MUST be inside a column (`pointerWithin` against `type === 'column'`); outside returns `[]` (cancels drop).
-   - Within the hit column, checks `pointerWithin` on cards first; if between cards, picks nearest card midpoint vertically (including the placeholder to prevent oscillation).
-3. **Live Projection (`projectTasks`):**
-   - On `dragStart`, `dragSnapshot` captures the canonical task list so background refetches do not alter the drag layout.
-   - `boardTasks` is derived via `projectTasks(dragSnapshot ?? settlingDrop?.tasks ?? visibleTasks, projectionTaskId, projectionTarget, destinationState)`.
-   - `KanbanColumn` uses `projectedOrderStrategy = () => null` and `TaskCard` applies no `useSortable` transform — React renders the moved card directly in its projected slot with `.drag-placeholder` styling, while `DragOverlay` (`dropAnimation={null}`) renders `TaskCardPreview` under the pointer.
-4. **Drop Handoff & Serialization (`settlingDrop` + `moveLocked`):**
-   - `dragEnd` persists `targetRef.current` (the exact displayed slot) rather than recalculating geometry on release.
-   - Rejects stale drops if `!sameTaskOrder(currentSession.tasks, tasks)` (e.g., server state changed mid-drag).
-   - Sets `moveLocked.current = true` and `settlingDrop = { id, target, tasks }` immediately before `clearDrag()` and `move.mutate(...)`, holding the visual destination across `cancelQueries` → optimistic cache update → HTTP PATCH → invalidation refetch.
-   - On failure: `rollbackTaskOrder` restores source/target column positions while preserving concurrent metadata edits/deletions, clears `settlingDrop`, notifies via toast, and restores keyboard focus to the source drag handle unless the user moved focus elsewhere (`focusAfterRollback`).
+1. **Sensors:** Currently `PointerSensor({ distance: 6 })` (`BL-40` splits into `MouseSensor` + press-delay `TouchSensor` with `>=24×24px` handles) + `KeyboardSensor` with `boardKeyboardCoordinates` (`ArrowUp`/`ArrowDown` within column; `ArrowLeft`/`ArrowRight` into adjacent column's first card or empty column). _Known bugs (`AUD-26`, `AUD-40` / `BL-31`): `@dnd-kit` registers `KeyboardSensor`'s `window` listener asynchronously post-render on `Space`, and cross-column `projectTasks` remounts `<TaskCard>`, dropping `document.activeElement` to `document.body`._
+2. **Collision Detection (`boardCollisionDetection`):** Requires pointer/keyboard coordinates inside a `type === 'column'` droppable (`pointerWithin`), returning `[]` outside columns to cancel drops. _Known geometry bug (`AUD-41` / `BL-40`): `.board { align-items: flex-start }` leaves short columns `180px` tall beside tall columns, creating dead drop zones until `align-items: stretch` (`BL-40`) / viewport column scroll (`BL-41`) lands._
+3. **Zero-Double-Displacement Projection (`projectTasks`):** `dragSnapshot` freezes board state at `dragStart`. `KanbanColumn` uses `projectedOrderStrategy = () => null` and `TaskCard` omits `useSortable` CSS transforms—React renders one `.drag-placeholder` directly in the projected slot while `DragOverlay` (`dropAnimation={null}`) tracks the pointer.
+4. **Drop Handoff (`settlingDrop` + `moveLocked`):** `dragEnd` persists `targetRef.current` (the exact displayed slot), cancels stale moves if `!sameTaskOrder(currentSession.tasks, tasks)`, holds `settlingDrop` across `cancelQueries` → optimistic cache write → HTTP `PATCH` → refetch, and on error runs `rollbackTaskOrder` + `focusAfterRollback`.
 
 ---
 
-## 5. Infrastructure & Deployment Map
+## 5. Infrastructure, Security & Wave 4 Target Seams
 
-### Docker (`compose.yaml`, `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`)
-- **Database:** `docker.io/library/postgres:19-alpine`, persistent named volume `flowboard-data`, `pg_isready` healthcheck, bound to `127.0.0.1:5432`.
-- **Backend image (`localhost/digitanalogik/flowboard-backend:1.0.3`):** Multi-stage `node:24-alpine` build; runtime runs `npm ci --omit=dev`, user `1000:1000`, exposes `8080`, runs migrations then `node dist/main.js`.
-- **Frontend image (`localhost/digitanalogik/flowboard-frontend:1.0.3`):** Multi-stage `node:24-alpine` build → `docker.io/nginxinc/nginx-unprivileged:1.29-alpine`, user `101:101`, exposes `3000`, `wget` healthcheck.
-- **Nginx (`frontend/nginx.conf`):** Security headers (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, `CSP`), `/api/` proxy to `http://backend:8080/api/`, SPA fallback `try_files $uri $uri/ /index.html`, 7-day immutable caching for static extensions (note: contains regex precedence bug documented in `docs/AUDIT_REPORT.md` `AUD-05`).
-
-### Kubernetes (`kubernetes/`)
-- **Namespace:** `flowboard` with Pod Security Admission (`enforce`/`audit`/`warn`: `restricted`).
-- **Config & Secrets:** Kustomize hashed ConfigMap `flowboard-backend-config`; external Secret `flowboard-database` (`DB_PASSWORD`, never committed).
-- **Workloads:**
-  - `StatefulSet/flowboard-database`: 1 replica, `postgres:19-alpine`, UID/GID `999`, `readOnlyRootFilesystem: true`, `10Gi` `ReadWriteOnce` PVC (`Retain` on delete/scale), `emptyDir` for `/var/run/postgresql` and `/tmp`.
-  - `Deployment/flowboard-backend`: 1 replica, `strategy: Recreate`, init container `database-migration`, UID/GID `1000`, `readOnlyRootFilesystem: true`, startup/readiness/liveness probes on `/api/health/{live,ready}`.
-  - `Deployment/flowboard-frontend`: 1 replica, UID/GID `101`, `readOnlyRootFilesystem: true`, `emptyDir` for `/var/cache/nginx` and `/tmp`, probes on `/`.
-- **NetworkPolicies (`network-policies.yaml`):** Default-deny all Ingress/Egress + explicit allow for `kube-dns` (UDP/TCP 53), frontend ingress `:3000`, frontend→backend `:8080`, backend→database `:5432`.
-- **LAN Overlay (`overlays/lan-nodeport/`):** Patches `flowboard-frontend` Service to `NodePort` `30080`, merges `CORS_ORIGINS=http://10.15.10.4:30080`, pins image tags `1.0.3`.
-- **Scripts:**
-  - [`kubernetes/scripts/smoke-test.sh`](../kubernetes/scripts/smoke-test.sh): 6-step live check (`/` route, `/api/health/ready`, CORS `OPTIONS`, `GET /api/states`, `POST/GET` assignee+task, `DELETE` cleanup).
-  - [`kubernetes/scripts/backup-database.sh`](../kubernetes/scripts/backup-database.sh): `pg_dump --format=custom` with `umask 077` into `flowboard-backup-<timestamp>.dump`.
+- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:19-alpine` (PG 18+ major-version cluster dir `/var/lib/postgresql/19/docker`, mounted at `flowboard-data:/var/lib/postgresql`) + Node 24 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). `BL-38` adds `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges` to `compose.yaml` to match Kubernetes, plus a CI `compose-smoke` job running `smoke-test.sh`; `BL-06` switches Nginx to `location ^~ /api/` and deduplicates `/api/*` security headers.
+- **Kubernetes (`kubernetes/base`, `overlays/lan-nodeport`):** Namespace `flowboard` enforcing `pod-security.kubernetes.io/enforce: restricted`, hashed ConfigMap, external Secret `flowboard-database`, 10Gi RWO `postgres:19-alpine` `StatefulSet` (`Retain`), 1-replica `Recreate` backend `Deployment` with `database-migration` init container, 1-replica frontend `Deployment` (`NodePort 30080` in `lan-nodeport`), and default-deny `NetworkPolicies`. Backups use `backup-database.sh` (`pg_dump --format=custom`); restores MUST run atomically with `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner` (`BL-33`).
+- **Wave 4 Internet, M2M & Multi-Tenant Architecture Seams (`BL-42`, `BL-27`, `BL-43`, `BL-44`):**
+  1. **Edge (`BL-42`):** Separate `kubernetes/overlays/public-ingress` with TLS 1.3, HSTS, ingress-only NetworkPolicy, explicit `TRUST_PROXY`, and `@nestjs/throttler` + edge rate limits.
+  2. **AuthN/AuthZ (`BL-27`):** Global default-deny NestJS `APP_GUARD` injecting `RequestPrincipal` (`actorId`, `actorType: 'human' | 'service'`, `roles`, `scopes`, `workspaceId`), OIDC PKCE human sessions (`HttpOnly; Secure; SameSite=Lax` + CSRF), and `@Public()` limited strictly to health/auth handshakes.
+  3. **Server-to-Server M2M (`BL-43`):** Hashed scoped `fb_live_...` service tokens (`Authorization: Bearer`) + OpenAPI 3.1 `securitySchemes` + `expectedVersion` / `If-Match` concurrency contracts.
+  4. **Multi-Workspace / ERP Isolation (`BL-44`):** `tenants` → `workspaces` (`projects`), composite `(workspace_id, id)` foreign keys across states/assignees/tasks, and PostgreSQL `FORCE ROW LEVEL SECURITY` bound to `SET LOCAL app.workspace_id` under a non-superuser DB role (`BL-25`).
 
 ---
 
-## 6. Testing & Quality Map
+## 6. Verification & Testing Pyramid
 
-`make verify` includes `make check-roadmap` (a dependency-free Node script checking backlog references and audit coverage), package formatting, lint, builds, unit/component tests and Compose config. CI adds Playwright and Kustomize rendering. The [audit](AUDIT_REPORT.md) separates local results, one-off PostgreSQL and Compose probes from committed tests. The counts below describe coverage, not passing results.
-
-| Layer | Runner & Location | Count | What It Verifies | Gaps |
-| --- | --- | --- | --- | --- |
-| Backend unit | Jest (`backend/test/*.spec.ts`) | 2 suites, 10 tests | `TasksService` (create, blank title DTO, bad state, move, archive/restore, delete); `StatesService` & `AssigneesService` deletion rules | Uses in-memory repository mocks; no `TasksService.update`, `findAll` filtering, `StatesService.create/update/reorder`, controller HTTP/pipes, or real Postgres tests |
-| Frontend unit | Vitest (`frontend/src/{filterTasks,dragAndDrop}.spec.ts`) | 2 suites, 11 tests | `filterTasks` AND semantics; `resolveDropTarget`, `projectTasks`, `sameTaskOrder`, `rollbackTaskOrder` | No tests for `api.ts`, `TaskForm`, `Managers`, `ArchivePage`, `Toast`, `Modal` |
-| Frontend component | Vitest + RTL (`frontend/src/pages/Board.drag.spec.tsx`) | 1 suite, 6 tests | `Board` drag lifecycle with mocked dnd-kit: delayed query cancellation, displayed-slot persistence, outside/Escape cancel, rollback + lock release, stale snapshot rejection | Only covers drag feedback; does not test CRUD forms, filters, quick-assign, or error states |
-| Browser E2E | Playwright (`frontend/e2e/board.spec.ts`) | 10 scenarios | Real Chromium dnd-kit/CSS/layout: 20-frame post-release stability, outside/Escape cancel, keyboard & empty columns, rollback, same-column reorder, touch + dark + reduced motion, narrow horizontal scroll, unequal card heights, delayed keyboard focus restore | Stubs all `/api/**` HTTP routes; does not test real backend/Postgres, Archive page, or Managers |
-| Live smoke | Bash (`kubernetes/scripts/smoke-test.sh`) | 6 checks | Live frontend, readiness, CORS preflight, CRUD persistence | Manual execution only; not integrated into CI |
+| Layer                            | Runner & Location                                       | Current Baseline                                                                          | Planned Wave 0–2 Expansion                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | 44 `BL-*` & 48 `AUD-*` items, DAG cycles, monotonic priority rules, cross-doc refs        | `BL-35` adds full-repo lint/format gates; `BL-39` adds `openapi:check` DTO ↔ `types.ts` parity                                                             |
+| Backend unit                     | Jest (`backend/test/*.spec.ts`)                         | 2 suites, 10 mocked-repo tests                                                            | Kept fast for pure validation/domain unit logic                                                                                                            |
+| Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | None committed yet (`AUD-08`)                                                             | **`BL-09`** lands disposable PG 19 harness in CI; **`BL-29`**, **`BL-07`**, **`BL-37`** add concurrency, partial-`PATCH`, and 20-route specs               |
+| Frontend unit & component        | Vitest + RTL (`frontend/src/**/*.spec.{ts,tsx}`)        | 3 suites, 17 tests (filters, pure DnD, mocked-dnd `Board`)                                | **`BL-08`**, **`BL-15`**, **`BL-16`**, **`BL-19`** add editor, modal focus-trap, overdue timezone, archive, and manager specs                              |
+| Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | 10 DnD/frame-stability scenarios (stubbed HTTP; `AUD-26` intermittent on keyboard pickup) | **`BL-35`** adds `PLAYWRIGHT_PORT`; **`BL-31`** fixes 10× keyboard gate; **`BL-40`**, **`BL-14`**, **`BL-19`** add phone/palmbook/tablet a11y & CRUD flows |
+| Full-stack container smoke       | `kubernetes/scripts/smoke-test.sh`                      | 6 live checks (manual only today, `AUD-44`)                                               | **`BL-38`** runs automatically in GitHub Actions against read-only Compose containers on every PR                                                          |

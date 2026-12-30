@@ -8,18 +8,18 @@ http://10.15.10.4:30080
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary:** Flowboard deliberately has no authentication or authorization. Every client that can reach the NodePort can create, change, archive, and permanently delete data. Restrict TCP/30080 to the trusted LAN. Do not expose this deployment directly to the internet.
+> **Security boundary (`AUD-29`):** Flowboard currently has no authentication or authorization. Every client that can reach the NodePort can create, change, archive, and permanently delete data. Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27` OIDC/session AuthN & default-deny RBAC guard, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
 
 ## Runtime and trust-boundary contract
 
-| Boundary | Address/port | Visibility |
-| --- | --- | --- |
-| Browser origin | `http://10.15.10.4:30080` | Trusted LAN |
-| Browser API path | `/api` | Same browser origin |
-| NodePort Service | node TCP `30080` → Service `3000` | LAN edge |
-| Frontend container | Nginx TCP `3000` | Pod network only |
-| Backend Service/container | `backend:8080` → TCP `8080` | Namespace only |
-| PostgreSQL Service/container | `database:5432` → TCP `5432` | Backend only |
+| Boundary                     | Address/port                      | Visibility          |
+| ---------------------------- | --------------------------------- | ------------------- |
+| Browser origin               | `http://10.15.10.4:30080`         | Trusted LAN         |
+| Browser API path             | `/api`                            | Same browser origin |
+| NodePort Service             | node TCP `30080` → Service `3000` | LAN edge            |
+| Frontend container           | Nginx TCP `3000`                  | Pod network only    |
+| Backend Service/container    | `backend:8080` → TCP `8080`       | Namespace only      |
+| PostgreSQL Service/container | `database:5432` → TCP `5432`      | Backend only        |
 
 The Nginx proxy preserves `$http_host`, including NodePort `30080`. The LAN overlay configures NestJS CORS for the exact public origin. If the node address or NodePort changes, update both fields together.
 
@@ -58,11 +58,15 @@ The manifests assume:
 
 If `kubectl get storageclass` shows no `(default)` class, add `storageClassName` under `volumeClaimTemplates[].spec` in an environment overlay before applying. Do not delete or recreate a PVC merely to change storage settings.
 
-## Upgrade boundary
+## Upgrade boundary & legacy `kanban` PVC caveat
 
-The commands below describe the pinned 1.0.3 configuration. Do not rebuild an existing release tag from changed sources. Choose a new tag and update every image reference together before publishing. The [release gates](docs/ROADMAP_BACKLOG.md) track outstanding verification.
+The commands below describe the pinned `1.0.3` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.4`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
 
-For an existing PVC provisioned with the former `kanban` database and `kanban_app` role, preserve the matching configuration and credentials until a backed-up upgrade has been rehearsed. Changing ConfigMap defaults does not migrate stored records. Verify restore, row counts, order and rollback in an isolated environment first (BL-33).
+**Critical upgrade warning (`AUD-28`, `AUD-38`):**
+
+1. Kubernetes `StatefulSet` `selector` and `volumeClaimTemplates` are immutable—applying renamed `flowboard-database` manifests alongside an older `kanban-database` PVC provisions a **new blank PVC** unless data is explicitly backed up and restored.
+2. Rebinding an already-initialized `PGDATA` volume into `postgres:19-alpine` with changed `DB_NAME=flowboard` / `DB_USER=flowboard_app` causes the Postgres container entrypoint to **skip `initdb` and skip creating the new user/database** (and existing PostgreSQL 17 data directories are not reusable on PostgreSQL 19 without `pg_dump` → fresh-PVC `pg_restore`), while `pg_isready` still reports the Pod `Ready`—stranding `flowboard-backend`'s migration init container in `Init:CrashLoopBackOff`. Preserve legacy ConfigMap/Secret credentials or perform a verified `pg_dump` → fresh-PVC `pg_restore` migration rehearsed in `BL-33`.
+3. Note also that binding `POSTGRES_USER` directly to `DB_USER` (`flowboard_app`) currently grants `flowboard_app` PostgreSQL superuser privileges (`rolsuper=true`); `BL-25` tracks separating the bootstrap admin secret from a least-privilege `NOSUPERUSER NOBYPASSRLS` application role.
 
 ## 1. Build immutable application images
 
@@ -179,32 +183,34 @@ kubectl -n flowboard describe pvc database-data-flowboard-database-0
 Common discriminators:
 
 - `ImagePullBackOff`: imported image name/tag does not exactly match, or it was not imported on the scheduled node.
-- backend init container retries: PostgreSQL is not ready, the Secret is missing, or NetworkPolicy/DNS/storage is failing.
+- backend init container retries: PostgreSQL is not ready, the Secret is missing, legacy `PGDATA` lacks the configured `DB_USER`/`DB_NAME`, or NetworkPolicy/DNS/storage is failing.
 - PVC `Pending`: no compatible default StorageClass or provisioner.
 - frontend `502`: Nginx cannot resolve/reach the backend Service; inspect EndpointSlices and NetworkPolicies.
 - GET works but browser POST fails: check exact `Origin`, CORS value and the explicit `:30080` port.
 
 ### Backup
 
-Create a restrictive-permission custom-format PostgreSQL dump before upgrades or destructive administration:
+Create a restrictive-permission custom-format PostgreSQL dump before upgrades or destructive administration (and verify archive readability via `pg_restore --list` before relying on it; `BL-25` hardens atomic temp-file writes):
 
 ```bash
 ./kubernetes/scripts/backup-database.sh
+pg_restore --list flowboard-backup-*.dump >/dev/null
 ls -lh flowboard-backup-*.dump
 ```
 
 Copy backups off the Kubernetes node and periodically rehearse restoration in a disposable namespace/database.
 
-### Restore
+### Restore (atomic single-transaction)
 
-Restore is destructive to current database contents. Verify the target, take another backup, and stop backend writes first:
+Restore is destructive to current database contents. Verify the target cluster, stop backend writes first, take a pre-restore safety backup, and **always pass `--single-transaction --exit-on-error`** so a corrupt or incompatible archive rolls back cleanly instead of dropping live tables (`AUD-38`):
 
 ```bash
 kubectl -n flowboard scale deployment/flowboard-backend --replicas=0
 ./kubernetes/scripts/backup-database.sh pre-restore-safety.dump
+pg_restore --list flowboard-backup-YYYYMMDDTHHMMSSZ.dump >/dev/null
 
 kubectl -n flowboard exec -i statefulset/flowboard-database -- sh -c \
-  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --clean --if-exists --no-owner' \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --clean --if-exists --no-owner' \
   < flowboard-backup-YYYYMMDDTHHMMSSZ.dump
 
 kubectl -n flowboard scale deployment/flowboard-backend --replicas=1
@@ -216,9 +222,9 @@ kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
 1. Build and test new immutable tags, for example `1.0.4`.
 2. Import them into every node or push them to the configured registry.
 3. Change both `newTag` values in the LAN overlay.
-4. Back up PostgreSQL.
+4. Back up PostgreSQL and verify the archive with `pg_restore --list`.
 5. Render, server-side dry-run, inspect `kubectl diff`, and apply.
-6. Wait for all rollouts and run the smoke test.
+6. Wait for all rollouts and run `smoke-test.sh`.
 
 Do not scale the backend beyond one replica while migrations are Pod init containers. Move migrations to a separately coordinated release Job before horizontally scaling it.
 
@@ -232,7 +238,7 @@ kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
 kubectl -n flowboard rollout status deployment/flowboard-frontend --timeout=5m
 ```
 
-Application rollback is safe only when the already-applied database migration remains backward compatible. Otherwise restore the matching verified database backup during a maintenance window.
+Application rollback is safe only when the already-applied database migration remains backward-compatible with the previous application binary (an explicit Wave 1 design requirement for `BL-07`). Otherwise restore the matching verified database backup during a maintenance window using the atomic single-transaction command above.
 
 ### Non-destructive shutdown and uninstall warning
 
