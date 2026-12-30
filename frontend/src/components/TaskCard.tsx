@@ -1,5 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { Calendar, GripVertical, UserRound } from 'lucide-react';
+import { isTaskOverdue } from '../isTaskOverdue';
 import type { ButtonHTMLAttributes, Ref } from 'react';
 import type { Assignee, Task } from '../types';
 
@@ -33,10 +34,10 @@ function TaskCardContents({
   onEdit?: () => void;
   onAssign?: (assigneeId: string | null) => void;
 }) {
-  const overdue = Boolean(
-    task.dueDate &&
-    task.dueDate < new Date().toISOString().slice(0, 10) &&
-    !task.state.isCompletionState
+  const overdue = isTaskOverdue(
+    task.dueDate,
+    task.state.isCompletionState,
+    new Date()
   );
   return (
     <>
