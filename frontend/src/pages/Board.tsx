@@ -81,22 +81,19 @@ export function Board({
   });
   const states = statesQuery.data ?? [];
   const assignees = assigneesQuery.data ?? [];
-  const tasks = tasksQuery.data ?? [];
-  const filters: Filters = {
-    search: params.get('q') ?? '',
-    stateId: params.get('state') ?? '',
-    assigneeId: params.get('assignee') ?? '',
-    priority: params.get('priority') ?? '',
-  };
+  const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
+  const filters = useMemo<Filters>(
+    () => ({
+      search: params.get('q') ?? '',
+      stateId: params.get('state') ?? '',
+      assigneeId: params.get('assignee') ?? '',
+      priority: params.get('priority') ?? '',
+    }),
+    [params]
+  );
   const visibleTasks = useMemo(
     () => filterTasks(tasks, filters),
-    [
-      tasks,
-      filters.search,
-      filters.stateId,
-      filters.assigneeId,
-      filters.priority,
-    ]
+    [tasks, filters]
   );
   const filtered = Object.values(filters).some(Boolean);
   const sensors = useSensors(
@@ -605,19 +602,22 @@ export function Board({
             onArchive={
               editor.task
                 ? async () => {
+                    const taskId = editor.task?.id;
                     if (
+                      taskId &&
                       window.confirm(
                         'Archive this task? You can restore it later.'
                       )
                     )
-                      await archive.mutateAsync(editor.task!.id);
+                      await archive.mutateAsync(taskId);
                   }
                 : undefined
             }
             onDelete={
               editor.task
                 ? async () => {
-                    await remove.mutateAsync(editor.task!.id);
+                    const taskId = editor.task?.id;
+                    if (taskId) await remove.mutateAsync(taskId);
                   }
                 : undefined
             }

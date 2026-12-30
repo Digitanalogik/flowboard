@@ -65,22 +65,22 @@ Run from the repository root. The exact image names and tags must match the over
 Using Podman:
 
 ```bash
-podman build -t localhost/elenium/flowboard-backend:1.0.3 ./backend
-podman build -t localhost/elenium/flowboard-frontend:1.0.3 ./frontend
+podman build -t localhost/digitanalogik/flowboard-backend:1.0.3 ./backend
+podman build -t localhost/digitanalogik/flowboard-frontend:1.0.3 ./frontend
 podman save --format docker-archive --multi-image-archive \
   -o /tmp/flowboard-images-1.0.3.tar \
-  localhost/elenium/flowboard-backend:1.0.3 \
-  localhost/elenium/flowboard-frontend:1.0.3
+  localhost/digitanalogik/flowboard-backend:1.0.3 \
+  localhost/digitanalogik/flowboard-frontend:1.0.3
 ```
 
 Docker can be used equivalently:
 
 ```bash
-docker build -t localhost/elenium/flowboard-backend:1.0.3 ./backend
-docker build -t localhost/elenium/flowboard-frontend:1.0.3 ./frontend
+docker build -t localhost/digitanalogik/flowboard-backend:1.0.3 ./backend
+docker build -t localhost/digitanalogik/flowboard-frontend:1.0.3 ./frontend
 docker save -o /tmp/flowboard-images-1.0.3.tar \
-  localhost/elenium/flowboard-backend:1.0.3 \
-  localhost/elenium/flowboard-frontend:1.0.3
+  localhost/digitanalogik/flowboard-backend:1.0.3 \
+  localhost/digitanalogik/flowboard-frontend:1.0.3
 ```
 
 Import the archive on **every schedulable node**. For the current single-node containerd setup:
@@ -90,7 +90,7 @@ sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.3.tar
 sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.3'
 ```
 
-The manifests use `imagePullPolicy: IfNotPresent`. `localhost/elenium` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.3`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
+The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.3`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
 ## 2. Create the namespace and database Secret
 

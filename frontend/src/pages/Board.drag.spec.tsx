@@ -190,10 +190,12 @@ describe('Board drag feedback', () => {
 
     const sourceColumn = document.querySelector<HTMLElement>(
       '[data-state-id="todo"]'
-    )!;
+    );
     const targetColumn = document.querySelector<HTMLElement>(
       '[data-state-id="done"]'
-    )!;
+    );
+    if (!sourceColumn || !targetColumn)
+      throw new Error('Expected todo and done columns to be rendered');
     expect(within(sourceColumn).queryByText('Task A')).not.toBeInTheDocument();
     expect(
       within(targetColumn).getByText('Task A').closest('.task-card')

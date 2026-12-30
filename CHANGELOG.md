@@ -9,7 +9,7 @@
 - Make keyboard Up/Down follow rows and Left/Right reach adjacent columns. Handle highly unequal card heights, offscreen destinations and focus restoration after a delayed rollback without overriding a user's new focus choice.
 - Send assignment-only patches and abort canceled task fetches.
 - Set backend listener/default host/Service port to **8080** and frontend Nginx/Vite/default host/Service port to **3000**. Update proxies, health checks and NetworkPolicies consistently. Keep the LAN NodePort at **30080**.
-- Use **localhost/elenium/flowboard-backend:1.0.3** and **localhost/elenium/flowboard-frontend:1.0.3** in Compose, Kubernetes Deployments, migration init container and the Kustomize overlay.
+- Use **localhost/digitanalogik/flowboard-backend:1.0.3** and **localhost/digitanalogik/flowboard-frontend:1.0.3** in Compose, Kubernetes Deployments, migration init container and the Kustomize overlay.
 
 Verification: frontend and backend production builds; 17 frontend unit/component tests; 10 backend service/DTO tests; 10 Chromium scenarios; TypeScript checks for browser test configuration and specs; static YAML/port/image consistency checks.
 

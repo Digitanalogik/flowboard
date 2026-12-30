@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { Assignee, Task, WorkflowState } from '../src/database/entities';
+import { Assignee, WorkflowState } from '../src/database/entities';
 import { AssigneesService } from '../src/assignees/assignees.service';
 import { StatesService } from '../src/states/states.service';
 

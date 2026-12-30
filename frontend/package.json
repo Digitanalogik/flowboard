@@ -1,5 +1,5 @@
 {
-  "name": "kanban-frontend",
+  "name": "flowboard-frontend",
   "version": "1.0.3",
   "private": true,
   "type": "module",
@@ -9,8 +9,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:e2e": "tsc --noEmit -p tsconfig.e2e.json && playwright test",
-    "lint": "eslint src --ext .ts,.tsx --report-unused-disable-directives --max-warnings 0",
-    "lint:fix": "eslint src --ext .ts,.tsx --report-unused-disable-directives --max-warnings 0 --fix",
+    "lint": "eslint src --report-unused-disable-directives --max-warnings 0",
+    "lint:fix": "eslint src --report-unused-disable-directives --max-warnings 0 --fix",
     "format": "prettier --write src/**/*.{ts,tsx,css,html,json}",
     "format:check": "prettier --check src/**/*.{ts,tsx,css,html,json}"
   },

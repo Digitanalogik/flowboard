@@ -67,15 +67,16 @@ export function resolveDropTarget(
   const overIndex = destination.findIndex(task => task.id === overTask.id);
   if (overIndex < 0) return null;
 
-  const hasMeasuredRects = Boolean(
-    geometry.overRect && (geometry.pointerY != null || geometry.activeRect)
-  );
-  const movingAfterOver = hasMeasuredRects
-    ? (geometry.pointerY ??
-        geometry.activeRect!.top + geometry.activeRect!.height / 2) >
-      geometry.overRect!.top + geometry.overRect!.height / 2
-    : moving.stateId === overTask.stateId &&
-      taskIndex(tasks, moving.id) < taskIndex(tasks, overTask.id);
+  const activeMidpoint =
+    geometry.pointerY ??
+    (geometry.activeRect
+      ? geometry.activeRect.top + geometry.activeRect.height / 2
+      : null);
+  const movingAfterOver =
+    geometry.overRect && activeMidpoint != null
+      ? activeMidpoint > geometry.overRect.top + geometry.overRect.height / 2
+      : moving.stateId === overTask.stateId &&
+        taskIndex(tasks, moving.id) < taskIndex(tasks, overTask.id);
   const targetIndex = Math.min(
     destination.length,
     overIndex + (movingAfterOver ? 1 : 0)

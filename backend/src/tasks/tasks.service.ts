@@ -56,15 +56,16 @@ export class TasksService {
     }
     if (query.priority)
       qb.andWhere('task.priority = :priority', { priority: query.priority });
-    if (query.search?.trim()) {
+    const search = query.search?.trim();
+    if (search) {
       qb.andWhere(
         new Brackets(inner =>
           inner
             .where('task.title ILIKE :search', {
-              search: `%${query.search!.trim()}%`,
+              search: `%${search}%`,
             })
             .orWhere('task.description ILIKE :search', {
-              search: `%${query.search!.trim()}%`,
+              search: `%${search}%`,
             })
         )
       );

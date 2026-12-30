@@ -22,12 +22,14 @@ class MemoryRepository<T extends { id: string }> {
   async countBy(where: Partial<T>): Promise<number> { return this.rows.filter((row) => this.matches(row, where)).length; }
   async findOneBy(where: Partial<T>): Promise<T | null> { return this.rows.find((row) => this.matches(row, where)) ?? null; }
   async findOne(options: { where?: Partial<T>; order?: Partial<Record<keyof T, 'ASC' | 'DESC'>> }): Promise<T | null> {
-    const found = options.where ? this.rows.filter((row) => this.matches(row, options.where!)) : [...this.rows];
+    const { where } = options;
+    const found = where ? this.rows.filter((row) => this.matches(row, where)) : [...this.rows];
     this.sort(found, options.order);
     return found[0] ?? null;
   }
   async find(options: { where?: Partial<T>; order?: Partial<Record<keyof T, 'ASC' | 'DESC'>> } = {}): Promise<T[]> {
-    const found = options.where ? this.rows.filter((row) => this.matches(row, options.where!)) : [...this.rows];
+    const { where } = options;
+    const found = where ? this.rows.filter((row) => this.matches(row, where)) : [...this.rows];
     this.sort(found, options.order);
     return found;
   }

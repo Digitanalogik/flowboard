@@ -1,5 +1,5 @@
 {
-  "name": "kanban-backend",
+  "name": "flowboard-backend",
   "version": "1.0.3",
   "private": true,
   "scripts": {
@@ -10,8 +10,8 @@
     "migration:revert": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:revert",
     "test": "jest --runInBand",
     "test:watch": "jest --watch",
-    "lint": "eslint src --ext .ts --report-unused-disable-directives --max-warnings 0",
-    "lint:fix": "eslint src --ext .ts --report-unused-disable-directives --max-warnings 0 --fix",
+    "lint": "eslint src test --report-unused-disable-directives --max-warnings 0",
+    "lint:fix": "eslint src test --report-unused-disable-directives --max-warnings 0 --fix",
     "format": "prettier --write src/**/*.{ts,json}",
     "format:check": "prettier --check src/**/*.{ts,json}"
   },

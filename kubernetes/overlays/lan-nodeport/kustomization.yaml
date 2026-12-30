@@ -15,9 +15,9 @@ configMapGenerator:
       - CORS_ORIGINS=http://10.15.10.4:30080
 
 images:
-  - name: localhost/elenium/flowboard-backend
-    newName: localhost/elenium/flowboard-backend
+  - name: localhost/digitanalogik/flowboard-backend
+    newName: localhost/digitanalogik/flowboard-backend
     newTag: 1.0.3
-  - name: localhost/elenium/flowboard-frontend
-    newName: localhost/elenium/flowboard-frontend
+  - name: localhost/digitanalogik/flowboard-frontend
+    newName: localhost/digitanalogik/flowboard-frontend
     newTag: 1.0.3

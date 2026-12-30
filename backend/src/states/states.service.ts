@@ -112,8 +112,12 @@ export class StatesService {
       // Archived tasks are migrated too. If no destination was selected for an
       // otherwise empty column, the first remaining column is deterministic.
       destination ??= states.find(state => state.id !== id);
+      if (!destination)
+        throw new ConflictException(
+          'The final workflow state cannot be deleted'
+        );
       const destinationCount = await taskRepository.countBy({
-        stateId: destination!.id,
+        stateId: destination.id,
         archivedAt: IsNull(),
       });
       const sourceTasks = await taskRepository.find({
@@ -122,13 +126,13 @@ export class StatesService {
       });
       for (const [offset, task] of sourceTasks.entries()) {
         await taskRepository.update(task.id, {
-          stateId: destination!.id,
+          stateId: destination.id,
           position: destinationCount + offset,
         });
       }
       await taskRepository.update(
         { stateId: id, archivedAt: Not(IsNull()) },
-        { stateId: destination!.id }
+        { stateId: destination.id }
       );
       await stateRepository.delete(id);
 

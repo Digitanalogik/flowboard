@@ -15,7 +15,7 @@ Open <http://localhost:3000>. The REST API is available at <http://localhost:808
 
 The backend waits for PostgreSQL health, runs committed TypeORM migrations, and only then starts serving requests. The initial migration idempotently creates the four required columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 
-Stop the stack with `docker compose down`. The named `kanban-data` volume preserves all records across ordinary restarts. Use `docker compose down -v` only when you intentionally want a fresh database.
+Stop the stack with `docker compose down`. The named `flowboard-data` volume preserves all records across ordinary restarts. Use `docker compose down -v` only when you intentionally want a fresh database.
 
 ## Kubernetes / local LAN
 
@@ -82,19 +82,19 @@ Copy `.env.example` to `.env`. Compose recognizes:
 
 | Variable | Default in Compose | Purpose |
 | --- | --- | --- |
-| `DB_NAME` | `kanban` | PostgreSQL database |
-| `DB_USER` | `kanban` | PostgreSQL user |
-| `DB_PASSWORD` | `kanban_local_password` | PostgreSQL password; change it for non-throwaway use |
+| `DB_NAME` | `flowboard` | PostgreSQL database |
+| `DB_USER` | `flowboard` | PostgreSQL user |
+| `DB_PASSWORD` | `flowboard_local_password` | PostgreSQL password; change it for non-throwaway use |
 | `DB_EXPOSE_PORT` | `5432` | Host database port |
 | `BACKEND_PORT` | `8080` | Host API port |
 | `FRONTEND_PORT` | `3000` | Host web port |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated exact browser origins allowed by NestJS |
-| `IMAGE_PREFIX` | `localhost/elenium` | Application image registry/namespace prefix |
+| `IMAGE_PREFIX` | `localhost/digitanalogik` | Application image registry/namespace prefix |
 | `IMAGE_TAG` | `1.0.3` | Immutable application release tag |
 
 Do not commit `.env`. Production browser requests use Nginx's same-origin proxy, so CORS mainly supports local frontend development.
 
-Both listener and default host ports use frontend `3000` and backend `8080`. Nginx and the Vite development proxy forward `/api` to backend `8080`. Compose builds `localhost/elenium/flowboard-frontend:1.0.3` and `localhost/elenium/flowboard-backend:1.0.3`; PostgreSQL keeps its upstream image. Kubernetes uses the same application names, frontend Service/container port `3000`, and backend Service/container port `8080`. The LAN-facing NodePort stays `30080`.
+Both listener and default host ports use frontend `3000` and backend `8080`. Nginx and the Vite development proxy forward `/api` to backend `8080`. Compose builds `localhost/digitanalogik/flowboard-frontend:1.0.3` and `localhost/digitanalogik/flowboard-backend:1.0.3`; PostgreSQL keeps its upstream image. Kubernetes uses the same application names, frontend Service/container port `3000`, and backend Service/container port `8080`. The LAN-facing NodePort stays `30080`.
 
 ## Local development
 
@@ -107,14 +107,14 @@ docker compose up -d database
 
 ### Backend
 
-The local defaults are database host `localhost`, port `5432`, user/password/database `kanban`. When using the example password, export the corresponding values (or use your shell/environment manager):
+The local defaults are database host `localhost`, port `5432`, user/password/database `flowboard`. When using the example password, export the corresponding values (or use your shell/environment manager):
 
 ```bash
 cd backend
 npm install
-DB_HOST=localhost DB_PORT=5432 DB_NAME=kanban DB_USER=kanban \
+DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
 DB_PASSWORD=replace_with_a_local_password npm run migration:run
-DB_HOST=localhost DB_PORT=5432 DB_NAME=kanban DB_USER=kanban \
+DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
 DB_PASSWORD=replace_with_a_local_password npm run start:dev
 ```
 

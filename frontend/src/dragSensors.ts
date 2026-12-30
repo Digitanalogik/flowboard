@@ -71,6 +71,8 @@ export const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
     Task | undefined;
   if (!moving) return;
   const enabled = droppableContainers.getEnabled();
+  const taskPosition = (entry: (typeof enabled)[number]) =>
+    (entry.data.current?.task as Task | undefined)?.position ?? 0;
   let target;
   if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
     const columns = enabled
@@ -92,10 +94,8 @@ export const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
             entry.data.current?.type === 'task' &&
             entry.data.current.task.stateId === column.data.current?.stateId
         )
-        .sort(
-          (left, right) =>
-            left.data.current!.task.position - right.data.current!.task.position
-        )[0] ?? column;
+        .sort((left, right) => taskPosition(left) - taskPosition(right))[0] ??
+      column;
   } else {
     const cards = enabled
       .filter(
@@ -103,10 +103,7 @@ export const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
           entry.data.current?.type === 'task' &&
           entry.data.current.task.stateId === moving.stateId
       )
-      .sort(
-        (left, right) =>
-          left.data.current!.task.position - right.data.current!.task.position
-      );
+      .sort((left, right) => taskPosition(left) - taskPosition(right));
     const index = cards.findIndex(entry => entry.id === active.id);
     target = cards[index + (event.code === 'ArrowUp' ? -1 : 1)];
   }
