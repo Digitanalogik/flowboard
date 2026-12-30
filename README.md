@@ -2,12 +2,23 @@
 
 Flowboard is a compact, production-shaped Kanban work-management application. It supports persistent drag-and-drop ordering, configurable workflow columns, assignees, combined filters, soft archiving, permanent deletion, and light/dark themes in a single shared workspace.
 
+## Contributing in parallel
+
+Read the [evidence register](docs/AUDIT_REPORT.md) and [prioritized roadmap](docs/ROADMAP_BACKLOG.md) before selecting work. The [worktree workflow](docs/WORKTREE_WORKFLOW.md) covers reservations, isolated runtimes and independent review. [AGENTS.md](AGENTS.md) lists the invariants.
+
+**Known limitations at `4a642cb`.** Task edits can retain the old assignee or column despite a successful response. Concurrent creates can duplicate positions. Keyboard drag checks are intermittent. The product rules below describe intended behavior. See BL-29, BL-07 and BL-31 for acceptance tests.
+
 ## Quick start
 
-Prerequisites: Docker Engine with Docker Compose v2.
+Use Docker Engine with Compose v2 or newer. This workspace has no authentication. The default frontend port is published on all interfaces. Use only a trusted network and disposable data for evaluation.
+
+**Existing installations** using the older `kanban-data` volume or database settings should stop before switching defaults. Preserve the old volume, credentials and verified backup. A new volume can appear to be an empty board. BL-33 tracks a rehearsed upgrade path.
+
+For a fresh local evaluation, use a development image tag and bind the frontend to loopback. Keep the environment exports in the same shell for subsequent Compose commands.
 
 ```bash
-cp .env.example .env
+test -e .env || install -m 600 .env.example .env
+export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
@@ -98,10 +109,10 @@ Both listener and default host ports use frontend `3000` and backend `8080`. Ngi
 
 ## Local development
 
-Use Node.js 22 or newer and npm. Start only PostgreSQL first:
+Use Node.js 24 and npm for parity with Docker and CI. Start only PostgreSQL first.
 
 ```bash
-cp .env.example .env
+test -e .env || install -m 600 .env.example .env
 docker compose up -d database
 ```
 
@@ -111,7 +122,7 @@ The local defaults are database host `localhost`, port `5432`, user/password/dat
 
 ```bash
 cd backend
-npm install
+npm ci
 DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
 DB_PASSWORD=replace_with_a_local_password npm run migration:run
 DB_HOST=localhost DB_PORT=5432 DB_NAME=flowboard DB_USER=flowboard \
@@ -134,13 +145,17 @@ With the backend on port 8080:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 Open <http://localhost:3000>. Vite proxies `/api` to `http://localhost:8080`, so application code uses the same relative URLs in development and production.
 
 ## Builds and tests
+
+From the repository root run `make install` then `make verify` for roadmap consistency, package formatting, lint, builds, unit/component tests and Compose syntax. Run `make check-roadmap` alone for backlog IDs, dependencies, cycles and audit coverage. CI additionally runs Chromium and renders both Kustomize targets. These checks do not start a real database.
+
+For individual builds and tests, use the package scripts.
 
 ```bash
 cd backend
@@ -159,7 +174,7 @@ For actual dnd-kit, CSS and input behavior in Chromium:
 ```bash
 cd frontend # from the project root
 npx playwright install chromium
-npm run test:e2e
+CI=1 npm run test:e2e
 ```
 
 The browser suite starts Vite on `127.0.0.1:3000` and stubs only HTTP. It checks pointer tracking across columns, 20 frames immediately after release with saving held pending, same-column ordering, outside/Escape cancellation, failed-save recovery, keyboard focus and empty columns, touch input, dark/reduced-motion rendering, and horizontal scrolling on a narrow board. Additional regressions cover keyboard targeting with sharply different card heights and delayed rollback focus without stealing a user's new focus choice. Reload verifies the test API's saved order; real database persistence still requires the infrastructure check below.
@@ -167,8 +182,9 @@ The browser suite starts Vite on `127.0.0.1:3000` and stubs only HTTP. It checks
 For an end-to-end infrastructure check:
 
 ```bash
-docker compose config
-docker compose up --build -d
+export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
+docker compose config --quiet
+docker compose up --build -d --wait
 docker compose ps
 curl --fail http://localhost:8080/api/health
 curl --fail http://localhost:3000/api/health
@@ -187,8 +203,8 @@ Create a task through the UI before `docker compose restart` to confirm named-vo
 - `PATCH /api/tasks/:id/move`
 - `POST /api/tasks/:id/archive`, `POST /api/tasks/:id/restore`
 
-The interactive schema and request models are at `/api/docs`.
+Use the direct backend URL for Swagger UI. Through Nginx the HTML loads but its assets currently return 404 (BL-06).
 
 ## Deliberate scope
 
-This benchmark implements the complete single-workspace core. Authentication, authorization, multiple boards, WebSockets, attachments, activity history, and WIP limits are intentionally outside scope. Archive data is returned as a single ordered list rather than server-paginated; pagination is the natural next step for very large archives.
+Flowboard targets a single trusted workspace. Authentication, authorization, multiple boards, WebSockets, attachments, activity history, and WIP limits are intentionally outside scope. Archive data is returned as a single ordered list rather than server-paginated; pagination is the natural next step for very large archives.

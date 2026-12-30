@@ -1,4 +1,4 @@
-.PHONY: install build test lint format format-check e2e validate-infra verify
+.PHONY: install build test lint format format-check e2e validate-infra check-roadmap verify
 
 install:
 	cd backend && npm ci
@@ -30,4 +30,7 @@ e2e:
 validate-infra:
 	docker compose config --quiet
 
-verify: format-check lint build test validate-infra
+check-roadmap:
+	node scripts/check-roadmap.mjs
+
+verify: check-roadmap format-check lint build test validate-infra

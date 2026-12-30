@@ -7,7 +7,9 @@ coverage/
 vite.config.js
 vite.config.d.ts
 kubernetes/secret.yaml
-flowboard-backup-*.dump
+*.dump
+frontend/test-results/
+frontend/playwright-report/
 rendered-*.yaml
 .DS_Store
 .idea/

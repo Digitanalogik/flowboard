@@ -1,106 +1,116 @@
-# Flowboard Roadmap & Development Backlog
+# Flowboard delivery plan
 
-> Derived from the full repository audit at commit `77d9006` ([`docs/AUDIT_REPORT.md`](AUDIT_REPORT.md)) and system map ([`docs/KNOWLEDGE_MAP.md`](KNOWLEDGE_MAP.md)).
-> Last updated: **2026-12-30**.
+**Planning baseline · 2026-12-30 · `4a642cb` · unreleased changes on 1.0.3**
 
----
+**Recommendation · hold the next release.** Edits can appear successful without persisting, concurrent creates duplicate positions, and Chromium keyboard checks fail intermittently. See the [reproduction notes](AUDIT_REPORT.md). Keep the existing single workspace on a trusted network. No release date, version, staffing or feature expansion has been agreed.
 
-## Priority & Effort Legend
+## Feature roadmap
 
-- **Priority:** `P0` (Blocker / Fix Immediately) · `P1` (High / Next Sprint) · `P2` (Medium / Quality & UX) · `P3` (Roadmap / Strategic)
-- **Effort:** `XS` (< 1 hr) · `S` (1–4 hrs) · `M` (0.5–2 days) · `L` (2–5 days) · `XL` (1+ week)
-
----
-
-## Phase 0 — Stabilize `main` & Establish Quality Gates (P0) — **COMPLETED**
-
-Goal: Restore a 100% green build, lint, test, and Docker image pipeline on `main`, align branding (`Flowboard` / `localhost/digitanalogik`), and prevent regressions with CI before launching parallel workstreams.
-
-| ID | Status | Title | Effort | Audit Ref | Resolution |
-| --- | --- | --- | --- | --- | --- |
-| **BL-01** | **DONE** | Resolve orphaned frontend files & fix `npm run build` | S | `AUD-01`, `AUD-20` | Removed orphaned broken files (`FilterBar.tsx`, `TaskEditor.tsx`, `useBoardFilters.ts`, `useTaskMutations.ts`); clean decomposition tracked in `BL-18`. |
-| **BL-02** | **DONE** | Fix backend ESLint config & clean legacy ignore files | XS | `AUD-02`, `AUD-16` | Migrated to `backend/eslint.config.mjs` covering `src/**/*.ts` & `test/**/*.ts`, removed `--ext` and `.eslintignore` files, resolved all backend lint errors/warnings. |
-| **BL-03** | **DONE** | Resolve frontend ESLint warnings | S | `AUD-03`, `AUD-16` | Removed all 13 non-null assertions and fixed `react-hooks/exhaustive-deps` in `Board.tsx`; removed `--ext` flag. |
-| **BL-04** | **DONE** | Repo hygiene & coherent Flowboard / `digitanalogik` branding | XS | `AUD-16` | Removed `frontend/test-file.ts`, cleaned `.env.example`, tightened `.env` to `0600`, renamed `kanban-*` packages/DB/volume defaults to `flowboard*`, migrated image registry prefix to `localhost/digitanalogik`. |
-| **BL-05** | **DONE** | Add GitHub Actions CI pipeline | S | `AUD-04` | Added `.github/workflows/ci.yml` (backend, frontend + Playwright E2E, Compose & Kustomize validation). |
-| **BL-20** | **DONE** | Add root task runner (`Makefile`) | XS | `AUD-21` | Added root `Makefile` (`make verify`, `build`, `lint`, `test`, `format-check`, `e2e`, `validate-infra`). |
-
----
-
-## Recommended Parallel Workstreams (Ready to Distribute)
-
-With Phase 0 complete, remaining Phase 1 & Phase 2 work cleanly partitions into **4 low-conflict parallel workstreams**:
-
-| Workstream | Owned Paths | Backlog Items |
+| Horizon | What a user should be able to do | How to decide whether to proceed |
 | --- | --- | --- |
-| **WS-1: Backend Correctness & DB Hardening** | `backend/src/**` | `BL-07`, `BL-10` (API), `BL-11`, `BL-12`, `BL-13`, `BL-22`, `BL-23` |
-| **WS-2: Backend Integration Test Suite** | `backend/test/**`, `backend/jest*` | `BL-09` (runs against real PostgreSQL; coordinate schema/DTO contracts with WS-1) |
-| **WS-3: Frontend UX, A11y & Modularization** | `frontend/src/**`, `frontend/e2e/**` | `BL-08`, `BL-10` (UI), `BL-14`, `BL-15`, `BL-16`, `BL-17`, `BL-18`, `BL-19` |
-| **WS-4: Nginx, Docker & Kubernetes Ops** | `frontend/nginx.conf`, `compose.yaml`, `kubernetes/**` | `BL-06`, `BL-25` |
+| Now · trust saved changes | Change an owner or column, work alongside another editor, reload and see the expected result. Recover from a failed action. | Demonstrate persisted changes and dense ordering under overlapping requests. Close the release gates below. |
+| Next · daily use | Finish work in any terminal column, see accurate overdue badges, use filters on a phone and manage the board by keyboard. | Walk through BL-10 and BL-14 through BL-17 with a team using a custom workflow. Collect failed steps and accessibility issues before adding more controls. |
+| Later · larger boards | Find and restore old work quickly while the active board remains responsive. | Collect representative board sizes, payloads and p95 search and move times. Agree a budget with users before BL-21 or BL-22. |
+| Explore · collaboration | Recognize the right teammate and see other people's edits without losing a draft. Test whether limiting work in progress helps. | Evaluate BL-34, BL-36 and BL-26 with two clients. Treat BL-28 as separate experiments. Broader access requires BL-27 first. |
 
----
+## First four assignments
 
-## Phase 1 — Backend Correctness, Proxy Fixes & Real Integration Tests (P1)
+These are proposed reservations. Check open [issues](https://github.com/Digitanalogik/flowboard/issues) and [PRs](https://github.com/Digitanalogik/flowboard/pulls) before claiming. The coordinator confirms one owner, one different reviewer and the write set per [workstream](WORKTREE_WORKFLOW.md). Use fewer slots if reviews queue up. No agent should claim an entire stream.
 
-Goal: Eliminate data-integrity edge cases, reverse-proxy bugs, and silent UI error paths, backed by real PostgreSQL tests.
-
-| ID | Title | Effort | Audit Ref | Scope & Acceptance Criteria |
-| --- | --- | --- | --- | --- |
-| **BL-06** | Fix Nginx `/api/` regex precedence & static security headers | XS | `AUD-05` | Change `location /api/` to `location ^~ /api/` in `frontend/nginx.conf` so `/api/docs/*` static assets proxy to NestJS instead of 404; preserve security headers on static asset responses. **Done when:** Swagger UI loads cleanly via `http://localhost:3000/api/docs` and static JS/CSS responses include `X-Frame-Options` & `CSP`. |
-| **BL-07** | Add transactional row locking for concurrent position updates | M | `AUD-06` | Lock affected `workflow_states` rows (`FOR UPDATE`, ordered deterministically by ID) inside `TasksService` (`create`, `update`, `move`, `archive`, `restore`, `remove`) and wrap `StatesService.create` in a transaction. Verify under concurrent request test. |
-| **BL-08** | Add error handling for task Archive & Delete mutations in `Board.tsx` | XS | `AUD-07` | Add `onError` toast handlers to `create`, `update`, `archive`, and `remove` mutations in `Board.tsx` and prevent unhandled rejections in `TaskForm.tsx`. Add unit test covering failed archive/delete. |
-| **BL-09** | Add backend HTTP + PostgreSQL integration test suite | M | `AUD-08` | Add Supertest integration tests against a real PostgreSQL instance (local Docker / CI Postgres service) verifying migrations (`run` + `revert`), all REST endpoints, DTO validation (`400`), conflict rules (`409`), `TasksService.update` eager-relation behavior, and `findAll` filters. |
-| **BL-10** | Support configuring `isCompletionState` in API and Workflow Manager | S | `AUD-09` | Add optional `isCompletionState?: boolean` to `CreateStateDto` & `UpdateStateDto`, update `api.ts`, and add a completion-state toggle/indicator in `StateManager`. |
-| **BL-11** | Escape `ILIKE` wildcards & harden `TaskQueryDto.archived` parsing | XS | `AUD-10`, `AUD-19` | Escape `\`, `%`, `_` with `ESCAPE '\'` in `TasksService.findAll`; reject invalid `archived` query strings instead of coercing to `false`. Add integration tests. |
-| **BL-12** | Fix `Task.priority` TypeORM `enumName` & `DB_SSL` config | XS | `AUD-14` | Add `enumName: 'task_priority_enum'` in `entities.ts` to match `InitialSchema`; make `DB_SSL` certificate verification configurable (`DB_SSL_REJECT_UNAUTHORIZED`, defaulting to `true` when SSL is enabled). |
-| **BL-13** | Return HTTP `503` on failed health checks & gate Swagger in production | XS | `AUD-13` | Catch DB errors in `HealthController` `/ready` and `/` and throw `ServiceUnavailableException`; add `ENABLE_SWAGGER` env var (default `true` in dev, `false` in production). |
-
----
-
-## Phase 2 — Frontend UX Polish, Accessibility & Maintainability (P2)
-
-Goal: Fix responsive layout and timezone bugs, upgrade accessibility to WCAG AA modal standards, and simplify `Board.tsx`.
-
-| ID | Title | Effort | Audit Ref | Scope & Acceptance Criteria |
-| --- | --- | --- | --- | --- |
-| **BL-14** | Fix responsive filter bar wrapping on narrow viewports | XS | `AUD-11` | Allow `.filter-bar` to wrap cleanly below `960px` while staying single-row on desktop; verify visually and in mobile viewport test (`390x844`). |
-| **BL-15** | Fix local-timezone overdue due-date calculation | XS | `AUD-12` | Compare `task.dueDate` against local `YYYY-MM-DD` date instead of UTC `toISOString().slice(0, 10)`. Add unit tests covering timezone boundaries. |
-| **BL-16** | Upgrade `Modal` accessibility & replace `window.confirm()` | M | `AUD-15` | Implement keyboard focus trap, focus restoration to opener, and `useId()` heading IDs in `Modal.tsx`. Build a reusable `ConfirmDialog` component to replace all `window.confirm()` calls (archive, permanent delete, assignee delete, empty state delete). |
-| **BL-17** | Fix `Managers.tsx` UX edge cases | S | `AUD-15`, `AUD-23` | Include archived task count (or backend count) in assignee deletion warning; sync `AssigneeRow`/`StateRow` inputs if server values change; avoid fetching active tasks unnecessarily on `/archive`. |
-| **BL-18** | Modularize `Board.tsx` cleanly (post-`BL-01`) | M | `AUD-20` | Extract `useBoardFilters`, `FilterBar`, `useTaskMutations`, and `useBoardDrag` cleanly with full TypeScript strictness and zero regression in Vitest or Playwright suites. |
-| **BL-19** | Expand frontend test coverage beyond DnD | M | `AUD-08` | Add RTL tests for `TaskForm` validation, `ArchivePage` restore/delete/search, `StateManager` delete-migration flow, `AssigneeManager`, and `ToastProvider`. Add Playwright happy-path CRUD + Archive E2E tests. |
-
----
-
-## Phase 3 — Operational Readiness & Scale (P2–P3)
-
-Goal: Prepare Flowboard for larger datasets, safer upgrades, and easier production operations.
-
-| ID | Title | Effort | Audit Ref | Scope & Acceptance Criteria |
-| --- | --- | --- | --- | --- |
-| **BL-21** | Archive pagination & server-side search | M | `AUD-17`, `AUD-23` | Add cursor or offset pagination (`limit`, `offset`/`cursor`, `total`) to `GET /api/tasks?archived=true` and update `ArchivePage` to query the API with debounced search and pagination controls. |
-| **BL-22** | Optimize bulk position updates in `TasksService` & `StatesService` | S | `AUD-17` | Replace per-row `for`-loop `UPDATE` queries in `move()` / `renumber()` / `reorder()` with single-statement bulk `UPDATE ... FROM (VALUES ...)`. |
-| **BL-23** | Support query-param fallback for `DELETE /api/states/:id` | XS | `AUD-18` | Accept `moveTasksToStateId` via query parameter (in addition to body) so strict HTTP proxies/clients cannot break state deletion migration. |
-| **BL-24** | Structured logging, request IDs & observability | M | `AUD-18` | Add structured JSON logger (e.g. Pino), request correlation IDs, and optional Prometheus `/metrics` endpoint + rate limiting (`@nestjs/throttler`). |
-| **BL-25** | Kubernetes operational hardening | M | `AUD-18` | Add automated PostgreSQL backup `CronJob` manifest, document/add an Ingress + TLS overlay template alongside `lan-nodeport`, add `PodDisruptionBudget`, and document migration-Job pattern for horizontal scaling. |
-
----
-
-## Phase 4 — Strategic Product Roadmap (P3 / Future)
-
-Items intentionally excluded from Flowboard v1.0.x ("Deliberate scope" in `README.md`) to evaluate for v2.0+:
-
-| ID | Capability | Effort | Notes |
+| Stream | First slice and branch | Exclusive writes for this slice | Handoff |
 | --- | --- | --- | --- |
-| **BL-26** | **Real-time multi-user sync** (SSE or WebSockets) | L | Eliminates stale-drag cancellations and manual reloads in the "Shared workspace" by broadcasting board mutations to connected clients. |
-| **BL-27** | **Authentication & Access Control** | XL | Required before any internet-facing deployment. Options: reverse-proxy SSO/OIDC (Authelia/Keycloak/OAuth2 Proxy) for LAN, or native JWT/session auth + roles. |
-| **BL-28** | **Rich Kanban features** | M–L each | WIP limits per column, task labels/tags, checklists/subtasks, Markdown rendering in descriptions, task activity history/audit trail, keyboard shortcuts (`n` to create, `/` to search), and multi-board/workspace support. |
+| WS-1 · data integrity | BL-29 · `ws/bl29-task-patch` | `backend/src/tasks/tasks.service.ts`, `backend/test/integration/task-patch.spec.ts` | Start with the SQL reproduction. Agree fixture imports with WS-2 before coding. Rebase onto BL-09 before landing regression and fix together. |
+| WS-2 · database tests | BL-09 · `ws/bl09-pg-harness` | `backend/test/integration/support/`, `backend/test/integration/schema.spec.ts`, `backend/jest*.cjs`, `backend/package.json`, `backend/package-lock.json`, `.github/workflows/ci.yml` | Publish setup/teardown interface first. Keep integration specs out of default Jest discovery. Land before WS-1. |
+| WS-3 · input reliability | BL-31 · `ws/bl31-keyboard` | `frontend/e2e/board.spec.ts` and `frontend/src/dragSensors.ts` | Reproduce on unchanged main first. Request `Board.tsx` separately if needed. Schedule exclusive host port 3000 for browser runs. |
+| WS-4 · proxy | BL-06 · `ws/bl06-nginx` | `frontend/nginx.conf` and a focused proxy test under `frontend/test/` | Use a separate Compose project and tag. Verify with docs enabled before BL-13 changes their default. |
 
----
+**Merge order.** Prioritize BL-31 to restore a trustworthy browser check. BL-09 and BL-06 can land in either order once all required checks pass. BL-29 follows BL-09, then BL-07 owns ordering across both services. WS-2 can expand coverage in separate specs after the harness lands. WS-4 takes BL-32 and BL-33 next. Triage dependency alerts immediately and queue lockfile changes behind the current writer. Stagger central docs through the coordinator before final review.
 
-## Open Decisions for the Maintainer
+**Later specializations.** WS-5 owns cross-stack editing and Board refactoring, WS-6 browser and component coverage, WS-7 archive queries and UI, WS-8 observability, WS-9 sync, WS-10 identity and access, WS-11 product discovery. Activate these streams as slots free up. WS-5 and WS-7 must serialize client API changes. WS-6 reserves individual specs with the feature owner. WS-8 waits for the bootstrap changes in BL-13.
 
-Before launching Phase 1–4 workstreams, confirm:
-1. **Release versioning:** Should Phase 0 + Phase 1 fixes target a patch release (`1.0.4`) or minor release (`1.1.0`)?
-2. **Auth strategy:** Is Flowboard staying a trusted-LAN / zero-auth workspace (with optional OIDC proxy in front), or is native user authentication planned on the roadmap?
-3. **Target Kubernetes deployment:** Should future K8s work keep targeting the single-node `lan-nodeport` (`10.15.10.4:30080`), or also add a TLS Ingress overlay?
+## How to read the queue
+
+- **P0** blocks release, **P1** targets the next increment, **P2** follows demonstrated need, **P3** is discovery. S fits a focused PR, M may need slices, L must be split before claiming. Sizes express uncertainty and scope, never delivery dates.
+- **After** lists required merges. A dash means no listed predecessor. Design decisions and shared files still need clearance. Only the first assignments above have proposed write sets. Later rows describe a queue per stream.
+- **Evidence** points to [audit IDs](AUDIT_REPORT.md). The last column is the minimum proof in addition to [verification and independent review](WORKTREE_WORKFLOW.md). A passing reproduction alone does not close an item.
+- Live ownership and blockers live in the tracking issue. Move a completed row to **Delivered** with its merge evidence. Keep IDs stable. Use one Markdown row per ID, comma-separated references and a dash for none. Run `make check-roadmap` after editing rows. The check validates references and cycles. Assignment, evidence quality and write conflicts need human or agent review.
+
+## Now · make saved work trustworthy
+
+| ID | Priority / size | Stream | After | Evidence | Outcome and acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BL-09 | P0 M | WS-2 | - | AUD-08 | Establish a repeatable HTTP + PostgreSQL 17 harness. Mirror the production pipe and prefix, reject shared DB targets, migrate twice, assert four seeds, revert/reapply on a disposable DB, test readiness and one 400, run via a dedicated command in CI. BL-37 covers the rest. |
+| BL-29 | P0 M | WS-1 | BL-09 | AUD-24 | Persist task changes. Cover unassigned → A → B → null, state A → B with occupied columns, combined edits and invalid relations. Assert response IDs and eager objects, independent GET, SQL rows, contiguous positions and rollback. Preserve untouched metadata and assignment-only client patches. |
+| BL-07 | P0 L | WS-1 | BL-29 | AUD-06 | Serialize all order writers. First agree a common lock order and re-read stale rows. Cover task create, edit, move, archive, restore, delete, state create/rename/reorder/delete and last-state races. Use independent connections and controlled overlap. Assert no lost tasks, no duplicate/gapped positions, one state minimum, archived migration and bounded completion. Diagnose existing bad positions before any separate repair migration. |
+| BL-31 | P0 M | WS-3 | - | AUD-26 | Isolate first keyboard movement after pickup. Distinguish application input loss from a test timing issue. Preserve focus, cancel, unequal heights and 20-frame checks. Require the full Chromium suite and ten consecutive runs of the keyboard cases without retries, sleeps or weaker assertions. |
+| BL-32 | P0 M | WS-4 | - | AUD-27 | Triage runtime advisories per package. Record advisory, installed path, exposure, fix and owner. Split backend and frontend upgrades. For each high/critical result supply a tested fix or maintainer-approved exception with reason and expiry. Compare full and production audits and rebuild affected images. |
+| BL-33 | P0 M | WS-4 | - | AUD-28 | Prove a safe upgrade from `kanban-data` and old DB settings. Document retaining or migrating data, rehearse backup/restore with populated Compose and disposable PVC fixtures, compare IDs, counts and order, test rollback. Choose a new immutable tag before publishing any changed images. |
+| BL-06 | P1 S | WS-4 | - | AUD-05 | Route API assets to Nest and retain static headers. Check Swagger JS/CSS content types and UI via Nginx, real hashed assets with CSP and frame protection, missing asset 404, SPA deep link and readiness. |
+| BL-30 | P1 M | WS-1 | BL-09 | AUD-25 | Reject null for non-nullable task, assignee and state fields while retaining omission and explicit unassignment/date clearing. Test HTTP 400 and unchanged rows. Agree date-only and integer input compatibility before tightening timestamp and move-index coercion. |
+| BL-08 | P1 S | WS-3 | BL-31 | AUD-07 | Catch rejected archive/delete promises once, show one error and leave editor retryable. Test failure, cancellation, retry and success. Keep existing inline create/edit errors and prevent duplicate toasts or unhandled rejections. |
+| BL-37 | P1 L | WS-2 | BL-09 | AUD-08 | Extend real HTTP tests by resource. Cover status codes, filter combinations, unknown fields, conflicts, reorder permutations, archived-only and mixed state migration, assignee removal, 204 deletes and failed transactions. Link BL-29 and BL-07 specs instead of duplicating them. |
+
+**Exit for the next release.** Close every P0 with evidence. Run the full CI suite, a clean install and a populated upgrade on the same candidate. Verify create → assign → move → archive → restore → reload through the proxy, compare saved order, and record rollback evidence. The maintainer decides scope and disposition of open P1s. No wider network exposure.
+
+## Next · make everyday use predictable
+
+| ID | Priority / size | Stream | After | Evidence | Outcome and acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BL-11 | P1 S | WS-1 | BL-09 | AUD-10, AUD-19 | Treat percent, underscore and backslash literally in parameterized search. Reject malformed or repeated archived flags with 400. Test omission, true, false and combined filters against PostgreSQL. |
+| BL-12 | P1 M | WS-1 | BL-09 | AUD-14 | Separate enum metadata from TLS configuration. Check schema diff for `task_priority_enum` churn. When TLS is enabled, verify a trusted CA succeeds and an untrusted certificate fails by default. Document configuration and upgrade impact. |
+| BL-13 | P1 M | WS-1 | BL-06, BL-09 | AUD-13 | Return sanitized 503 on DB failure for health and ready, keep live independent, verify recovery. Separately gate Swagger UI and schema in production with a documented override. Test both modes through Compose. |
+| BL-14 | P1 S | WS-3 | BL-31 | AUD-11 | Keep desktop filters on one row. At 390×844 and tablet width all filters and reset must be reachable without page overflow. Recheck board-only horizontal scrolling and keyboard moves. |
+| BL-15 | P1 S | WS-3 | - | AUD-12 | Use the viewer's calendar day for overdue badges. Test yesterday, today, tomorrow and completed tasks near midnight in zones on both sides of UTC. |
+| BL-16 | P1 M | WS-3 | BL-08 | AUD-15 | Trap and restore focus, label dialogs uniquely, support Escape and safe initial focus. Replace native confirmations in Board, TaskForm, Archive and Managers. Test nested cancellation, focus return and one submit by keyboard. |
+| BL-17 | P2 M | WS-3 | BL-16 | AUD-15, AUD-23 | Include archived effects in removal warnings and signal missing counts. Avoid loading active tasks on Archive until needed. Sync clean rows on refetch without overwriting dirty inputs. Test loading, failed queries, cancel and retry. |
+| BL-10 | P1 M | WS-5 | BL-07, BL-16 | AUD-09 | Let teams mark terminal columns. API first, optional boolean on create/update, default false on create and preserve on omitted update. Test true → false, rename and existing Done. Then update API client and manager with a visible toggle, reserving Managers separately from BL-17. Verify overdue badges after reload. |
+| BL-19 | P2 M | WS-6 | BL-16 | AUD-08 | Extend component tests for editor, Archive search/restore/delete, managers, migration dialog and toast lifetime. Add browser CRUD and archive paths. Label stubbed HTTP and retain separate real-stack smoke evidence. |
+| BL-18 | P2 M | WS-5 | BL-08, BL-19 | AUD-20 | Extract filters, mutations and drag lifecycle in separate behavior-preserving reviews. Demonstrate URL filters, disabled dragging, assignment-only requests, rollback and focus via unit and browser tests after each slice. |
+| BL-35 | P1 M | WS-2 | BL-09 | AUD-16, AUD-21, AUD-29 | Check protection settings with the maintainer, require current PR checks and independent approval where available. Demonstrate a failed check and stale review block integration. Close lint/format gaps around tests and config in separate changes. Document remaining manual gates. |
+| BL-36 | P1 M | WS-5 | BL-29 | AUD-30 | Define stale-edit behavior before live sync. Test two sessions editing different fields and the same field. Preserve unrelated edits, surface conflicts without discarding drafts, and document compatibility for older clients. |
+
+**Exit for feature expansion.** Demonstrate the task lifecycle by keyboard and on a narrow screen, error recovery with unsaved edits, correct local dates and configurable completion. Review the observed workload and user feedback before funding scale changes.
+
+## Later · scale and operations
+
+| ID | Priority / size | Stream | After | Evidence | Outcome and acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BL-21 | P2 L | WS-7 | BL-11, BL-17 | AUD-17, AUD-23 | Measure archive payload and latency first. Design bounded server search with stable tie-breaks and backwards-compatible list responses. Test page boundaries, debounce, stale responses, cache keys and restoring the last item. Preserve the full active board. |
+| BL-22 | P2 M | WS-1 | BL-07 | AUD-17 | Profile reorder SQL. Compare query counts and latency at documented sizes before/after batching. Keep concurrency, rollback, timestamps and archived-row checks passing. Defer if gains are negligible. |
+| BL-23 | P2 S | WS-1 | BL-37 | AUD-18 | Validate a client/proxy need for a DELETE query fallback. If justified, preserve body compatibility and reject conflicting destinations. Test both routes, UUID errors and unchanged migration rules. |
+| BL-24 | P2 M | WS-8 | BL-13 | AUD-18 | Trace a failed request across logs using a request ID, redact sensitive data and measure overhead. Decide metrics exposure and rate limits separately with trusted proxy and health-probe tests. |
+| BL-25 | P2 L | WS-4 | BL-33 | AUD-18, AUD-28 | Start with tested backup failure handling, retention, off-node storage and timed restore. Consider automated scheduling, TLS ingress, disruption budgets and a migration Job as separate decisions. Verify Restricted PSS, policies, ports and one Recreate backend until migration ownership changes. |
+
+## Explore · product decisions, no implementation commitment
+
+| ID | Priority / size | Stream | After | Evidence | Outcome and acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BL-34 | P3 S | WS-11 | - | AUD-22 | Can people distinguish two assignees with the same name? Test two identities through assignment and filtering. Decide whether a disambiguator helps. Preserve existing duplicates pending a decision. |
+| BL-26 | P3 L | WS-9 | BL-07, BL-36 | AUD-30 | Do users need fresher boards? Compare refresh, polling, SSE and WebSockets with two clients. Measure convergence and reconnect behavior, preserve snapshots and stale-drop cancellation. |
+| BL-27 | P3 L | WS-10 | - | AUD-29 | Before any broader exposure, define trust boundary, identity, roles and direct API access. Compare proxy SSO and native sessions. Require denied anonymous reads/writes, revocation, recovery and rollout tests before changing scope. |
+| BL-28 | P3 L | WS-11 | - | - | Interview users about bottlenecks. Trial one hypothesis at a time, starting with advisory WIP limits and measuring blocked work. Evaluate labels, checklists, shortcuts, Markdown and history independently. Multiple boards require an isolation and access model first. |
+
+For BL-28, choose a single experiment from observed user friction. Assign a new backlog ID and test budget before implementation.
+
+| Signal from users | Smallest experiment | Evidence to collect |
+| --- | --- | --- |
+| Too many tasks started | Advisory column limit | Compare work age and completions, check override needs before enforcing a hard limit. |
+| Hard to find related work | One label filter | Time a retrieval task and confirm combined filters still disable drag. |
+| Repeated steps missed | Flat checklist | Count missed steps and test archive/restore fidelity before considering subtasks. |
+| Need richer descriptions | Preview a limited Markdown subset | Compare comprehension and review rendering safety before accepting new markup. |
+| Frequent mouse-only actions | Shortcut for search | Test keyboard discovery, text inputs, dialogs and drag key conflicts. |
+| Unclear who changed what | Read-only task activity prototype | Check whether people can reconstruct an edit. Decide attribution and retention first. |
+| Teams need separate workspaces | Map access and data boundaries | Obtain an explicit product scope decision and define cross-board isolation tests before a schema proposal. |
+
+The maintainer records release version before tagging, access model before broader deployment and LAN versus ingress before changing the overlay. Keep NodePort 30080, one workspace and no public access meanwhile. For each experiment, record who benefits, the observed problem, a success measure and a ship, revise or stop decision before allocating implementation IDs.
+
+## Delivered
+
+| ID | Priority / size | Stream | After | Evidence | Outcome and acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BL-01 | DONE | Core | - | AUD-01, AUD-20 | `4a642cb` removed four orphan modules and restored the frontend build. |
+| BL-02 | DONE | Core | - | AUD-02 | `4a642cb` fixed backend flat config and lint coverage for src and test. |
+| BL-03 | DONE | Core | - | AUD-03 | `4a642cb` cleared frontend source lint warnings. |
+| BL-04 | DONE | Core | - | AUD-16 | `4a642cb` aligned names and defaults and removed stray files. Existing installation upgrades remain in BL-33. |
+| BL-05 | DONE | Core | - | AUD-04 | `4a642cb` added Actions checks for main pushes and PRs targeting main. |
+| BL-20 | DONE | Core | - | AUD-21 | `4a642cb` added the root Makefile. |

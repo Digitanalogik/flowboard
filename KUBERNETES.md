@@ -58,6 +58,12 @@ The manifests assume:
 
 If `kubectl get storageclass` shows no `(default)` class, add `storageClassName` under `volumeClaimTemplates[].spec` in an environment overlay before applying. Do not delete or recreate a PVC merely to change storage settings.
 
+## Upgrade boundary
+
+The commands below describe the pinned 1.0.3 configuration. Do not rebuild an existing release tag from changed sources. Choose a new tag and update every image reference together before publishing. The [release gates](docs/ROADMAP_BACKLOG.md) track outstanding verification.
+
+For an existing PVC provisioned with the former `kanban` database and `kanban_app` role, preserve the matching configuration and credentials until a backed-up upgrade has been rehearsed. Changing ConfigMap defaults does not migrate stored records. Verify restore, row counts, order and rollback in an isolated environment first (BL-33).
+
 ## 1. Build immutable application images
 
 Run from the repository root. The exact image names and tags must match the overlay.

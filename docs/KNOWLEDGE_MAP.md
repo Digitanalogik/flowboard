@@ -1,7 +1,7 @@
 # Flowboard Knowledge Map
 
 > Living technical reference for the Flowboard Kanban codebase.
-> Last mapped: **2026-12-30** at commit `77d9006` (version `1.0.3`).
+> Last mapped: **2026-12-30** at commit `4a642cb` (packages at `1.0.3`). See [observed failures](AUDIT_REPORT.md) for exceptions to the intended API behavior.
 
 ---
 
@@ -146,7 +146,7 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 | `GET /api/tasks` | Query: `stateId?`, `assigneeId?` (UUID or `'unassigned'`), `priority?`, `search?` (max 200), `archived?` (`true`/`false`) | `200 Task[]` | Active sorted by `state.position ASC, task.position ASC, created_at ASC`. Archived sorted by `archived_at DESC, task.position ASC, created_at ASC`. No pagination |
 | `GET /api/tasks/:id` | UUID param | `200 Task` | `404` missing |
 | `POST /api/tasks` | `{ title (1..200), description? (<=20000), stateId, assigneeId?, priority, dueDate? }` | `201 Task` | Transactional; validates state & assignee (`400`); appends to end of column |
-| `PATCH /api/tasks/:id` | Partial `CreateTaskDto` | `200 Task` | Transactional; if active task changes `stateId`, appends to destination & renumbers old column |
+| `PATCH /api/tasks/:id` | Partial `CreateTaskDto` | `200 Task` | Intended to append on state change and renumber source. Eager relations can prevent FK changes persisting (AUD-24) |
 | `PATCH /api/tasks/:id/move` | `{ stateId: uuid, targetIndex: int >= 0 }` | `200 Task` | Transactional; rejects archived tasks (`400`), unknown state (`400`), out-of-bounds `targetIndex` (`400`); renumbers destination & source |
 | `POST /api/tasks/:id/archive` | UUID param | `201 Task` | Transactional; idempotent if already archived; sets `archivedAt = now()` and renumbers source column |
 | `POST /api/tasks/:id/restore` | UUID param | `201 Task` | Transactional; idempotent if active; appends to task's `stateId` (or first state fallback) and clears `archivedAt` |
@@ -226,6 +226,8 @@ This is the most intricate subsystem in the repository and has strong test cover
 ---
 
 ## 6. Testing & Quality Map
+
+`make verify` includes `make check-roadmap` (a dependency-free Node script checking backlog references and audit coverage), package formatting, lint, builds, unit/component tests and Compose config. CI adds Playwright and Kustomize rendering. The [audit](AUDIT_REPORT.md) separates local results, one-off PostgreSQL and Compose probes from committed tests. The counts below describe coverage, not passing results.
 
 | Layer | Runner & Location | Count | What It Verifies | Gaps |
 | --- | --- | --- | --- | --- |

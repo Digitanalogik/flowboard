@@ -1,5 +1,15 @@
 # Flowboard changes
 
+## [Unreleased]
+
+- Rebrand packages (`flowboard-backend`, `flowboard-frontend`), default database/volume names (`flowboard`, `flowboard_app`, `flowboard-data`), and container image prefix (`localhost/digitanalogik`).
+- Restore green frontend production build and zero-warning backend/frontend ESLint checks; remove orphaned refactoring files, legacy `.eslintignore` files, and stray `frontend/test-file.ts`.
+- Add GitHub Actions CI pipeline (`.github/workflows/ci.yml`) and root `Makefile` (`make verify`).
+- Add AI agent instructions (`AGENTS.md`), system knowledge map (`docs/KNOWLEDGE_MAP.md`), full codebase audit (`docs/AUDIT_REPORT.md`), phased roadmap/backlog (`docs/ROADMAP_BACKLOG.md`), and parallel Git worktree & independent review workflow (`docs/WORKTREE_WORKFLOW.md`).
+- Record PostgreSQL task-update and ordering failures, browser reliability and proxy findings. Define release criteria, workstream reservations and independent review handoffs in GitHub templates.
+- Check backlog dependencies and audit coverage with `make check-roadmap`, `make verify` and CI. Ignore database dumps and browser test artifacts.
+- Document Antigravity (`agy`) terminal sandbox boundaries, permissive session options, and fallback handoffs in `AGENTS.md`, `docs/WORKTREE_WORKFLOW.md`, and `.agents/skills/worktree-ops/SKILL.md`.
+
 ## 1.0.3 — 2026-10-01
 
 - Keep one pointer-following DragOverlay and a projected destination placeholder. Release places the card immediately, without a misleading flight back to its source.
