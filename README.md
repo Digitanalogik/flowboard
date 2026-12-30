@@ -22,7 +22,7 @@ export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, and Swagger UI at <http://localhost:8080/api/docs> (note: DTO schemas are currently empty until `BL-39` lands, and proxied `/api/docs` assets return `404` until `BL-06` lands).
+Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, Swagger UI at <http://localhost:8080/api/docs>, and the OpenAPI 3.1 document at <http://localhost:8080/api/docs-json>. Use the backend URL for Swagger UI while proxied assets return `404` (`BL-06`).
 
 The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration idempotently seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 
@@ -109,6 +109,8 @@ Open <http://localhost:3000> (Vite proxies `/api` to `http://localhost:8080`).
 ## Builds and verification
 
 From the repository root, run `make install` and `make verify` (roadmap/audit consistency via `make check-roadmap`, Prettier checks, ESLint, backend/frontend builds, mocked Jest + Vitest unit/component tests, and sandbox-safe Compose syntax validation). Prettier and ESLint cover source, tests, E2E specs, HTML, configs, and root scripts. CI additionally runs Playwright Chromium E2E tests, Kustomize manifest validation, and real PostgreSQL 19 integration tests against a disposable database (`BL-09`); `BL-38` adds real-stack Compose `smoke-test.sh` execution in CI.
+
+Run `make openapi-check` or `cd backend && npm run openapi:check` for the same contract check used by `make verify` and backend CI. This builds the backend, fetches `/api/docs-json` from Nest on an ephemeral loopback port, and checks all 20 operations. It compares request and response schemas with the compiled DTOs and [frontend types](frontend/src/types.ts), including optional fields, nullable values, nested objects, and priority literals. Only backend dependencies are required. The check leaves TypeORM disconnected.
 
 For Chromium drag-and-drop and layout verification (HTTP stubbed), use the default port only when it is reserved, or pass the assigned worktree slot:
 

@@ -10,28 +10,55 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
-import { CreateAssigneeDto, UpdateAssigneeDto } from './assignees.dto';
+import {
+  ApiTags,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiNoContentResponse,
+} from '@nestjs/swagger';
+import { ApiBadRequest, ApiResourceId, ApiConflict } from '../responses.dto';
+import {
+  AssigneeResponseDto,
+  CreateAssigneeDto,
+  UpdateAssigneeDto,
+} from './assignees.dto';
 import { AssigneesService } from './assignees.service';
 
 @ApiTags('assignees')
 @Controller('assignees')
 export class AssigneesController {
   constructor(private readonly service: AssigneesService) {}
-  @Get() findAll() {
-    return this.service.findAll();
+
+  @Get()
+  @ApiOkResponse({ type: [AssigneeResponseDto] })
+  async findAll() {
+    return (await this.service.findAll()).map(AssigneeResponseDto.from);
   }
-  @Post() create(@Body() dto: CreateAssigneeDto) {
-    return this.service.create(dto);
+
+  @Post()
+  @ApiBadRequest()
+  @ApiConflict()
+  @ApiCreatedResponse({ type: AssigneeResponseDto })
+  async create(@Body() dto: CreateAssigneeDto) {
+    return AssigneeResponseDto.from(await this.service.create(dto));
   }
-  @Patch(':id') update(
+
+  @Patch(':id')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiOkResponse({ type: AssigneeResponseDto })
+  async update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateAssigneeDto
   ) {
-    return this.service.update(id, dto);
+    return AssigneeResponseDto.from(await this.service.update(id, dto));
   }
+
   @Delete(':id')
+  @ApiResourceId()
+  @ApiConflict()
   @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
   remove(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.service.remove(id);
   }

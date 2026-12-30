@@ -11,8 +11,15 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
 import {
+  ApiTags,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiNoContentResponse,
+} from '@nestjs/swagger';
+import { ApiBadRequest, ApiResourceId, ApiConflict } from '../responses.dto';
+import {
+  TaskResponseDto,
   CreateTaskDto,
   MoveTaskDto,
   TaskQueryDto,
@@ -24,35 +31,72 @@ import { TasksService } from './tasks.service';
 @Controller('tasks')
 export class TasksController {
   constructor(private readonly service: TasksService) {}
-  @Get() findAll(@Query() query: TaskQueryDto) {
-    return this.service.findAll(query);
+
+  @Get()
+  @ApiBadRequest()
+  @ApiOkResponse({ type: [TaskResponseDto] })
+  async findAll(@Query() query: TaskQueryDto) {
+    return (await this.service.findAll(query)).map(TaskResponseDto.from);
   }
-  @Get(':id') findOne(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.service.findOne(id);
+
+  @Get(':id')
+  @ApiResourceId()
+  @ApiOkResponse({ type: TaskResponseDto })
+  async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
+    return TaskResponseDto.from(await this.service.findOne(id));
   }
-  @Post() create(@Body() dto: CreateTaskDto) {
-    return this.service.create(dto);
+
+  @Post()
+  @ApiBadRequest()
+  @ApiConflict()
+  @ApiCreatedResponse({ type: TaskResponseDto })
+  async create(@Body() dto: CreateTaskDto) {
+    return TaskResponseDto.from(await this.service.create(dto));
   }
-  @Patch(':id') update(
+
+  @Patch(':id')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiOkResponse({ type: TaskResponseDto })
+  async update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateTaskDto
   ) {
-    return this.service.update(id, dto);
+    return TaskResponseDto.from(await this.service.update(id, dto));
   }
-  @Patch(':id/move') move(
+
+  @Patch(':id/move')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiOkResponse({ type: TaskResponseDto })
+  async move(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: MoveTaskDto
   ) {
-    return this.service.move(id, dto);
+    return TaskResponseDto.from(await this.service.move(id, dto));
   }
-  @Post(':id/archive') archive(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.service.archive(id);
+
+  @Post(':id/archive')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiCreatedResponse({ type: TaskResponseDto })
+  async archive(@Param('id', new ParseUUIDPipe()) id: string) {
+    return TaskResponseDto.from(await this.service.archive(id));
   }
-  @Post(':id/restore') restore(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.service.restore(id);
+
+  @Post(':id/restore')
+  @ApiResourceId()
+  @ApiConflict()
+  @ApiCreatedResponse({ type: TaskResponseDto })
+  async restore(@Param('id', new ParseUUIDPipe()) id: string) {
+    return TaskResponseDto.from(await this.service.restore(id));
   }
+
   @Delete(':id')
+  @ApiResourceId()
+  @ApiConflict()
   @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
   remove(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.service.remove(id);
   }

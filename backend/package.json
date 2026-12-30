@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "build": "nest build",
+    "openapi:check": "npm run build && node --test ../scripts/check-openapi.test.mjs",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "migration:run": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run",

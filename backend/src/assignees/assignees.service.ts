@@ -22,10 +22,17 @@ export class AssigneesService {
   }
 
   async update(id: string, dto: UpdateAssigneeDto): Promise<Assignee> {
-    const person = await this.assignees.findOneBy({ id });
-    if (!person) throw new NotFoundException('Assignee not found');
-    Object.assign(person, dto);
-    return this.assignees.save(person);
+    return this.dataSource.transaction(async manager => {
+      const people = manager.getRepository(Assignee);
+      const changes: UpdateAssigneeDto = {};
+      if (dto.name !== undefined) changes.name = dto.name;
+      if (dto.avatarColor !== undefined) changes.avatarColor = dto.avatarColor;
+      if (Object.keys(changes).length) await people.update({ id }, changes);
+
+      const person = await people.findOneBy({ id });
+      if (!person) throw new NotFoundException('Assignee not found');
+      return person;
+    });
   }
 
   async remove(id: string): Promise<void> {

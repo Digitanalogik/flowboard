@@ -29,18 +29,42 @@ export interface Task {
   priority: Priority;
   dueDate: string | null;
   position: number;
+  version: number;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface StateInput {
+  name: string;
+  color: string;
+}
+
+export interface ReorderStatesInput {
+  stateIds: string[];
+}
+
+export interface DeleteStateInput {
+  moveTasksToStateId?: string;
+}
+
+export interface AssigneeInput {
+  name: string;
+  avatarColor?: string;
+}
+
+export interface MoveTaskInput {
+  stateId: string;
+  targetIndex: number;
+}
+
 export interface TaskInput {
   title: string;
-  description: string;
+  description?: string;
   stateId: string;
-  assigneeId: string | null;
+  assigneeId?: string | null;
   priority: Priority;
-  dueDate: string | null;
+  dueDate?: string | null;
 }
 
 export interface Filters {
