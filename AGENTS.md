@@ -145,7 +145,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 
 ### Database, Migrations & Write Semantics
 
-1. **Never enable `synchronize: true`.** All schema changes must be committed TypeORM migrations registered in `backend/src/database/data-source.ts` and verified to remain backward-compatible with the prior release binary during rollouts/rollbacks (`BL-07`, `BL-33`).
+1. **Never enable `synchronize: true`.** All schema changes must be committed TypeORM migrations registered in `backend/src/database/data-source.ts` and verified to remain backward-compatible with the prior release binary during rollouts/rollbacks (`BL-07`).
 2. **Never call `repository.save(loadedEntity)` for partial updates (`PATCH`, `archive`, `restore`).**
    - `Task` has `eager: true` on `state` and `assignee`; saving scalar FK edits alongside loaded relation objects silently drops FK updates (`AUD-24`).
    - Worse, under PostgreSQL `READ COMMITTED`, TypeORM's internal diff `SELECT` inside `save()` compares stale in-memory fields against concurrent commits and **overwrites unrelated columns** (`AUD-31`).
@@ -178,7 +178,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 
 1. **Port & immutable tag contract:** Frontend `3000`, Backend `8080`, PostgreSQL `5432`, LAN NodePort `30080`. Never mutate an existing release tag (`1.0.4`); bump tags atomically across packages, Compose, Kustomize, and `CHANGELOG.md`.
 2. **Restricted PSS & Compose parity:** Keep all workloads compliant with `pod-security.kubernetes.io/enforce: restricted` (non-root, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `readOnlyRootFilesystem: true`, `RuntimeDefault` seccomp, `automountServiceAccountToken: false`) and mirror read-only/dropped-capability constraints in `compose.yaml` (`BL-38`).
-3. **Single-replica migration rule & atomic restore:** Keep `flowboard-backend` at `replicas: 1` with `strategy: Recreate` while migrations run in its init container. Database restores MUST run with `pg_restore --single-transaction --exit-on-error` (`-1 -e`, `BL-33`). Never commit `.env`, `kubernetes/secret.yaml`, or `.dump` files.
+3. **Single-replica migration rule & atomic restore:** Keep `flowboard-backend` at `replicas: 1` with `strategy: Recreate` while migrations run in its init container. Database restores MUST run with `pg_restore --single-transaction --exit-on-error` (`-1 -e`, `BL-25`). Never commit `.env`, `kubernetes/secret.yaml`, or `.dump` files.
 
 ---
 

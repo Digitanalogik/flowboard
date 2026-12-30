@@ -12,7 +12,7 @@ Read the [evidence register](docs/AUDIT_REPORT.md) and [wave delivery plan](docs
 
 Use Docker Engine with Compose v2 or newer. **Flowboard currently has no authentication (`AUD-29`)** and publishes the default frontend port on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) is completed.
 
-**Existing installations** using legacy `kanban-data` volumes or `kanban` / `kanban_app` database defaults must back up and stop before upgrading; switching volume/DB defaults without migrating records will mount an empty board or fail authentication (`AUD-28`, `AUD-38`, tracked in `BL-33`).
+**Fresh installs only (`BL-33`):** no legacy `kanban`-era installation is supported — there are no `kanban-data` volumes, `kanban` / `kanban_app` databases, or PostgreSQL 17 data directories to upgrade. Wipe disposable state (`docker compose down -v`, or delete the StatefulSet PVCs) and let the committed migrations build a clean schema (`AUD-28`, `AUD-38`).
 
 For a fresh local evaluation, use a throwaway development image tag and bind the frontend to loopback:
 
@@ -24,7 +24,7 @@ docker compose up --build
 
 Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, health at <http://localhost:8080/api/health>, and the OpenAPI 3.1 document at <http://localhost:8080/api/docs-json>. Swagger UI is served through the same-origin Nginx proxy at <http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets (`BL-06`); the backend URL also works directly.
 
-The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration idempotently seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
+The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 
 Stop the stack with `docker compose down`. The named `flowboard-data` volume preserves data across restarts; pass `docker compose down -v` only when intentionally wiping disposable local data.
 
@@ -166,6 +166,6 @@ preflight check asserts the exact `Access-Control-Allow-Origin`):
 
 Today (`1.0.3` / `4a642cb`), Flowboard operates as a **single trusted-LAN workspace** without authentication, server-paginated archives, or live multi-client push. The [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages Flowboard's evolution deliberately:
 
-1. **Waves 0–1:** Verification harnesses (`BL-35`, `BL-38`, `BL-09`, `BL-39`), PostgreSQL partial-`PATCH` and ordering integrity (`BL-29`, `BL-07`), keyboard/drop-lane stability (`BL-31`, `BL-40`), and safe `kanban` → `flowboard` upgrades (`BL-33`).
+1. **Waves 0–1:** Verification harnesses (`BL-35`, `BL-38`, `BL-09`, `BL-39`), PostgreSQL partial-`PATCH` and ordering integrity (`BL-29`, `BL-07`), keyboard/drop-lane stability (`BL-31`, `BL-40`), and the fresh-install clean slate with all legacy support removed (`BL-33`).
 2. **Waves 2–3:** Multi-device accessibility from smartphones and `1024×600` palmbooks to desktops (`BL-14`–`BL-18`, `BL-41`), configurable completion columns (`BL-10`), paginated archives and 500+ task DOM optimization (`BL-21`, `BL-22`), correlation-ID observability (`BL-24`), and non-superuser K8s DB operations (`BL-25`).
 3. **Wave 4 (Public-Internet, M2M & Platform Horizon):** Hardened TLS/Ingress + rate limiting (`BL-42`), OIDC/session AuthN + default-deny RBAC (`BL-27`), scoped server-to-server M2M API tokens over OpenAPI 3.1 (`BL-43`), lightweight SSE/polling sync (`BL-26`), and a PostgreSQL Row-Level Security multi-workspace seam (`BL-44`) enabling future multi-project task management.

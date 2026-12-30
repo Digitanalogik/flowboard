@@ -58,15 +58,13 @@ The manifests assume:
 
 If `kubectl get storageclass` shows no `(default)` class, add `storageClassName` under `volumeClaimTemplates[].spec` in an environment overlay before applying. Do not delete or recreate a PVC merely to change storage settings.
 
-## Upgrade boundary & legacy `kanban` PVC caveat
+## Fresh-install policy & immutable tags
 
 The commands below describe the pinned `1.0.4` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.5`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
 
-**Critical upgrade warning (`AUD-28`, `AUD-38`):**
+**Fresh installs only (`BL-33`, `AUD-28`, `AUD-38`):** Flowboard supports no legacy installation — there are no `kanban-data` volumes, `kanban` / `kanban_app` credentials, or PostgreSQL 17 `PGDATA` directories to upgrade. If a cluster still carries pre-rebrand StatefulSets, PVCs, or `PGDATA` volumes, delete them (the StatefulSet plus its PVCs, or the whole namespace) so the next apply provisions a fresh volume: the Postgres entrypoint then runs `initdb` and the `database-migration` init container builds the current schema from scratch. Never rebind an old volume: `StatefulSet` `selector` and `volumeClaimTemplates` are immutable, and an already-initialized `PGDATA` skips entrypoint role/database creation while `pg_isready` still reports `Ready`, stranding the migration init container (`AUD-38`).
 
-1. Kubernetes `StatefulSet` `selector` and `volumeClaimTemplates` are immutable—applying renamed `flowboard-database` manifests alongside an older `kanban-database` PVC provisions a **new blank PVC** unless data is explicitly backed up and restored.
-2. Rebinding an already-initialized `PGDATA` volume into `postgres:19-alpine` with changed `DB_NAME=flowboard` / `DB_USER=flowboard_app` causes the Postgres container entrypoint to **skip `initdb` and skip creating the new user/database** (and existing PostgreSQL 17 data directories are not reusable on PostgreSQL 19 without `pg_dump` → fresh-PVC `pg_restore`), while `pg_isready` still reports the Pod `Ready`—stranding `flowboard-backend`'s migration init container in `Init:CrashLoopBackOff`. Preserve legacy ConfigMap/Secret credentials or perform a verified `pg_dump` → fresh-PVC `pg_restore` migration rehearsed in `BL-33`.
-3. Note also that binding `POSTGRES_USER` directly to `DB_USER` (`flowboard_app`) currently grants `flowboard_app` PostgreSQL superuser privileges (`rolsuper=true`); `BL-25` tracks separating the bootstrap admin secret from a least-privilege `NOSUPERUSER NOBYPASSRLS` application role.
+> Binding `POSTGRES_USER` directly to `DB_USER` (`flowboard_app`) currently grants it PostgreSQL superuser privileges (`rolsuper=true`); `BL-25` tracks separating the bootstrap admin secret from a least-privilege `NOSUPERUSER NOBYPASSRLS` application role.
 
 ## 1. Build immutable application images
 
@@ -185,7 +183,7 @@ kubectl -n flowboard describe pvc database-data-flowboard-database-0
 Common discriminators:
 
 - `ImagePullBackOff`: imported image name/tag does not exactly match, or it was not imported on the scheduled node.
-- backend init container retries: PostgreSQL is not ready, the Secret is missing, legacy `PGDATA` lacks the configured `DB_USER`/`DB_NAME`, or NetworkPolicy/DNS/storage is failing.
+- backend init container retries: PostgreSQL is not ready, the Secret is missing, or NetworkPolicy/DNS/storage is failing.
 - PVC `Pending`: no compatible default StorageClass or provisioner.
 - frontend `502`: Nginx cannot resolve/reach the backend Service; inspect EndpointSlices and NetworkPolicies.
 - GET works but browser POST fails: check exact `Origin`, CORS value and the explicit `:30080` port.

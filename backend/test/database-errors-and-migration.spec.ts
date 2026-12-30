@@ -12,7 +12,7 @@ import {
   sortUniqueIds,
   translateDatabaseError,
 } from '../src/common';
-import { OrderingConstraintsAndTaskVersion1740000000000 } from '../src/database/migrations/1740000000000-OrderingConstraintsAndTaskVersion';
+import { InitialSchema1710000000000 } from '../src/database/migrations/1710000000000-InitialSchema';
 
 function makeQueryFailedError(driverError: {
   code?: string;
@@ -149,121 +149,33 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
   });
 });
 
-describe('OrderingConstraintsAndTaskVersion migration', () => {
-  it('diagnoses invalid negative and duplicate rows before running DDL', async () => {
-    const migration = new OrderingConstraintsAndTaskVersion1740000000000();
-    const query = jest
-      .fn()
-      .mockResolvedValueOnce([{ id: 'st-neg', name: 'Bad', position: -1 }])
-      .mockResolvedValueOnce([{ position: 0, count: 2, ids: ['st-1', 'st-2'] }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 't-neg', state_id: 'st-1', position: -2 }])
-      .mockResolvedValueOnce([
-        { state_id: 'st-1', position: 1, count: 2, ids: ['t-1', 't-2'] },
-      ])
-      .mockResolvedValueOnce([]);
-
-    await expect(
-      migration.up({ query } as unknown as QueryRunner)
-    ).rejects.toThrow(/Cannot apply ordering constraints/);
-
-    // Only the 6 diagnostic queries ran; zero ALTER TABLE DDL ran
-    expect(query).toHaveBeenCalledTimes(6);
-  });
-
-  it('rejects noncontiguous workflow_states and active tasks positions before DDL', async () => {
-    const migration = new OrderingConstraintsAndTaskVersion1740000000000();
-    const query = jest
-      .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          count: 2,
-          min_position: 0,
-          max_position: 2,
-          distinct_positions: 2,
-          positions: [0, 2],
-        },
-      ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          state_id: 'st-1',
-          count: 2,
-          min_position: 0,
-          max_position: 2,
-          distinct_positions: 2,
-          positions: [0, 2],
-        },
-      ]);
-
-    await expect(
-      migration.up({ query } as unknown as QueryRunner)
-    ).rejects.toThrow(
-      /workflow_states positions are noncontiguous[\s\S]*active tasks have noncontiguous positions/
-    );
-
-    expect(query).toHaveBeenCalledTimes(6);
-  });
-
-  it('applies constraints cleanly when diagnostics pass and reverts all DDL in down()', async () => {
-    const migration = new OrderingConstraintsAndTaskVersion1740000000000();
+describe('InitialSchema fresh-baseline migration', () => {
+  it('creates the complete schema inline without pgcrypto or legacy-data diagnostics', async () => {
+    const migration = new InitialSchema1710000000000();
     const upQueries: string[] = [];
-    const upRunner = {
+    const runner = {
       query: jest.fn(async (sql: string) => {
         upQueries.push(sql.replace(/\s+/g, ' ').trim());
         return [];
       }),
     } as unknown as QueryRunner;
 
-    await migration.up(upRunner);
-    expect(
-      upQueries.some(sql =>
-        sql.includes('ADD COLUMN "version" integer NOT NULL DEFAULT 1')
-      )
-    ).toBe(true);
-    expect(
-      upQueries.some(sql =>
-        sql.includes('ADD COLUMN "active_position" integer GENERATED ALWAYS AS')
-      )
-    ).toBe(true);
-    expect(
-      upQueries.some(sql =>
-        sql.includes(
-          'UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED'
-        )
-      )
-    ).toBe(true);
-    expect(
-      upQueries.some(sql =>
-        sql.includes('UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED')
-      )
-    ).toBe(true);
+    await migration.up(runner);
 
-    const downQueries: string[] = [];
-    const downRunner = {
-      query: jest.fn(async (sql: string) => {
-        downQueries.push(sql.replace(/\s+/g, ' ').trim());
-        return [];
-      }),
-    } as unknown as QueryRunner;
-    await migration.down(downRunner);
-    expect(
-      downQueries.some(sql =>
-        sql.includes(
-          'DROP CONSTRAINT IF EXISTS "uq_tasks_state_active_position"'
-        )
-      )
-    ).toBe(true);
-    expect(
-      downQueries.some(sql =>
-        sql.includes('DROP COLUMN IF EXISTS "active_position"')
-      )
-    ).toBe(true);
-    expect(
-      downQueries.some(sql => sql.includes('DROP COLUMN IF EXISTS "version"'))
-    ).toBe(true);
+    const ddl = upQueries.join(' ');
+    expect(ddl).not.toContain('pgcrypto');
+    expect(ddl).toContain('CREATE TYPE "task_priority_enum"');
+    expect(ddl).toContain('"version" integer NOT NULL DEFAULT 1');
+    expect(ddl).toContain(
+      'GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED'
+    );
+    expect(ddl).toContain(
+      '"uq_tasks_state_active_position" UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED'
+    );
+    expect(ddl).toContain(
+      '"uq_workflow_states_position" UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED'
+    );
+    // Fresh installs carry no legacy rows to diagnose: zero SELECT probes run.
+    expect(upQueries.some(sql => sql.startsWith('SELECT'))).toBe(false);
   });
 });
