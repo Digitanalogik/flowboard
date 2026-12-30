@@ -30,7 +30,13 @@ import {
   BoardKeyboardSensor,
 } from '../dragSensors';
 import { filterTasks } from '../filterTasks';
-import type { Filters, Task, TaskInput } from '../types';
+import type {
+  Assignee,
+  Filters,
+  Task,
+  UpdateTaskInput,
+  WorkflowState,
+} from '../types';
 import { KanbanColumn } from '../components/KanbanColumn';
 import { Modal } from '../components/Modal';
 import { TaskCardPreview } from '../components/TaskCard';
@@ -272,7 +278,7 @@ export function Board({
     },
   });
   const update = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: TaskInput }) =>
+    mutationFn: ({ id, input }: { id: string; input: UpdateTaskInput }) =>
       api.updateTask(id, input),
     onSuccess: async () => {
       await refresh();
@@ -670,46 +676,90 @@ export function Board({
           onClose={() => setEditor(null)}
           wide
         >
-          <TaskForm
-            task={editor.task}
-            defaultStateId={editor.stateId}
-            states={states}
-            assignees={assignees}
-            busy={
-              create.isPending ||
-              update.isPending ||
-              archive.isPending ||
-              remove.isPending
-            }
-            onCancel={() => setEditor(null)}
-            onSubmit={async input => {
-              editor.task
-                ? await update.mutateAsync({ id: editor.task.id, input })
-                : await create.mutateAsync(input);
-            }}
-            onArchive={
-              editor.task
-                ? async () => {
-                    const taskId = editor.task?.id;
-                    if (
-                      taskId &&
-                      window.confirm(
-                        'Archive this task? You can restore it later.'
+          {editor.task ? (
+            <TaskForm
+              task={editor.task}
+              defaultStateId={editor.stateId}
+              states={states}
+              assignees={assignees}
+              busy={
+                create.isPending ||
+                update.isPending ||
+                archive.isPending ||
+                remove.isPending
+              }
+              onCancel={() => setEditor(null)}
+              onSubmit={async input => {
+                const taskId = editor.task?.id;
+                if (taskId) await update.mutateAsync({ id: taskId, input });
+              }}
+              onConflictDetected={latestTask => {
+                if (latestTask.state) {
+                  client.setQueryData<WorkflowState[]>(
+                    ['states'],
+                    (current = []) =>
+                      current.some(state => state.id === latestTask.state.id)
+                        ? current
+                        : [...current, latestTask.state].sort(
+                            (a, b) => a.position - b.position
+                          )
+                  );
+                }
+                if (latestTask.assignee) {
+                  const latestAssignee = latestTask.assignee;
+                  client.setQueryData<Assignee[]>(
+                    ['assignees'],
+                    (current = []) =>
+                      current.some(person => person.id === latestAssignee.id)
+                        ? current
+                        : [...current, latestAssignee].sort((a, b) =>
+                            a.name.localeCompare(b.name)
+                          )
+                  );
+                }
+                client.setQueryData<Task[]>(['tasks', false], (current = []) =>
+                  latestTask.archivedAt
+                    ? current.filter(item => item.id !== latestTask.id)
+                    : current.map(item =>
+                        item.id === latestTask.id ? latestTask : item
                       )
-                    )
-                      await archive.mutateAsync(taskId);
-                  }
-                : undefined
-            }
-            onDelete={
-              editor.task
-                ? async () => {
-                    const taskId = editor.task?.id;
-                    if (taskId) await remove.mutateAsync(taskId);
-                  }
-                : undefined
-            }
-          />
+                );
+                void Promise.all([
+                  client.invalidateQueries({ queryKey: ['states'] }),
+                  client.invalidateQueries({ queryKey: ['assignees'] }),
+                  refresh(),
+                ]);
+              }}
+              onArchive={async () => {
+                const taskId = editor.task?.id;
+                if (
+                  taskId &&
+                  window.confirm('Archive this task? You can restore it later.')
+                )
+                  await archive.mutateAsync(taskId);
+              }}
+              onDelete={async () => {
+                const taskId = editor.task?.id;
+                if (taskId) await remove.mutateAsync(taskId);
+              }}
+            />
+          ) : (
+            <TaskForm
+              defaultStateId={editor.stateId}
+              states={states}
+              assignees={assignees}
+              busy={
+                create.isPending ||
+                update.isPending ||
+                archive.isPending ||
+                remove.isPending
+              }
+              onCancel={() => setEditor(null)}
+              onSubmit={async input => {
+                await create.mutateAsync(input);
+              }}
+            />
+          )}
         </Modal>
       )}
     </>

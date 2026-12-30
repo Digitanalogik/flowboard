@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
@@ -292,9 +296,19 @@ function setup(seed: Task[] = []) {
       }
 
       if (normalized.startsWith('UPDATE "tasks" SET')) {
-        const id = String(params?.[params.length - 1] ?? '').toLowerCase();
+        const idMatch = /WHERE "id" = \$(\d+)/.exec(normalized);
+        const idIndex = idMatch
+          ? Number(idMatch[1]) - 1
+          : (params?.length ?? 1) - 1;
+        const id = String(params?.[idIndex] ?? '').toLowerCase();
         const found = rows.find(item => item.id.toLowerCase() === id);
         if (!found) return [];
+
+        const versionMatch = /AND "version" = \$(\d+)/.exec(normalized);
+        if (versionMatch) {
+          const expectedVersion = Number(params?.[Number(versionMatch[1]) - 1]);
+          if (found.version !== expectedVersion) return [];
+        }
 
         const distinctMatch = /AND \((.+)\)$/.exec(normalized);
         if (distinctMatch) {
@@ -313,7 +327,10 @@ function setup(seed: Task[] = []) {
 
         const setBody = normalized
           .replace(/^UPDATE "tasks" SET /, '')
-          .replace(/ WHERE "id" = \$\d+(?: AND \(.+\))?$/, '');
+          .replace(
+            / WHERE "id" = \$\d+(?: AND "version" = \$\d+)?(?: AND \(.+\))?$/,
+            ''
+          );
         const assignments = setBody.split(',').map(part => part.trim());
         for (const assignment of assignments) {
           const paramMatch = /^"(\w+)" = \$(\d+)$/.exec(assignment);
@@ -735,5 +752,81 @@ describe('TasksService core behavior', () => {
     await expect(service.findOne('one')).rejects.toBeInstanceOf(
       NotFoundException
     );
+  });
+
+  it('validates expectedVersion in UpdateTaskDto', async () => {
+    const valid = await validate(
+      plainToInstance(UpdateTaskDto, { title: 'Ok', expectedVersion: 2 })
+    );
+    expect(valid).toHaveLength(0);
+
+    const omitted = await validate(
+      plainToInstance(UpdateTaskDto, { title: 'Ok' })
+    );
+    expect(omitted).toHaveLength(0);
+
+    for (const bad of [0, -1, 1.5, null, '2']) {
+      const errors = await validate(
+        plainToInstance(UpdateTaskDto, { expectedVersion: bad })
+      );
+      expect(errors.map(e => e.property)).toContain('expectedVersion');
+    }
+  });
+
+  it('enforces expectedVersion optimistic locking and returns latest currentTask on 409 conflict', async () => {
+    const { service, rows, queryLog } = setup([
+      task('one', 0, { title: 'Server title', version: 2 }),
+      task('two', 1, { title: 'Neighbor', version: 1 }),
+    ]);
+
+    // Stale expectedVersion returns 409 with latest currentTask and leaves DB untouched
+    let caught: unknown;
+    try {
+      await service.update('one', {
+        title: 'Stale draft',
+        stateId: state2,
+        expectedVersion: 1,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConflictException);
+    const body = (caught as ConflictException).getResponse() as {
+      statusCode: number;
+      currentTask?: { id: string; title: string; version: number };
+    };
+    expect(body.statusCode).toBe(409);
+    expect(body.currentTask).toMatchObject({
+      id: 'one',
+      title: 'Server title',
+      version: 2,
+    });
+    expect(rows.find(item => item.id === 'one')).toMatchObject({
+      title: 'Server title',
+      stateId: state1,
+      position: 0,
+      version: 2,
+    });
+    expect(
+      queryLog.filter(entry => entry.sql.startsWith('UPDATE "tasks"'))
+    ).toHaveLength(0);
+
+    // Dragging a neighbor card does not bump task 'one' version, so matching expectedVersion succeeds
+    await service.move('two', { stateId: state1, targetIndex: 0 });
+    expect(rows.find(item => item.id === 'one')?.version).toBe(2);
+
+    const updated = await service.update('one', {
+      description: 'Merged description',
+      expectedVersion: 2,
+    });
+    expect(updated).toMatchObject({
+      title: 'Server title',
+      description: 'Merged description',
+      version: 3,
+    });
+    const updateQuery = queryLog.find(entry =>
+      entry.sql.startsWith('UPDATE "tasks" SET "description"')
+    );
+    expect(updateQuery?.sql).toContain('AND "version" = $3');
   });
 });

@@ -15,7 +15,7 @@ import {
 } from 'class-validator';
 import { AssigneeResponseDto } from '../assignees/assignees.dto';
 import { Task, TaskPriority } from '../database/entities';
-import { ResourceDto } from '../responses.dto';
+import { ErrorResponseDto, ResourceDto } from '../responses.dto';
 import { WorkflowStateResponseDto } from '../states/states.dto';
 
 @ApiSchema({ additionalProperties: false })
@@ -85,6 +85,12 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsDateString({ strict: true })
   dueDate?: string | null;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1 })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  expectedVersion?: number;
 }
 
 @ApiSchema({ additionalProperties: false })
@@ -182,4 +188,10 @@ export class TaskResponseDto extends ResourceDto {
       updatedAt: task.updatedAt,
     };
   }
+}
+
+@ApiSchema({ additionalProperties: false })
+export class TaskConflictResponseDto extends ErrorResponseDto {
+  @ApiPropertyOptional({ type: TaskResponseDto })
+  currentTask?: TaskResponseDto;
 }
