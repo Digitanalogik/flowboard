@@ -17,6 +17,7 @@ import {
   CreateTaskDto,
   MoveTaskDto,
   TaskQueryDto,
+  TaskResponseDto,
   UpdateTaskDto,
 } from './tasks.dto';
 
@@ -169,6 +170,20 @@ export class TasksService {
         throw new BadRequestException('Workflow state does not exist');
       }
 
+      if (
+        dto.expectedVersion !== undefined &&
+        Number(task.version) !== dto.expectedVersion
+      ) {
+        const currentTask = await this.findOneInManager(manager, taskId);
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message:
+            'This task was updated by another session. Review the latest changes before saving.',
+          currentTask: TaskResponseDto.from(currentTask),
+        });
+      }
+
       const oldStateId = task.state_id;
       const stateChanged =
         task.archived_at === null && targetStateId !== oldStateId;
@@ -212,10 +227,16 @@ export class TasksService {
       if (setClauses.length > 0) {
         setClauses.push('"version" = "version" + 1', '"updated_at" = now()');
         params.push(taskId);
+        const idPlaceholder = `$${params.length}`;
+        let versionClause = '';
+        if (dto.expectedVersion !== undefined) {
+          params.push(dto.expectedVersion);
+          versionClause = ` AND "version" = $${params.length}`;
+        }
         await manager.query(
           `UPDATE "tasks"
            SET ${setClauses.join(', ')}
-           WHERE "id" = $${params.length}
+           WHERE "id" = ${idPlaceholder}${versionClause}
              AND (${distinctClauses.join(' OR ')})`,
           params
         );

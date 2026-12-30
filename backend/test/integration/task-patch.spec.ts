@@ -942,4 +942,95 @@ describe('Targeted partial PATCH & relation persistence (BL-29 / AUD-24, AUD-31)
 
     await assertActiveTaskContiguity(integrationDataSource);
   });
+
+  it('enforces expectedVersion on PATCH, returns latest currentTask on 409, and ignores neighbor drags (BL-36)', async () => {
+    if (!app) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(app, 'POST', '/api/tasks', {
+      title: 'Optimistic Task',
+      description: 'Initial description',
+      stateId: stateA.id,
+      priority: 'MEDIUM',
+    });
+    const neighbor = await requestJson<TaskBody>(app, 'POST', '/api/tasks', {
+      title: 'Neighbor Task',
+      stateId: stateA.id,
+      priority: 'LOW',
+    });
+    expect(created.status).toBe(201);
+    expect(neighbor.status).toBe(201);
+    expect(created.body.version).toBe(1);
+
+    // Invalid expectedVersion values are rejected with 400
+    for (const invalid of [0, -2, null, '1']) {
+      const badRes = await requestJson(
+        app,
+        'PATCH',
+        `/api/tasks/${created.body.id}`,
+        { title: 'Bad version', expectedVersion: invalid }
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // Dragging a neighbor card in the same column does not bump created task version
+    const neighborMove = await requestJson<TaskBody>(
+      app,
+      'PATCH',
+      `/api/tasks/${neighbor.body.id}/move`,
+      { stateId: stateA.id, targetIndex: 0 }
+    );
+    expect(neighborMove.status).toBe(200);
+
+    // Session A edits title with expectedVersion: 1 -> succeeds (version becomes 2)
+    const sessionA = await requestJson<TaskBody>(
+      app,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { title: 'Session A Title', expectedVersion: 1 }
+    );
+    expect(sessionA.status).toBe(200);
+    expect(sessionA.body.title).toBe('Session A Title');
+    expect(sessionA.body.version).toBe(2);
+
+    // Session B tries to save description + stateId with stale expectedVersion: 1 -> 409 with latest currentTask
+    const sessionBConflict = await requestJson<{
+      statusCode: number;
+      message: string;
+      currentTask?: TaskBody;
+    }>(app, 'PATCH', `/api/tasks/${created.body.id}`, {
+      description: 'Session B Description',
+      stateId: stateB.id,
+      expectedVersion: 1,
+    });
+    expect(sessionBConflict.status).toBe(409);
+    expect(sessionBConflict.body.currentTask).toBeDefined();
+    expect(sessionBConflict.body.currentTask?.id).toBe(created.body.id);
+    expect(sessionBConflict.body.currentTask?.title).toBe('Session A Title');
+    expect(sessionBConflict.body.currentTask?.description).toBe(
+      'Initial description'
+    );
+    expect(sessionBConflict.body.currentTask?.stateId).toBe(stateA.id);
+    expect(sessionBConflict.body.currentTask?.version).toBe(2);
+
+    // Confirm DB state was not clobbered or moved to stateB
+    const rawAfterConflict = await readRawTask(created.body.id);
+    expect(rawAfterConflict.title).toBe('Session A Title');
+    expect(rawAfterConflict.description).toBe('Initial description');
+    expect(rawAfterConflict.state_id).toBe(stateA.id);
+    expect(rawAfterConflict.version).toBe(2);
+
+    // Session B rebases on version 2 and sends only its dirty field -> succeeds and preserves Session A's title
+    const sessionBRetry = await requestJson<TaskBody>(
+      app,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { description: 'Session B Description', expectedVersion: 2 }
+    );
+    expect(sessionBRetry.status).toBe(200);
+    expect(sessionBRetry.body.title).toBe('Session A Title');
+    expect(sessionBRetry.body.description).toBe('Session B Description');
+    expect(sessionBRetry.body.version).toBe(3);
+
+    await assertActiveTaskContiguity(integrationDataSource);
+  });
 });

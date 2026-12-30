@@ -166,8 +166,13 @@ test('OpenAPI 3.1 covers all 20 operations, request bodies and statuses', () => 
       errors.push(404);
     }
     if (method !== 'get') errors.push(409);
-    for (const code of errors)
-      checkBody(responses[code], 'ErrorResponseDto', label + ' ' + code);
+    for (const code of errors) {
+      const schemaName =
+        code === 409 && method === 'patch' && path === 'tasks/{id}'
+          ? 'TaskConflictResponseDto'
+          : 'ErrorResponseDto';
+      checkBody(responses[code], schemaName, label + ' ' + code);
+    }
   }
 });
 
@@ -199,6 +204,10 @@ test('task filters, formats and constraints are preserved', () => {
     'date-time'
   );
   assert.equal(schemas.CreateTaskDto.properties.description.maxLength, 20000);
+  assert.deepEqual(schemas.UpdateTaskDto.properties.expectedVersion, {
+    type: 'integer',
+    minimum: 1,
+  });
   assert.deepEqual(schemas.MoveTaskDto.properties.targetIndex, {
     type: 'integer',
     minimum: 0,
@@ -253,7 +262,8 @@ const contracts = {
   WorkflowStateResponseDto: 'UI.WorkflowState',
   AssigneeResponseDto: 'UI.Assignee',
   CreateTaskDto: 'UI.TaskInput',
-  UpdateTaskDto: 'Partial<UI.TaskInput>',
+  UpdateTaskDto: 'UI.UpdateTaskInput',
+  TaskConflictResponseDto: 'UI.TaskConflictResponse',
   MoveTaskDto: 'UI.MoveTaskInput',
   CreateStateDto: 'UI.StateInput',
   UpdateStateDto: 'Partial<UI.StateInput>',

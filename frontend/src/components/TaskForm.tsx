@@ -1,13 +1,175 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ApiError } from '../api';
 import type {
   Assignee,
   Priority,
   Task,
   TaskInput,
+  UpdateTaskInput,
   WorkflowState,
 } from '../types';
 
 const priorities: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+
+export interface TaskDraft {
+  title: string;
+  description: string;
+  stateId: string;
+  assigneeId: string;
+  priority: Priority;
+  dueDate: string;
+}
+
+export interface ConflictChangeSummary {
+  field: string;
+  label: string;
+  serverValue: string;
+  fullServerValue?: string;
+  overlapsDraft: boolean;
+}
+
+export function buildDirtyTaskPatch(
+  baseline: Task,
+  draft: TaskDraft
+): Partial<TaskInput> {
+  const patch: Partial<TaskInput> = {};
+  const trimmedTitle = draft.title.trim();
+  if (trimmedTitle !== baseline.title) patch.title = trimmedTitle;
+  if (draft.description !== baseline.description)
+    patch.description = draft.description;
+  if (draft.stateId !== baseline.stateId) patch.stateId = draft.stateId;
+  const normalizedAssigneeId = draft.assigneeId || null;
+  if (normalizedAssigneeId !== baseline.assigneeId)
+    patch.assigneeId = normalizedAssigneeId;
+  if (draft.priority !== baseline.priority) patch.priority = draft.priority;
+  const normalizedDueDate = draft.dueDate || null;
+  if (normalizedDueDate !== baseline.dueDate) patch.dueDate = normalizedDueDate;
+  return patch;
+}
+
+export function mergeDraftWithLatest(
+  baseline: Task,
+  latest: Task,
+  draft: TaskDraft
+): TaskDraft {
+  const dirty = buildDirtyTaskPatch(baseline, draft);
+  return {
+    title: 'title' in dirty ? draft.title : latest.title,
+    description:
+      'description' in dirty ? draft.description : latest.description,
+    stateId: 'stateId' in dirty ? draft.stateId : latest.stateId,
+    assigneeId:
+      'assigneeId' in dirty ? draft.assigneeId : (latest.assigneeId ?? ''),
+    priority: 'priority' in dirty ? draft.priority : latest.priority,
+    dueDate: 'dueDate' in dirty ? draft.dueDate : (latest.dueDate ?? ''),
+  };
+}
+
+function summarizeDescription(description: string): string {
+  const trimmed = description.trim();
+  if (!trimmed) return '(empty)';
+  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed;
+}
+
+function describeServerChanges(
+  baseline: Task,
+  latest: Task,
+  dirty: Partial<TaskInput>,
+  states: WorkflowState[],
+  assignees: Assignee[]
+): ConflictChangeSummary[] {
+  const changes: ConflictChangeSummary[] = [];
+  if (latest.title !== baseline.title) {
+    changes.push({
+      field: 'title',
+      label: 'Title',
+      serverValue: latest.title,
+      overlapsDraft: 'title' in dirty,
+    });
+  }
+  if (latest.description !== baseline.description) {
+    const trimmed = latest.description.trim();
+    changes.push({
+      field: 'description',
+      label: 'Description',
+      serverValue: summarizeDescription(latest.description),
+      fullServerValue: trimmed.length > 80 ? latest.description : undefined,
+      overlapsDraft: 'description' in dirty,
+    });
+  }
+  if (latest.stateId !== baseline.stateId) {
+    const stateName =
+      states.find(state => state.id === latest.stateId)?.name ??
+      latest.state?.name ??
+      'Unknown state';
+    changes.push({
+      field: 'stateId',
+      label: 'Workflow state',
+      serverValue: stateName,
+      overlapsDraft: 'stateId' in dirty,
+    });
+  }
+  if (latest.assigneeId !== baseline.assigneeId) {
+    const assigneeName = latest.assigneeId
+      ? (assignees.find(person => person.id === latest.assigneeId)?.name ??
+        latest.assignee?.name ??
+        'Assigned')
+      : 'Unassigned';
+    changes.push({
+      field: 'assigneeId',
+      label: 'Assignee',
+      serverValue: assigneeName,
+      overlapsDraft: 'assigneeId' in dirty,
+    });
+  }
+  if (latest.priority !== baseline.priority) {
+    changes.push({
+      field: 'priority',
+      label: 'Priority',
+      serverValue: latest.priority,
+      overlapsDraft: 'priority' in dirty,
+    });
+  }
+  if (latest.dueDate !== baseline.dueDate) {
+    changes.push({
+      field: 'dueDate',
+      label: 'Due date',
+      serverValue: latest.dueDate ?? 'None',
+      overlapsDraft: 'dueDate' in dirty,
+    });
+  }
+  if (Boolean(latest.archivedAt) !== Boolean(baseline.archivedAt)) {
+    changes.push({
+      field: 'archivedAt',
+      label: 'Status',
+      serverValue: latest.archivedAt ? 'Archived' : 'Active',
+      overlapsDraft: false,
+    });
+  }
+  return changes;
+}
+
+type TaskFormProps = {
+  defaultStateId: string;
+  states: WorkflowState[];
+  assignees: Assignee[];
+  busy: boolean;
+  onCancel: () => void;
+  onConflictDetected?: (latestTask: Task) => void;
+} & (
+  | {
+      task?: undefined;
+      onSubmit: (input: TaskInput) => Promise<void>;
+      onArchive?: undefined;
+      onDelete?: undefined;
+    }
+  | {
+      task: Task;
+      onSubmit: (input: UpdateTaskInput) => Promise<void>;
+      onArchive?: () => Promise<void>;
+      onDelete?: () => Promise<void>;
+    }
+);
 
 export function TaskForm({
   task,
@@ -19,17 +181,9 @@ export function TaskForm({
   onCancel,
   onArchive,
   onDelete,
-}: {
-  task?: Task;
-  defaultStateId: string;
-  states: WorkflowState[];
-  assignees: Assignee[];
-  busy: boolean;
-  onSubmit: (input: TaskInput) => Promise<void>;
-  onCancel: () => void;
-  onArchive?: () => Promise<void>;
-  onDelete?: () => Promise<void>;
-}) {
+  onConflictDetected,
+}: TaskFormProps) {
+  const [baseline, setBaseline] = useState<Task | undefined>(task);
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [stateId, setStateId] = useState(task?.stateId ?? defaultStateId);
@@ -39,32 +193,219 @@ export function TaskForm({
   );
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState<{
+    message: string;
+    latestTask: Task;
+  } | null>(null);
+  const conflictBannerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => document.getElementById('task-title')?.focus(), []);
 
+  useEffect(() => {
+    if (!conflict) return;
+    const banner = conflictBannerRef.current;
+    if (!banner) return;
+    if (typeof banner.scrollIntoView === 'function') {
+      banner.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+    banner.focus({ preventScroll: true });
+  }, [conflict]);
+
+  const availableStates = useMemo(() => {
+    const list = [...states];
+    const extras = [baseline?.state, conflict?.latestTask.state];
+    for (const extra of extras) {
+      if (extra && !list.some(item => item.id === extra.id)) {
+        list.push(extra);
+      }
+    }
+    return list;
+  }, [states, baseline?.state, conflict?.latestTask.state]);
+
+  const availableAssignees = useMemo(() => {
+    const list = [...assignees];
+    const extras = [baseline?.assignee, conflict?.latestTask.assignee];
+    for (const extra of extras) {
+      if (extra && !list.some(item => item.id === extra.id)) {
+        list.push(extra);
+      }
+    }
+    return list;
+  }, [assignees, baseline?.assignee, conflict?.latestTask.assignee]);
+
+  const currentDraft: TaskDraft = {
+    title,
+    description,
+    stateId,
+    assigneeId,
+    priority,
+    dueDate,
+  };
+
+  function applyDraft(next: TaskDraft) {
+    setTitle(next.title);
+    setDescription(next.description);
+    setStateId(next.stateId);
+    setAssigneeId(next.assigneeId);
+    setPriority(next.priority);
+    setDueDate(next.dueDate);
+  }
+
+  function handleKeepMyEdits() {
+    if (!baseline || !conflict) return;
+    const merged = mergeDraftWithLatest(
+      baseline,
+      conflict.latestTask,
+      currentDraft
+    );
+    applyDraft(merged);
+    setBaseline(conflict.latestTask);
+    setConflict(null);
+    setError('');
+  }
+
+  function handleLoadLatest() {
+    if (!conflict) return;
+    const latest = conflict.latestTask;
+    applyDraft({
+      title: latest.title,
+      description: latest.description,
+      stateId: latest.stateId,
+      assigneeId: latest.assigneeId ?? '',
+      priority: latest.priority,
+      dueDate: latest.dueDate ?? '',
+    });
+    setBaseline(latest);
+    setConflict(null);
+    setError('');
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (conflict) return;
     if (!title.trim()) {
       setError('Title is required.');
       return;
     }
     setError('');
     try {
-      await onSubmit({
-        title: title.trim(),
-        description,
-        stateId,
-        assigneeId: assigneeId || null,
-        priority,
-        dueDate: dueDate || null,
-      });
+      if (baseline) {
+        const dirtyPatch = buildDirtyTaskPatch(baseline, currentDraft);
+        if (Object.keys(dirtyPatch).length === 0) {
+          onCancel();
+          return;
+        }
+        await (onSubmit as (input: UpdateTaskInput) => Promise<void>)({
+          ...dirtyPatch,
+          expectedVersion: baseline.version,
+        });
+      } else {
+        await (onSubmit as (input: TaskInput) => Promise<void>)({
+          title: title.trim(),
+          description,
+          stateId,
+          assigneeId: assigneeId || null,
+          priority,
+          dueDate: dueDate || null,
+        });
+      }
     } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        caught.status === 409 &&
+        caught.currentTask
+      ) {
+        setConflict({
+          message: caught.message,
+          latestTask: caught.currentTask,
+        });
+        onConflictDetected?.(caught.currentTask);
+        return;
+      }
       setError(caught instanceof Error ? caught.message : 'Saving failed');
     }
   }
 
+  const serverChanges =
+    baseline && conflict
+      ? describeServerChanges(
+          baseline,
+          conflict.latestTask,
+          buildDirtyTaskPatch(baseline, currentDraft),
+          availableStates,
+          availableAssignees
+        )
+      : [];
+
   return (
     <form onSubmit={submit} className="form-stack">
+      {conflict && baseline && (
+        <div
+          ref={conflictBannerRef}
+          className="conflict-banner"
+          role="alert"
+          tabIndex={-1}
+        >
+          <div className="conflict-banner-header">
+            <strong>This task was updated elsewhere</strong>
+            <span>
+              Latest v{conflict.latestTask.version} · Your draft is based on v
+              {baseline.version}
+            </span>
+          </div>
+          <p className="conflict-banner-copy">
+            Your draft has been preserved. Review the latest changes below, then
+            keep your edits on top of the latest version or load the latest
+            version.
+          </p>
+          {conflict.latestTask.archivedAt && (
+            <p className="conflict-warning">
+              This task was archived in another session.
+            </p>
+          )}
+          {serverChanges.length > 0 && (
+            <ul className="conflict-diff-list">
+              {serverChanges.map(change => (
+                <li key={change.field}>
+                  <strong>{change.label}:</strong> {change.serverValue}
+                  {change.overlapsDraft && (
+                    <span className="conflict-overlap">
+                      {' '}
+                      (also edited in your draft)
+                    </span>
+                  )}
+                  {change.fullServerValue && (
+                    <details className="conflict-full-description">
+                      <summary>View full server description</summary>
+                      <div className="conflict-full-description-body">
+                        {change.fullServerValue}
+                      </div>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="conflict-actions">
+            <button
+              type="button"
+              className="button small primary"
+              disabled={busy}
+              onClick={handleKeepMyEdits}
+            >
+              Keep my edits
+            </button>
+            <button
+              type="button"
+              className="button small"
+              disabled={busy}
+              onClick={handleLoadLatest}
+            >
+              Load latest version
+            </button>
+          </div>
+        </div>
+      )}
       {error && (
         <div className="inline-error" role="alert">
           {error}
@@ -97,7 +438,7 @@ export function TaskForm({
             onChange={e => setStateId(e.target.value)}
             required
           >
-            {states.map(state => (
+            {availableStates.map(state => (
               <option key={state.id} value={state.id}>
                 {state.name}
               </option>
@@ -111,7 +452,7 @@ export function TaskForm({
             onChange={e => setAssigneeId(e.target.value)}
           >
             <option value="">Unassigned</option>
-            {assignees.map(person => (
+            {availableAssignees.map(person => (
               <option key={person.id} value={person.id}>
                 {person.name}
               </option>
@@ -172,7 +513,7 @@ export function TaskForm({
         >
           Cancel
         </button>
-        <button className="button primary" disabled={busy}>
+        <button className="button primary" disabled={busy || Boolean(conflict)}>
           {busy ? 'Saving…' : task ? 'Save changes' : 'Create task'}
         </button>
       </footer>

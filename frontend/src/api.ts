@@ -7,13 +7,15 @@ import type {
   StateInput,
   Task,
   TaskInput,
+  UpdateTaskInput,
   WorkflowState,
 } from './types';
 
 export class ApiError extends Error {
   constructor(
     message: string,
-    public status: number
+    public status: number,
+    public currentTask?: Task
   ) {
     super(message);
   }
@@ -27,13 +29,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string | string[];
+      currentTask?: Task;
     };
     const detail = Array.isArray(body.message)
       ? body.message.join(', ')
       : body.message;
     throw new ApiError(
       detail ?? `Request failed (${response.status})`,
-      response.status
+      response.status,
+      body.currentTask
     );
   }
   if (response.status === 204) return undefined as T;
@@ -81,7 +85,7 @@ export const api = {
     request<Task[]>(`/tasks?archived=${archived}`, { signal }),
   createTask: (input: TaskInput) =>
     request<Task>('/tasks', { method: 'POST', body: JSON.stringify(input) }),
-  updateTask: (id: string, input: Partial<TaskInput>) =>
+  updateTask: (id: string, input: UpdateTaskInput) =>
     request<Task>(`/tasks/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),

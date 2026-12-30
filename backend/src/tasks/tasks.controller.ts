@@ -13,12 +13,14 @@ import {
 } from '@nestjs/common';
 import {
   ApiTags,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiNoContentResponse,
 } from '@nestjs/swagger';
 import { ApiBadRequest, ApiResourceId, ApiConflict } from '../responses.dto';
 import {
+  TaskConflictResponseDto,
   TaskResponseDto,
   CreateTaskDto,
   MoveTaskDto,
@@ -56,7 +58,10 @@ export class TasksController {
 
   @Patch(':id')
   @ApiResourceId()
-  @ApiConflict()
+  @ApiConflictResponse({
+    description: 'Version or concurrent modification conflict',
+    type: TaskConflictResponseDto,
+  })
   @ApiOkResponse({ type: TaskResponseDto })
   async update(
     @Param('id', new ParseUUIDPipe()) id: string,

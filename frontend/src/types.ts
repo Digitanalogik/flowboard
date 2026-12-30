@@ -67,6 +67,17 @@ export interface TaskInput {
   dueDate?: string | null;
 }
 
+export interface UpdateTaskInput extends Partial<TaskInput> {
+  expectedVersion?: number;
+}
+
+export interface TaskConflictResponse {
+  statusCode: number;
+  message: string | string[];
+  error?: string;
+  currentTask?: Task;
+}
+
 export interface Filters {
   search: string;
   stateId: string;
