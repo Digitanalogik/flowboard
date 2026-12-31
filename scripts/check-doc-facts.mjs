@@ -7,6 +7,8 @@ import { backlogSpecDocs, checkedDocs } from './check-roadmap.mjs';
 export const FACTS_FILE = 'docs/FACTS.md';
 export const FACTS_START = '<!-- facts:start -->';
 export const FACTS_END = '<!-- facts:end -->';
+export const RELEASE_START = '<!-- release-snapshot:start -->';
+export const RELEASE_END = '<!-- release-snapshot:end -->';
 
 // Living documents that state present-tense facts. Historical registers
 // (ROADMAP_BACKLOG, AUDIT_REPORT, CHANGELOG) are snapshots and stay exempt.
@@ -200,6 +202,16 @@ export function renderFacts(facts) {
     ],
     ['Compose image tag default', code(joinList(facts.release.compose))],
     ['Kustomize image tags', code(joinList(facts.release.kustomize))],
+    ['HTTP routes', String(facts.routes)],
+  ];
+  return renderTable(rows);
+}
+
+// Almost every slice changes these counts, so a drift-checked copy made
+// parallel branches conflict. They are recorded once per release instead.
+export function renderReleaseSnapshot(facts) {
+  return renderTable([
+    ['Release', facts.release.backend],
     [
       'Production source',
       `${facts.source.files} files; ${formatNumber(facts.source.loc)} LOC`,
@@ -208,8 +220,10 @@ export function renderFacts(facts) {
     ['Backend integration tests', suiteLine(facts.tests.backendIntegration)],
     ['Frontend unit tests', suiteLine(facts.tests.frontendUnit)],
     ['Browser E2E', suiteLine(facts.tests.e2e)],
-    ['HTTP routes', String(facts.routes)],
-  ];
+  ]);
+}
+
+function renderTable(rows) {
   return [
     '| Fact | Value |',
     '| --- | --- |',
@@ -218,30 +232,43 @@ export function renderFacts(facts) {
   ].join('\n');
 }
 
-export function factsBlockOf(text) {
-  const start = text.indexOf(FACTS_START);
-  const end = text.indexOf(FACTS_END);
+function blockOf(text, startMark, endMark) {
+  const start = text.indexOf(startMark);
+  const end = text.indexOf(endMark);
   if (start === -1 || end === -1 || end < start) return null;
-  return text.slice(start + FACTS_START.length, end).trim();
+  return text.slice(start + startMark.length, end).trim();
 }
 
-export function writeFacts(root) {
+export const factsBlockOf = text => blockOf(text, FACTS_START, FACTS_END);
+
+export function snapshotReleaseOf(text) {
+  const block = blockOf(text, RELEASE_START, RELEASE_END);
+  return /^\| Release \| (.+?) \|$/m.exec(block ?? '')?.[1] ?? null;
+}
+
+function replaceBlock(text, startMark, endMark, content) {
+  const block = [startMark, content.trim(), endMark].join('\n');
+  const start = text.indexOf(startMark);
+  const end = text.indexOf(endMark);
+  return start !== -1 && end > start
+    ? text.slice(0, start) + block + text.slice(end + endMark.length)
+    : `${text.trimEnd()}\n\n${block}\n`;
+}
+
+export function writeFacts(root, { release = false } = {}) {
   const path = join(root, FACTS_FILE);
-  const block = [
-    FACTS_START,
-    renderFacts(collectFacts(root)).trim(),
-    FACTS_END,
-  ].join('\n');
-  const current = existsSync(path)
-    ? read(path)
-    : '# Flowboard crystallized facts\n';
-  const start = current.indexOf(FACTS_START);
-  const end = current.indexOf(FACTS_END);
-  const next =
-    start !== -1 && end > start
-      ? current.slice(0, start) + block + current.slice(end + FACTS_END.length)
-      : `${current.trimEnd()}\n\n${block}\n`;
-  writeFileSync(path, next);
+  const facts = collectFacts(root);
+  let text = existsSync(path) ? read(path) : '# Flowboard crystallized facts\n';
+  text = replaceBlock(text, FACTS_START, FACTS_END, renderFacts(facts));
+  if (release) {
+    text = replaceBlock(
+      text,
+      RELEASE_START,
+      RELEASE_END,
+      renderReleaseSnapshot(facts)
+    );
+  }
+  writeFileSync(path, text);
   return path;
 }
 
@@ -465,10 +492,22 @@ export function checkDocs(root, { strict = false } = {}) {
   if (!existsSync(factsPath)) {
     errors.push(`${FACTS_FILE} is missing`);
   } else {
-    const block = factsBlockOf(read(factsPath));
+    const text = read(factsPath);
+    const block = factsBlockOf(text);
     if (block === null) errors.push(`${FACTS_FILE} has no facts block`);
     else if (block !== renderFacts(facts).trim()) {
-      errors.push(`${FACTS_FILE} drifted from the working tree`);
+      errors.push(
+        `${FACTS_FILE} drifted from the working tree ` +
+          `(run node scripts/check-doc-facts.mjs --write)`
+      );
+    }
+    const snapshot = snapshotReleaseOf(text);
+    if (snapshot !== facts.release.backend) {
+      errors.push(
+        `${FACTS_FILE} has a release snapshot for ${snapshot ?? 'no release'}, ` +
+          `packages are at ${facts.release.backend} ` +
+          `(run node scripts/check-doc-facts.mjs --write-release)`
+      );
     }
   }
 
@@ -525,8 +564,9 @@ const isMain =
 if (isMain) {
   const flags = new Set(process.argv.slice(2));
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  if (flags.has('--write')) {
-    console.log(`Wrote ${writeFacts(root)}`);
+  const release = flags.has('--write-release');
+  if (release || flags.has('--write')) {
+    console.log(`Wrote ${writeFacts(root, { release })}`);
   }
   const report = checkDocs(root, { strict: flags.has('--strict') });
   const { facts } = report;

@@ -10,7 +10,7 @@ For deeper context, see:
 - **Parallel Git worktree & review workflow:** [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md)
 - **Product & local setup guide:** [`README.md`](README.md)
 - **Kubernetes deployment guide:** [`KUBERNETES.md`](KUBERNETES.md)
-- **Generated facts:** [`docs/FACTS.md`](docs/FACTS.md) (source size, test counts, routes, runtime, release tags)
+- **Generated facts:** [`docs/FACTS.md`](docs/FACTS.md) (routes, runtime, release tags, and per-release source size and test counts)
 - **Documentation model:** [`docs/DOC_DISTILLATION.md`](docs/DOC_DISTILLATION.md) (layers, facts checker, rollout)
 
 **Read budget.** Start with this file and `docs/FACTS.md`. Open `docs/KNOWLEDGE_MAP.md` for the code you are about to touch, open `docs/backlog/<BL-id>.md` for the slice you are implementing, and open the registers (`docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md`) for the IDs you are working on — they are historical evidence and plan records, not a description of `main`.
@@ -44,6 +44,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 ├── README.md                    # Quick start, product rules, API & scope overview
 ├── KUBERNETES.md                # K8s build, secret, deploy, atomic backup/restore runbook
 ├── CHANGELOG.md                 # Release history (currently 1.0.5 + [Unreleased])
+├── .githooks/pre-push           # Blocks pushing a branch that conflicts with origin/main
 ├── .github/workflows/ci.yml     # CI pipeline (backend, frontend/Playwright, Compose/K8s)
 ├── .agents/skills/worktree-ops/ # Antigravity skill for worktree commands & sandbox handoffs
 ├── Makefile                     # Root convenience commands (make verify, check-roadmap, e2e)
@@ -99,7 +100,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 
 ## 3. Standard Commands & Verification
 
-Use the root `Makefile` (`make verify`, `make check-roadmap`, `make docs-check`, `make openapi-check`, `make test-worktree`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **26** for parity with Dockerfiles and CI.
+Use the root `Makefile` (`make verify`, `make check-roadmap`, `make docs-check`, `make merge-check`, `make openapi-check`, `make test-worktree`, `make build`, `make test`, `make lint`, `make format-check`, `CI=1 make e2e`) or package commands inside `backend/` and `frontend/`. Use Node.js **26** for parity with Dockerfiles and CI.
 
 ### Backend (`cd backend`)
 
@@ -143,7 +144,7 @@ kubectl kustomize kubernetes/overlays/lan-nodeport    # Render K8s manifests
 
 ### Minimum Verification Before Finishing a Task
 
-- **All tasks:** Run `make check-roadmap` and `make verify`.
+- **All tasks:** Run `make check-roadmap` and `make verify`, commit, then run `make merge-check`.
 - **Backend / DB / OpenAPI changes:** `cd backend && npm run format:check && npm run lint && npm run build && npm test` **plus** the `BL-09` integration harness on a disposable PostgreSQL 19 database (`npm run test:integration`, see `docs/KNOWLEDGE_MAP.md` §6) and OpenAPI ↔ `frontend/src/types.ts` contract verification (`BL-39`).
 - **Frontend / UX / a11y changes:** `cd frontend && npm run format:check && npm run lint && npm run build && npm test`. For any drag-and-drop, responsive layout, modal, touch, or keyboard change, also run `CI=1 npm run test:e2e` across applicable viewports (`320×568` / `390×844` phone, `1024×600` palmbook, `768×1024` tablet, `1280×900`+ desktop).
 - **Docker / K8s / Nginx changes:** Validate YAML/Nginx syntax, verify port alignment (`3000` frontend, `8080` backend, `5432` DB, `30080` LAN NodePort), verify `localhost/digitanalogik` image prefix and Compose ↔ K8s `Restricted` PSS parity (`BL-38`), render Kustomize targets, and run `smoke-test.sh`.
@@ -209,5 +210,9 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 3. **Mandatory independent review on 100% of PRs:** Every slice—including trivial Fast-Track fixes—MUST be reviewed in a detached checkout by a human or fresh AI session other than the implementer. Attach the [PR review handoff](.github/pull_request_template.md) and renew review after any change or rebase.
 4. **Status bookkeeping (updated 2026-12-31):** Stay strictly inside your reserved write paths (`## Write paths` in `docs/backlog/<BL-id>.md`); only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`) in the **present tense**, without hand-typed counts (link [`docs/FACTS.md`](docs/FACTS.md) instead). A merging `S`/`M` slice moves **its own** row into the `Delivered` table of `docs/ROADMAP_BACKLOG.md` (in numeric `BL-*` ID order) with the merge SHA and a one-line outcome and **deletes its `docs/backlog/<BL-id>.md` spec file**; `AUDIT_REPORT.md` and `CHANGELOG.md` stay batched for wave/release checkpoints, as do wave-level rollups and `L` items. Run `make docs-check` after any documentation edit.
 5. **Test honestly:** Use `CI=1` plus the assigned `PLAYWRIGHT_PORT` (for example, `3100`) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
-6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
+6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, pass `make merge-check` (guideline 8), and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
 7. **Antigravity (`agy`) terminal sandbox fallback:** Antigravity's OS sandbox blocks writes outside the active workspace plus `~/.ssh`, `.env`, external network (`git fetch`/`push`, `npm ci`), and `docker` sockets. Prefer running `agy` inside an already-bootstrapped worktree (`cd ../Kanban-worktrees/<slug> && agy`) or delegating via `Workspace: "share"` / `"branch"`. If **any** `git`, `worktree`, `.env`, `npm`, or `docker` command is blocked, **stop immediately** (never attempt workarounds), output the exact pre-filled host shell commands, and reference [`.agents/skills/worktree-ops/SKILL.md`](.agents/skills/worktree-ops/SKILL.md).
+8. **Merge gate:** Before every push and before opening a PR, commit your work and run `make merge-check`. It fetches `origin/main`, trial-merges your branch without touching any files, and lists conflicts. Never open a PR while it fails.
+   - **On conflict:** bring in `origin/main` (rebase if the branch has never been pushed, otherwise merge), resolve, and rerun `make verify` and `make merge-check`. For `docs/FACTS.md`, take `origin/main`'s version and run `node scripts/check-doc-facts.mjs --write`; never merge it by hand.
+   - **After another PR merges:** open branches can start to conflict. `git fetch origin && make ws-list` shows the state of every worktree, uncommitted work included.
+   - **Enforcement:** `make install` enables `.githooks/pre-push`, which runs the same check. Never bypass it with `git push --no-verify`. If the fetch is blocked or fails, stop and hand over to the user.

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -12,6 +18,8 @@ import {
   inventoryClaims,
   mergedNotDelivered,
   renderFacts,
+  renderReleaseSnapshot,
+  snapshotReleaseOf,
   unmappedMergedBranches,
   writeFacts,
 } from './check-doc-facts.mjs';
@@ -95,8 +103,12 @@ const sampleFacts = {
 
 test('renders a deterministic facts table and reads the block back', () => {
   const table = renderFacts(sampleFacts);
-  assert.match(table, /\| Production source \| 44 files; 6,781 LOC \|/);
-  assert.match(table, /\| Backend unit tests \| 5 suites; 43 cases \|/);
+  assert.match(table, /\| HTTP routes \| 20 \|/);
+  assert.doesNotMatch(table, /LOC|cases/);
+  const snapshot = renderReleaseSnapshot(sampleFacts);
+  assert.match(snapshot, /\| Release \| 1\.0\.4 \|/);
+  assert.match(snapshot, /\| Production source \| 44 files; 6,781 LOC \|/);
+  assert.match(snapshot, /\| Backend unit tests \| 5 suites; 43 cases \|/);
   const doc = [
     '# facts',
     '<!-- facts:start -->',
@@ -231,7 +243,7 @@ test('matches merged slice branches to rows and flags unmapped ones', t => {
 
 test('derives facts, writes the block, and detects drift', t => {
   const root = makeFactsFixture(t);
-  writeFacts(root);
+  writeFacts(root, { release: true });
   const clean = checkDocs(root);
   assert.deepEqual(clean.errors, []);
   assert.equal(clean.facts.source.files, 3);
@@ -268,4 +280,37 @@ test('derives facts, writes the block, and detects drift', t => {
     checkDocs(root).errors.join('\n'),
     /docs\/backlog\/BL-01\.md:1 links to missing \.\.\/nonexistent\.md/
   );
+});
+
+test('keeps volatile counts out of the drift check until a release', t => {
+  const root = makeFactsFixture(t);
+  writeFacts(root, { release: true });
+  const factsPath = join(root, 'docs/FACTS.md');
+  const released = readFileSync(factsPath, 'utf8');
+
+  // A feature slice adds source and tests: nothing to regenerate or merge.
+  writeInto(root, 'backend/src/extra.ts', 'export const y = 2;\n');
+  writeInto(root, 'backend/test/extra.spec.ts', "it('f', () => {});\n");
+  assert.deepEqual(checkDocs(root).errors, []);
+  writeFacts(root);
+  assert.equal(readFileSync(factsPath, 'utf8'), released);
+
+  // A version bump makes the snapshot stale until the release PR rewrites it.
+  for (const name of ['backend', 'frontend']) {
+    writeInto(
+      root,
+      `${name}/package.json`,
+      JSON.stringify({ version: '1.0.5', engines: { node: '>=26.0.0' } })
+    );
+  }
+  writeFacts(root);
+  assert.match(
+    checkDocs(root).errors.join('\n'),
+    /release snapshot for 1\.0\.4, packages are at 1\.0\.5/
+  );
+  writeFacts(root, { release: true });
+  const next = readFileSync(factsPath, 'utf8');
+  assert.equal(snapshotReleaseOf(next), '1.0.5');
+  assert.match(next, /\| Backend unit tests \| 2 suites; 3 cases \|/);
+  assert.doesNotMatch(checkDocs(root).errors.join('\n'), /snapshot/);
 });

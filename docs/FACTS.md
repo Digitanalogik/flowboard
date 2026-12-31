@@ -2,8 +2,10 @@
 
 Mechanically derived from the working tree by
 `node scripts/check-doc-facts.mjs --write`. Running
-`node scripts/check-doc-facts.mjs` fails when the block below drifts, so no row
-here is hand-edited.
+`node scripts/check-doc-facts.mjs` fails when the first block below drifts, so
+no row here is hand-edited. Source size and test counts are recorded once per
+release, because nearly every slice changes them and parallel branches would
+conflict. The same command prints their current values.
 
 Backlog and audit status is deliberately absent: those are historical registers
 kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
@@ -17,13 +19,25 @@ kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
 | Package versions | `flowboard-backend` 1.0.5; `flowboard-frontend` 1.0.5 |
 | Compose image tag default | `1.0.5` |
 | Kustomize image tags | `1.0.5` |
-| Production source | 51 files; 8,019 LOC |
-| Backend unit tests | 9 suites; 116 cases |
-| Backend integration tests | 7 suites; 86 cases |
-| Frontend unit tests | 14 suites; 107 cases |
-| Browser E2E | 2 suites; 28 cases |
 | HTTP routes | 20 |
 <!-- facts:end -->
+
+## Release snapshot
+
+Written by `node scripts/check-doc-facts.mjs --write-release` in the release PR.
+The check only requires the `Release` row to match the package version. Feature
+PRs leave this block alone.
+
+<!-- release-snapshot:start -->
+| Fact | Value |
+| --- | --- |
+| Release | 1.0.5 |
+| Production source | 49 files; 7,406 LOC |
+| Backend unit tests | 9 suites; 116 cases |
+| Backend integration tests | 7 suites; 76 cases |
+| Frontend unit tests | 11 suites; 80 cases |
+| Browser E2E | 1 suite; 19 cases |
+<!-- release-snapshot:end -->
 
 ## Counting rules
 

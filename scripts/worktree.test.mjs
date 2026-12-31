@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,6 +16,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const helperPath = fileURLToPath(new URL('./worktree.sh', import.meta.url));
+const hookPath = fileURLToPath(
+  new URL('../.githooks/pre-push', import.meta.url)
+);
+const makefilePath = fileURLToPath(new URL('../Makefile', import.meta.url));
 const originalPath = process.env.PATH ?? '';
 
 function commandPath(command) {
@@ -387,5 +392,136 @@ test('requires an explicit review target on repeated removal', t => {
   assert.match(
     readFileSync(dockerLog, 'utf8'),
     /project=flowboard-review-abc-slot2 args=compose down/
+  );
+});
+
+function commitFile(fixture, dir, name, content) {
+  writeFileSync(join(dir, name), content);
+  git(dir, ['add', '-A'], fixture.env);
+  git(dir, ['commit', '-m', `edit ${name}`], fixture.env);
+  return git(dir, ['rev-parse', 'HEAD'], fixture.env);
+}
+
+// Moves origin/main without the hub fetching it, as a merged PR would.
+function advanceRemoteMain(fixture, name, content) {
+  const clone = join(fixture.root, `other-${name}`);
+  runOk(realGit, ['clone', '-q', join(fixture.root, 'remote.git'), clone], {
+    env: fixture.env,
+  });
+  git(clone, ['checkout', '-q', '-B', 'main', 'origin/main'], fixture.env);
+  commitFile(fixture, clone, name, content);
+  git(clone, ['push', '-q', 'origin', 'main'], fixture.env);
+}
+
+function createFeature(fixture, slug, slot) {
+  const result = runHelper(fixture, [
+    'new',
+    slug,
+    '--slot',
+    String(slot),
+    '--no-verify',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  return worktreePath(fixture, slug);
+}
+
+test('merge-check fetches main, names conflicts, and changes nothing', t => {
+  const fixture = makeFixture(t);
+  const dir = createFeature(fixture, 'gate', 1);
+  const check = () => runHelper(fixture, ['merge-check'], { cwd: dir });
+  const head = commitFile(fixture, dir, 'shared.txt', 'branch\n');
+  assert.equal(check().status, 0);
+
+  advanceRemoteMain(fixture, 'other.txt', 'unrelated\n');
+  const behind = check();
+  assert.equal(behind.status, 0, behind.stderr);
+  assert.match(behind.stdout, /1 commit\(s\) behind/);
+
+  advanceRemoteMain(fixture, 'shared.txt', 'main\n');
+  const conflict = check();
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /^ {2}shared\.txt$/m);
+  assert.doesNotMatch(conflict.stderr, /other\.txt/);
+  assert.equal(git(dir, ['rev-parse', 'HEAD'], fixture.env), head);
+  assert.equal(git(dir, ['status', '--porcelain'], fixture.env), '');
+});
+
+test('merge-check refuses uncommitted work and an unreachable remote', t => {
+  const fixture = makeFixture(t);
+  const dir = createFeature(fixture, 'refuse', 1);
+  writeFileSync(join(dir, 'draft.txt'), 'draft\n');
+  const dirty = runHelper(fixture, ['merge-check'], { cwd: dir });
+  assert.notEqual(dirty.status, 0);
+  assert.match(dirty.stderr, /commit your work first/);
+
+  rmSync(join(dir, 'draft.txt'));
+  rmSync(join(fixture.root, 'remote.git'), { recursive: true });
+  const offline = runHelper(fixture, ['merge-check'], { cwd: dir });
+  assert.notEqual(offline.status, 0);
+  assert.match(offline.stderr, /merge state is unknown/);
+});
+
+test('list reports conflicts from uncommitted work without staging it', t => {
+  const fixture = makeFixture(t);
+  const dir = createFeature(fixture, 'draft', 1);
+  createFeature(fixture, 'idle', 2);
+  writeFileSync(join(dir, 'shared.txt'), 'untracked\n');
+  advanceRemoteMain(fixture, 'shared.txt', 'main\n');
+  git(fixture.hub, ['fetch', 'origin'], fixture.env);
+
+  const result = runHelper(fixture, ['list']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /ws\/draft .*\| CONFLICT/);
+  assert.match(result.stdout, /ws\/idle .*\| ok/);
+  assert.equal(
+    git(dir, ['status', '--porcelain'], fixture.env),
+    '?? shared.txt'
+  );
+});
+
+test('make hooks blocks a conflicting push but not tags or deletions', t => {
+  const fixture = makeFixture(t);
+  const dir = createFeature(fixture, 'hooked', 1);
+  for (const sub of ['.githooks', 'scripts']) mkdirSync(join(dir, sub));
+  copyFileSync(hookPath, join(dir, '.githooks/pre-push'));
+  copyFileSync(helperPath, join(dir, 'scripts/worktree.sh'));
+  copyFileSync(makefilePath, join(dir, 'Makefile'));
+  commitFile(fixture, dir, 'shared.txt', 'branch\n');
+  runOk('make', ['hooks'], { cwd: dir, env: fixture.env });
+  assert.equal(
+    git(dir, ['config', '--get', 'core.hooksPath'], fixture.env),
+    '.githooks'
+  );
+  const push = (...refs) =>
+    run(realGit, ['push', 'origin', ...refs], { cwd: dir, env: fixture.env });
+
+  const clean = push('ws/hooked');
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stderr, /Merges cleanly/);
+
+  advanceRemoteMain(fixture, 'shared.txt', 'main\n');
+  commitFile(fixture, dir, 'shared.txt', 'branch again\n');
+  const blocked = push('ws/hooked');
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /shared\.txt/);
+
+  git(dir, ['tag', 'v-test'], fixture.env);
+  assert.equal(push('v-test').status, 0);
+  assert.equal(push(':ws/hooked').status, 0);
+});
+
+test('make hooks keeps a hooksPath the user configured', t => {
+  const fixture = makeFixture(t);
+  copyFileSync(makefilePath, join(fixture.hub, 'Makefile'));
+  git(fixture.hub, ['config', 'core.hooksPath', 'mine'], fixture.env);
+  const result = run('make', ['hooks'], {
+    cwd: fixture.hub,
+    env: fixture.env,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /not active/);
+  assert.equal(
+    git(fixture.hub, ['config', '--get', 'core.hooksPath'], fixture.env),
+    'mine'
   );
 });
