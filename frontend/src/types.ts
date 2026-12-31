@@ -85,3 +85,21 @@ export interface Filters {
   assigneeId: string;
   priority: string;
 }
+
+export type AuthMode = 'disabled_trusted_lan' | 'enforced';
+export type Role = 'viewer' | 'member' | 'admin';
+
+export interface SessionPrincipal {
+  actorId: string;
+  actorType: 'human' | 'service';
+  roles: Role[];
+  scopes: string[];
+  workspaceId: string;
+  email?: string;
+}
+
+export interface SessionInfo {
+  authenticated: boolean;
+  mode: AuthMode;
+  principal: SessionPrincipal | null;
+}

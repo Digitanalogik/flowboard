@@ -103,6 +103,15 @@ const operations = [
   ['delete', 'tasks/{id}', 204],
 ];
 
+// BL-49 auth session operations: the browser handshake redirects (302) and the
+// logout revokes with 204, so they carry no JSON success body except session.
+const authOperations = [
+  ['get', 'auth/session', 200, 'SessionResponseDto'],
+  ['get', 'auth/login', 302],
+  ['get', 'auth/callback', 302],
+  ['post', 'auth/logout', 204],
+];
+
 function ref(name) {
   return { $ref: '#/components/schemas/' + name };
 }
@@ -120,12 +129,12 @@ function checkBody(body, name, label) {
   assert.ok(Object.keys(component?.properties ?? {}).length, name);
 }
 
-test('OpenAPI 3.1 covers all 20 operations, request bodies and statuses', () => {
+test('OpenAPI 3.1 covers all 20 resource operations, request bodies and statuses', () => {
   assert.match(document.openapi, /^3\.1\.\d+$/);
   const methods = Object.values(document.paths).flatMap(path =>
     Object.keys(path)
   );
-  assert.equal(methods.length, operations.length);
+  assert.equal(methods.length, operations.length + authOperations.length);
 
   for (const [method, path, status, output, input] of operations) {
     const label = method + ' /api/' + path;
@@ -188,6 +197,42 @@ test('OpenAPI 3.1 covers all 20 operations, request bodies and statuses', () => 
       checkBody(responses[code], schemaName, label + ' ' + code);
     }
   }
+});
+
+test('OpenAPI 3.1 documents the auth session handshake and logout operations', () => {
+  for (const [method, path, status, output] of authOperations) {
+    const label = method + ' /api/' + path;
+    const operation = document.paths['/api/' + path]?.[method];
+    assert.ok(operation, label);
+    assert.ok(operation.responses[status], label + ' ' + status);
+    if (output) checkBody(operation.responses[status], output, label);
+    assert.equal(operation.requestBody, undefined, label);
+    for (const code of [400, 401, 403, 503]) {
+      if (operation.responses[code]) {
+        checkBody(
+          operation.responses[code],
+          'ErrorResponseDto',
+          label + ' ' + code
+        );
+      }
+    }
+  }
+  assert.deepEqual(
+    document.paths['/api/auth/login'].get.parameters.map(parameter => [
+      parameter.name,
+      parameter.in,
+      parameter.required,
+    ]),
+    [['returnTo', 'query', false]]
+  );
+  assert.deepEqual(
+    Object.keys(document.paths['/api/auth/callback'].get.responses).sort(),
+    ['302', '401', '503']
+  );
+  assert.deepEqual(
+    Object.keys(document.paths['/api/auth/logout'].post.responses).sort(),
+    ['204', '401', '403']
+  );
 });
 
 test('task filters, formats and constraints are preserved', () => {
@@ -285,6 +330,8 @@ const contracts = {
   DeleteStateDto: 'UI.DeleteStateInput',
   CreateAssigneeDto: 'UI.AssigneeInput',
   UpdateAssigneeDto: 'Partial<UI.AssigneeInput>',
+  SessionResponseDto: 'UI.SessionInfo',
+  SessionPrincipalDto: 'UI.SessionPrincipal',
 };
 
 test('DTOs match frontend/src/types.ts including optional keys, nulls and enums', () => {
@@ -312,7 +359,8 @@ test('DTOs match frontend/src/types.ts including optional keys, nulls and enums'
       & typeof import('../../backend/dist/states/states.dto')
       & typeof import('../../backend/dist/assignees/assignees.dto')
       & typeof import('../../backend/dist/health/health.dto')
-      & typeof import('../../backend/dist/responses.dto');
+      & typeof import('../../backend/dist/responses.dto')
+      & typeof import('../../backend/dist/auth/auth.dto');
     type Json<T> = T extends Date ? string
       : T extends string ? \`\${T}\`
       : T extends object ? { [K in keyof T]: Json<T[K]> } : T;

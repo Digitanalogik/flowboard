@@ -19,7 +19,7 @@ kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
 | Package versions | `flowboard-backend` 1.0.5; `flowboard-frontend` 1.0.5 |
 | Compose image tag default | `1.0.5` |
 | Kustomize image tags | `1.0.5` |
-| HTTP routes | 20 |
+| HTTP routes | 24 |
 <!-- facts:end -->
 
 ## Release snapshot

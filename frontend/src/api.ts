@@ -4,6 +4,7 @@ import type {
   DeleteStateInput,
   MoveTaskInput,
   ReorderStatesInput,
+  SessionInfo,
   StateInput,
   Task,
   TaskInput,
@@ -21,17 +22,56 @@ export class ApiError extends Error {
   }
 }
 
+/** Dispatched on `window` whenever the API answers `401` (session expired). */
+export const UNAUTHORIZED_EVENT = 'flowboard:unauthorized';
+const CSRF_COOKIE_NAME = 'fb_csrf';
+const CSRF_HEADER = 'X-CSRF-Token';
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const FORBIDDEN_MESSAGE = 'You do not have permission to perform that action.';
+
+function readCookie(name: string): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  for (const part of document.cookie.split(';')) {
+    const [rawName, ...rest] = part.split('=');
+    if (rawName?.trim() !== name) continue;
+    const raw = rest.join('=').trim();
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return undefined;
+}
+
+function announceUnauthorized(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  // BL-49: cookie sessions require the session-bound CSRF token on mutations;
+  // the readable `fb_csrf` cookie mirrors the token stored with the session.
+  const csrfToken = MUTATING_METHODS.has(method)
+    ? readCookie(CSRF_COOKIE_NAME)
+    : undefined;
   const response = await fetch(`/api${path}`, {
+    credentials: 'same-origin',
     ...init,
     headers: {
       ...(init?.body !== undefined
         ? { 'Content-Type': 'application/json' }
         : {}),
+      ...(csrfToken === undefined ? {} : { [CSRF_HEADER]: csrfToken }),
       ...init?.headers,
     },
   });
   if (!response.ok) {
+    if (response.status === 401) {
+      announceUnauthorized();
+    }
     const body = (await response.json().catch(() => ({}))) as {
       message?: string | string[];
       currentTask?: Task;
@@ -39,11 +79,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const detail = Array.isArray(body.message)
       ? body.message.join(', ')
       : body.message;
-    throw new ApiError(
-      detail ?? `Request failed (${response.status})`,
-      response.status,
-      body.currentTask
-    );
+    const message =
+      response.status === 403
+        ? FORBIDDEN_MESSAGE
+        : (detail ?? `Request failed (${response.status})`);
+    throw new ApiError(message, response.status, body.currentTask);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -112,4 +152,9 @@ export const api = {
     request<Task>(`/tasks/${id}/restore`, { method: 'POST' }),
   deleteTask: (id: string) =>
     request<void>(`/tasks/${id}`, { method: 'DELETE' }),
+
+  session: () => request<SessionInfo>('/auth/session'),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  loginUrl: (returnTo: string) =>
+    `/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`,
 };

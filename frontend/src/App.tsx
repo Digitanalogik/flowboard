@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   Columns3,
+  LogIn,
+  LogOut,
   Moon,
   Settings2,
   Sun,
@@ -10,14 +12,45 @@ import {
   Workflow,
 } from 'lucide-react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { api } from './api';
+import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
 import { Modal } from './components/Modal';
 import { AssigneeManager, StateManager } from './components/Managers';
 import { ToastProvider, useToasts } from './components/Toast';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
+import type { SessionInfo } from './types';
 
 type Theme = 'light' | 'dark';
+
+/**
+ * Session view shown when the API reports an enforced, unauthenticated
+ * browser. Sign-in navigates to the backend's Authorization Code + PKCE
+ * handshake, which returns to the same SPA route after minting the cookies.
+ */
+function SignInScreen() {
+  const target =
+    typeof window === 'undefined'
+      ? '/board'
+      : `${window.location.pathname}${window.location.search}`;
+  return (
+    <div className="app-shell">
+      <main className="route-content">
+        <section className="empty-state" aria-labelledby="signin-heading">
+          <h1 id="signin-heading" className="page-heading">
+            Sign in to Flowboard
+          </h1>
+          <p className="muted">
+            Use your organisation account to view and edit the shared board.
+          </p>
+          <a className="button primary" href={api.loginUrl(target)}>
+            <LogIn size={17} aria-hidden="true" />
+            <span>Sign in</span>
+          </a>
+        </section>
+      </main>
+    </div>
+  );
+}
 
 function initialTheme(): Theme {
   const stored = localStorage.getItem('flowboard-theme');
@@ -36,20 +69,116 @@ export default function App() {
 }
 
 function AppContent() {
+  const queryClient = useQueryClient();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const { push } = useToasts();
+  // A failing probe (trusted-LAN backend, older API, stubbed tests) is not an
+  // authorization decision: the board renders and each data request still has
+  // to pass the server guard. Only an explicit `authenticated: false` switches
+  // the UI to the sign-in screen.
+  const { data: session } = useQuery({
+    queryKey: ['session'],
+    queryFn: () => api.session(),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const signedOut = session?.authenticated === false;
   const { data: activeTasks = [] } = useQuery({
     queryKey: ['tasks', false],
     queryFn: ({ signal }) => api.tasks(false, signal),
+    enabled: !signedOut,
   });
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('flowboard-theme', theme);
   }, [theme]);
+
+  // BL-49: a sign-in that ended at the provider returns here with a marker
+  // instead of a dead-end JSON error page. Explain it once and remove the
+  // marker so a reload does not repeat the message.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const outcome = url.searchParams.get('signin');
+    if (outcome !== 'cancelled' && outcome !== 'failed') return;
+    url.searchParams.delete('signin');
+    window.history.replaceState(
+      {},
+      '',
+      `${url.pathname}${url.search}${url.hash}`
+    );
+    push(
+      'error',
+      outcome === 'cancelled'
+        ? 'Sign-in was cancelled.'
+        : 'Sign-in failed. Please try again.'
+    );
+  }, [push]);
+
+  // 401 from any request (board poll, mutation, refetch) clears cached board
+  // data immediately and drops the UI back to the sign-in screen.
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      queryClient.setQueryData<SessionInfo>(['session'], {
+        authenticated: false,
+        mode: 'enforced',
+        principal: null,
+      });
+      // Drop every cached board resource (states, assignees, tasks) but keep
+      // the explicit signed-out session entry so no stale refetch re-auths.
+      queryClient.removeQueries({
+        predicate: query => query.queryKey[0] !== 'session',
+      });
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () =>
+      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, [queryClient]);
+
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await api.logout();
+    } catch (error) {
+      // A 401 means the session already ended (expired or revoked elsewhere),
+      // so there is nothing left to sign out: drop to the sign-in screen
+      // quietly. Any other failure is real — the session is still valid on the
+      // server, so keep the UI signed in and report it.
+      const alreadyGone = error instanceof ApiError && error.status === 401;
+      if (!alreadyGone) {
+        push('error', 'Sign out failed. Check your connection and try again.');
+        setSigningOut(false);
+        return;
+      }
+    }
+    queryClient.setQueryData<SessionInfo>(['session'], {
+      authenticated: false,
+      mode: 'enforced',
+      principal: null,
+    });
+    queryClient.removeQueries({
+      predicate: query => query.queryKey[0] !== 'session',
+    });
+    setSigningOut(false);
+  };
+
   const notify = (message: string, error = false) =>
     push(error ? 'error' : 'success', message);
+
+  if (signedOut) {
+    return <SignInScreen />;
+  }
+
+  const principal =
+    session?.mode === 'enforced' && session.authenticated
+      ? session.principal
+      : null;
+  const signedInLabel = principal
+    ? (principal.email ?? principal.actorId)
+    : undefined;
 
   return (
     <div className="app-shell">
@@ -90,6 +219,24 @@ function AppContent() {
             <Settings2 size={17} aria-hidden="true" />
             <span>Workflow</span>
           </button>
+          {signedInLabel !== undefined && (
+            <>
+              <span className="muted session-identity" title={signedInLabel}>
+                {signedInLabel.length > 18
+                  ? `${signedInLabel.slice(0, 17)}…`
+                  : signedInLabel}
+              </span>
+              <button
+                className="button ghost"
+                aria-label={`Sign out ${signedInLabel}`}
+                disabled={signingOut}
+                onClick={() => void signOut()}
+              >
+                <LogOut size={17} aria-hidden="true" />
+                <span>Sign out</span>
+              </button>
+            </>
+          )}
           <button
             className="icon-button theme-toggle"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}

@@ -3,9 +3,25 @@ import { ThrottlerGuard, ThrottlerModuleOptions } from '@nestjs/throttler';
 
 const PROBES = new Set(['/api/health/live', '/api/health/ready']);
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const AUTH_PREFIX = '/api/auth/';
+/** The session probe runs on every page load and is not a sign-in attempt. */
+const AUTH_SESSION_PATH = '/api/auth/session';
 
 function tier(context: ExecutionContext) {
-  const { method } = context.switchToHttp().getRequest<{ method: string }>();
+  const { method, path } = context
+    .switchToHttp()
+    .getRequest<{ method: string; path?: string }>();
+  // Express routing is case-insensitive, so the tier comparison must be too —
+  // `/api/AUTH/login` reaches the same handler and must hit the same budget.
+  const normalized = (path ?? '').toLowerCase();
+  // BL-49: the sign-in handshake, the callback and logout carry their own
+  // tighter budget so a credential-stuffing burst cannot exhaust the read or
+  // write allowance of the board for everyone behind the same NAT address.
+  // `GET /api/auth/session` is excluded: the SPA calls it on every page load,
+  // so counting it would make 30 refreshes lock a whole office out of sign-in.
+  if (normalized.startsWith(AUTH_PREFIX) && normalized !== AUTH_SESSION_PATH) {
+    return 'auth';
+  }
   return READ_METHODS.has(method) ? 'read' : 'write';
 }
 
@@ -20,6 +36,10 @@ function positiveInt(key: string, fallback: number, scale = 1) {
 
 export function throttleOptions(): ThrottlerModuleOptions {
   const budgets = {
+    auth: {
+      limit: positiveInt('THROTTLE_AUTH_LIMIT', 30),
+      ttl: positiveInt('THROTTLE_AUTH_TTL_SEC', 60, 1000),
+    },
     read: {
       limit: positiveInt('THROTTLE_READ_LIMIT', 300),
       ttl: positiveInt('THROTTLE_READ_TTL_SEC', 60, 1000),

@@ -34,7 +34,7 @@ describe('BL-42 request budgets', () => {
 
   // Exercise the production middleware and trust settings before listen().
   // Each boot has fresh in-memory counters on the same disposable database.
-  async function boot(trust = 'false') {
+  async function boot(trust = 'false', authLimit?: string) {
     process.env = {
       ...originalEnv,
       TRUST_PROXY: trust,
@@ -42,6 +42,7 @@ describe('BL-42 request budgets', () => {
       THROTTLE_READ_TTL_SEC: '60',
       THROTTLE_WRITE_LIMIT: '2',
       THROTTLE_WRITE_TTL_SEC: '30',
+      ...(authLimit === undefined ? {} : { THROTTLE_AUTH_LIMIT: authLimit }),
     };
     setStructuredLogSink(line => logs.push(line));
     app = await NestFactory.create(AppModule, {
@@ -112,6 +113,24 @@ describe('BL-42 request budgets', () => {
       }
     }
     await expectLimited(await fetch(url + '/api/tasks'));
+  });
+
+  it('gives the sign-in endpoints their own tighter budget apart from the board', async () => {
+    await boot('false', '3');
+    const login = () => fetch(url + '/api/auth/login', { redirect: 'manual' });
+    for (let i = 0; i < 3; i++) {
+      expect((await login()).status).toBe(302);
+    }
+    await expectLimited(await login());
+    // Express routing is case-insensitive: another spelling shares the budget.
+    await expectLimited(
+      await fetch(url + '/api/AUTH/login', { redirect: 'manual' })
+    );
+    // The session probe the SPA calls on every page load is not a sign-in
+    // attempt and must not lock the office out of signing in.
+    expect((await fetch(url + '/api/auth/session')).status).toBe(200);
+    // The workspace keeps its own read allowance: the auth tier is separate.
+    expect((await fetch(url + '/api/states')).status).toBe(200);
   });
 
   it.each(['false', '1', '2'])(

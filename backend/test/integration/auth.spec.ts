@@ -86,13 +86,21 @@ describe('BL-48 auth config validation (unit)', () => {
     ).toThrow(/PUBLIC_INTERNET_MODE=true requires AUTH_MODE=enforced/);
   });
 
-  it('accepts enforced auth on a public edge', () => {
+  it('accepts enforced auth on a public edge with Secure session cookies', () => {
+    expect(() =>
+      validateAuthConfig({
+        AUTH_MODE: 'enforced',
+        PUBLIC_INTERNET_MODE: 'true',
+        AUTH_COOKIE_SECURE: 'true',
+      })
+    ).not.toThrow();
+    // BL-49 review: a public edge without Secure cookies refuses the boot.
     expect(() =>
       validateAuthConfig({
         AUTH_MODE: 'enforced',
         PUBLIC_INTERNET_MODE: 'true',
       })
-    ).not.toThrow();
+    ).toThrow(/AUTH_COOKIE_SECURE=true/);
   });
 
   it('defaults to disabled_trusted_lan when AUTH_MODE is unset (D1)', () => {

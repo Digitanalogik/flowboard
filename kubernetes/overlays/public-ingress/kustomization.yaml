@@ -15,6 +15,10 @@ configMapGenerator:
     literals:
       - CORS_ORIGINS=https://flowboard.example.internal
       - TRUST_PROXY=2
+      # BL-49: TLS terminates at the Ingress, so the session cookie must never
+      # be sent over plain HTTP. The base keeps false; a TLS-terminated edge
+      # forces Secure regardless of the scheme a proxy hop reports.
+      - AUTH_COOKIE_SECURE=true
 
 images:
   - name: localhost/digitanalogik/flowboard-backend
