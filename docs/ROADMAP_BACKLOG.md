@@ -100,7 +100,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
-| BL-22 | P2 M            | WS-1   | BL-07, BL-10, BL-23, BL-30, BL-37 | AUD-17, AUD-37         | Benchmark 1k–10k task boards on PostgreSQL 19 and enforce evidence-backed cardinality bounds symmetrically across state/task creation and reorder. |
 | BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Paginate 10k+ archived tasks server-side and eliminate active-board assignee `<option>` DOM multiplication. **Split:** pending — split into archive pagination and board render optimization before coding |
 
 ---
@@ -156,6 +155,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-16 | DONE | Core | - | AUD-15 | `d20611a` merged: Modal keyboard focus trap and restoration, palmbook-sized dialogs, and an accessible `ConfirmDialog` (`role="alertdialog"`) replacing every blocking `window.confirm` call. |
 | BL-18 | DONE | Core | - | AUD-20 | `d1887d8` merged: `Board.tsx` decomposed into `useBoardFilters`, `useTaskMutations`, `useBoardDrag`, and `FilterBar`. |
 | BL-20 | DONE            | Core   | -     | AUD-21         | `4a642cb` added the root `Makefile` (`--env-file .env.example` decoupling tracked in `BL-35`).                                    |
+| BL-22 | DONE | Core | - | AUD-17, AUD-37 | `5f58d2c` merged (branch `ws/bl22-cardinality-bounds`): `MAX_WORKFLOW_STATES` 50 and `MAX_ACTIVE_TASKS_PER_COLUMN` 1000 enforced with `409` on state creation, task creation, state change, move, restore and state-deletion migration, mirrored by `@ArrayMaxSize` `400` on reorder; the CI scale benchmark measures 1k/5k/10k boards. |
 | BL-23 | DONE | Core | - | AUD-18 | `84c00dc` merged: `DELETE /api/states/:id` also accepts `moveTasksToStateId` as a query parameter for clients and proxies that strip `DELETE` bodies; conflicting query and body destinations or a malformed UUID return `400`.                |
 | BL-24 | DONE | Core | - | AUD-18 | `aee54bb` merged request IDs and structured HTTP logs with sanitized error codes and no request bodies. |
 | BL-25 | DONE | Core | - | AUD-18, AUD-28, AUD-38, AUD-39 | `271b296` merged: Least-privilege `flowboard_app` role, atomic backups, cluster backup CronJob, atomic restore script, and disposable disaster-recovery drill. |
