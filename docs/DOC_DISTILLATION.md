@@ -173,6 +173,7 @@ node scripts/check-doc-facts.mjs --strict  # warnings fail too
 | Check | Catches |
 | --- | --- |
 | Merged but not delivered | A merge whose branch is `ws/bl<nn>-<slug>` whose ID is not `DONE` in `ROADMAP_BACKLOG.md` (D6) |
+| Unmapped merged branch | A merged `ws/*` branch carrying no BL id (`ws/document-distillation`, the slice that delivered `BL-45`) that no `Delivered` outcome cites — the blind spot that let a delivered row sit open |
 | Stray root artifacts | Root `*.md` or `tools/**` files no checked document references (D8) |
 
 ### Deliberate non-goals
@@ -196,9 +197,12 @@ docs-check:
 
 `docs-check` runs inside `make verify`, and `docs/FACTS.md` plus this file are in
 `checkedDocs` in `scripts/check-roadmap.mjs`, so their `BL-*`/`AUD-*` references
-are validated like the rest. `check-roadmap.mjs` also now requires every
+are validated like the rest. `check-roadmap.mjs` also requires every
 `Delivered` row to carry a backticked merge SHA and no `After` dependency, which
-is what makes the self-service rollup rule (Q1) trustworthy.
+is what makes the self-service rollup rule (Q1) trustworthy. It additionally
+enforces parallel-lane readiness: every open `L` row carries a `**Split:**`
+disposition (child slice IDs, or a `pending`/`none` triage note), each child is
+`S`/`M` with `**Parent:**`, and two claimable rows may never share a write path.
 
 ---
 

@@ -27,7 +27,7 @@ Flowboard is a compact, production-shaped Kanban web application (current size, 
 
 ### Release state & trust posture
 
-Phase 0 housekeeping (`BL-01`–`BL-05`, `BL-20`) landed in `4a642cb`, followed by the architectural review and empirical verification register (`AUD-01`–`AUD-48`) in [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md). Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) are recorded with merge SHAs in the `Delivered` table of [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md); the open items live in that file's Wave 2–4 tables. A finding in the audit register counts as resolved when its owning `BL-*` row is `DONE`.
+Phase 0 housekeeping (`BL-01`–`BL-05`, `BL-20`) landed in `4a642cb`, followed by the architectural review and empirical verification register (`AUD-01`–`AUD-48`) in [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md). Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) are recorded with merge SHAs in the `Delivered` table of [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md); the open items live in that file's Wave 2–4 tables and its continuous-governance table, and `make check-roadmap` prints which of them are claimable, which `L` rows are umbrellas or still need a split, and which are blocked. A finding in the audit register counts as resolved when its owning `BL-*` row is `DONE`.
 
 - **Trusted-LAN gate (`Wave 0`–`Wave 1`):** delivered. `make verify` does **not** include browser E2E, real container smoke, or the PostgreSQL 19 integration harness (`npm run test:integration`, CI job `backend-integration`) — run those explicitly for the surfaces you touch, and re-run full CI plus a clean Compose install on the candidate immutable tag before cutting a release.
 - **Public-Internet & M2M launch gate (`Wave 4`):** Flowboard currently has **no authentication or authorization** (`AUD-29`). Never expose Flowboard beyond localhost or a firewalled trusted LAN until `BL-42` (TLS/Ingress, explicit `TRUST_PROXY`, rate limiting) and `BL-27` (OIDC/session AuthN + default-deny `RequestPrincipal` guard) pass negative-access verification (`BL-43` adds scoped M2M API tokens; `BL-44` defines the PostgreSQL RLS multi-workspace seam).
@@ -57,9 +57,12 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   └── WORKTREE_WORKFLOW.md     # Git worktree playbook, two-tier lifecycle & review rules
 ├── backend/                     # [WS-1: src/** | WS-2: test/** & contract checks]
 │   ├── src/
-│   │   ├── main.ts              # Bootstrap, ValidationPipe, Helmet, CORS, Swagger
+│   │   ├── main.ts              # Bootstrap entry point
+│   │   ├── configure-app.ts     # ValidationPipe, Helmet, CORS, Swagger wiring
 │   │   ├── app.module.ts        # Root Nest module
-│   │   ├── common.ts            # Database error translation (expanding in BL-07)
+│   │   ├── common.ts            # Database error translation
+│   │   ├── common/              # Request IDs, structured logs, throttler guard
+│   │   ├── responses.dto.ts     # OpenAPI response DTOs
 │   │   ├── health/              # GET /api/health, /live, /ready
 │   │   ├── database/            # TypeORM DataSource, entities, migrations/
 │   │   ├── states/              # Workflow columns CRUD + reorder + safe delete
@@ -74,11 +77,13 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   │   ├── api.ts               # Fetch client under /api
 │   │   ├── types.ts             # Shared TS interfaces (verified against OpenAPI in BL-39)
 │   │   ├── filterTasks.ts       # Client-side AND filter logic
+│   │   ├── isTaskOverdue.ts     # Viewer-local calendar-date overdue check
 │   │   ├── dragAndDrop.ts       # Pure drop-target resolution, projection, rollback
 │   │   ├── dragSensors.ts       # Custom dnd-kit collision detection & keyboard getter
+│   │   ├── hooks/               # useBoardFilters, useBoardDrag, useTaskMutations
 │   │   ├── styles.css           # Light/dark tokens & multi-device responsive styles
-│   │   ├── pages/               # Board.tsx, Archive.tsx, Board.drag.spec.tsx
-│   │   └── components/          # KanbanColumn, TaskCard, TaskForm, Managers, Modal, Toast
+│   │   ├── pages/               # Board.tsx, Archive.tsx (+ specs)
+│   │   └── components/          # FilterBar, KanbanColumn, TaskCard, TaskForm, Managers, Modal, Toast
 │   ├── e2e/board.spec.ts        # Playwright Chromium drag-and-drop suite (HTTP stubbed)
 │   ├── nginx.conf               # SPA fallback + /api proxy + security headers
 │   └── Dockerfile               # Multi-stage Node 26 build -> nginx-unprivileged:1.29

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,9 @@ import {
   countTestCases,
   factsBlockOf,
   inventoryClaims,
+  mergedNotDelivered,
   renderFacts,
+  unmappedMergedBranches,
   writeFacts,
 } from './check-doc-facts.mjs';
 import { checkedDocs } from './check-roadmap.mjs';
@@ -157,6 +160,60 @@ function makeFactsFixture(t) {
   for (const doc of checkedDocs) write(doc, '# placeholder\n');
   return root;
 }
+
+function git(root, args) {
+  return execFileSync('git', ['-C', root, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+}
+
+function makeMergedRepo(t, roadmap) {
+  const root = makeRoot(t);
+  writeInto(root, 'docs/ROADMAP_BACKLOG.md', roadmap);
+  git(root, ['init', '-q', '-b', 'main']);
+  git(root, ['config', 'user.email', 'test@example.com']);
+  git(root, ['config', 'user.name', 'Test']);
+  git(root, ['add', 'docs']);
+  git(root, ['commit', '-q', '-m', 'base']);
+  for (const branch of ['ws/bl11-api-fix', 'ws/document-distillation']) {
+    git(root, ['checkout', '-q', '-b', branch]);
+    writeInto(root, `${branch.split('/')[1]}.txt`, `${branch}\n`);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-q', '-m', `work on ${branch}`]);
+    git(root, ['checkout', '-q', 'main']);
+    git(root, [
+      'merge',
+      '-q',
+      '--no-ff',
+      branch,
+      '-m',
+      `Merge pull request #1 from org/${branch}`,
+    ]);
+  }
+  return root;
+}
+
+test('matches merged slice branches to rows and flags unmapped ones', t => {
+  const open = [
+    '| BL-12 | DONE | Core | - | - | `abc1234` merged |',
+    '| BL-45 | P2 M | WS-2 | - | - | open row |',
+  ].join('\n');
+  const root = makeMergedRepo(t, open);
+  assert.deepEqual(
+    mergedNotDelivered(root).map(entry => entry.id),
+    ['BL-11']
+  );
+  assert.deepEqual(unmappedMergedBranches(root), ['ws/document-distillation']);
+
+  const delivered = [
+    '| BL-11 | DONE | Core | - | - | `abc1234` merged |',
+    '| BL-45 | DONE | Core | - | - | `def5678` merged (branch `ws/document-distillation`) |',
+  ].join('\n');
+  writeInto(root, 'docs/ROADMAP_BACKLOG.md', delivered);
+  assert.deepEqual(mergedNotDelivered(root), []);
+  assert.deepEqual(unmappedMergedBranches(root), []);
+});
 
 test('derives facts, writes the block, and detects drift', t => {
   const root = makeFactsFixture(t);
