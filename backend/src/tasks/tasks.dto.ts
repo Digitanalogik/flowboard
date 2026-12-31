@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
-  IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -166,11 +166,10 @@ export class TaskQueryDto {
   @MaxLength(200)
   search?: string;
 
-  @ApiPropertyOptional({ default: false })
+  @ApiPropertyOptional({ enum: ['true', 'false'], default: 'false' })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true')
-  @IsBoolean()
-  archived?: boolean;
+  @IsIn(['true', 'false'], { message: 'archived must be "true" or "false"' })
+  archived?: 'true' | 'false';
 }
 
 @ApiSchema({ additionalProperties: false })

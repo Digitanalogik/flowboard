@@ -82,17 +82,19 @@ export class TasksController {
   }
 
   @Post(':id/archive')
+  @HttpCode(HttpStatus.OK)
   @ApiResourceId()
   @ApiConflict()
-  @ApiCreatedResponse({ type: TaskResponseDto })
+  @ApiOkResponse({ type: TaskResponseDto })
   async archive(@Param('id', new ParseUUIDPipe()) id: string) {
     return TaskResponseDto.from(await this.service.archive(id));
   }
 
   @Post(':id/restore')
+  @HttpCode(HttpStatus.OK)
   @ApiResourceId()
   @ApiConflict()
-  @ApiCreatedResponse({ type: TaskResponseDto })
+  @ApiOkResponse({ type: TaskResponseDto })
   async restore(@Param('id', new ParseUUIDPipe()) id: string) {
     return TaskResponseDto.from(await this.service.restore(id));
   }

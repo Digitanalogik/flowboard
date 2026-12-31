@@ -364,7 +364,7 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${task.id}/archive`
     );
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     const states = await listStates();
     const expectedDestination = states.find(
       state => state.id !== source.id
@@ -415,7 +415,7 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${archivedTask.id}/archive`
     );
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     const response = await requestJson<void>(
       app,
       'DELETE',

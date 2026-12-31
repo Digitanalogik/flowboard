@@ -40,14 +40,13 @@ export class TasksService {
   ) {}
 
   async findAll(query: TaskQueryDto): Promise<Task[]> {
+    const archived = query.archived === 'true';
     const qb = this.tasks
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.state', 'state')
       .leftJoinAndSelect('task.assignee', 'assignee')
       .where(
-        query.archived
-          ? 'task.archived_at IS NOT NULL'
-          : 'task.archived_at IS NULL'
+        archived ? 'task.archived_at IS NOT NULL' : 'task.archived_at IS NULL'
       );
     if (query.stateId)
       qb.andWhere('task.state_id = :stateId', { stateId: query.stateId });
@@ -70,22 +69,26 @@ export class TasksService {
       qb.andWhere('task.priority = :priority', { priority: query.priority });
     const search = query.search?.trim();
     if (search) {
+      // Escape LIKE metacharacters so the search is literal, matching the
+      // client-side filterTasks semantics. The explicit ESCAPE clause is
+      // required on every LIKE expression.
+      const escaped = search.replace(/[\\%_]/g, '\\$&');
       qb.andWhere(
         new Brackets(inner =>
           inner
-            .where('task.title ILIKE :search', {
-              search: `%${search}%`,
+            .where("task.title ILIKE :search ESCAPE '\\'", {
+              search: `%${escaped}%`,
             })
-            .orWhere('task.description ILIKE :search', {
-              search: `%${search}%`,
+            .orWhere("task.description ILIKE :search ESCAPE '\\'", {
+              search: `%${escaped}%`,
             })
         )
       );
     }
     return qb
       .orderBy(
-        query.archived ? 'task.archived_at' : 'state.position',
-        query.archived ? 'DESC' : 'ASC'
+        archived ? 'task.archived_at' : 'state.position',
+        archived ? 'DESC' : 'ASC'
       )
       .addOrderBy('task.position', 'ASC')
       .addOrderBy('task.created_at', 'ASC')

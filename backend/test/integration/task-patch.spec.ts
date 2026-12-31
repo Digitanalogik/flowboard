@@ -636,7 +636,7 @@ describe('Targeted partial PATCH & relation persistence (BL-29 / AUD-24, AUD-31)
 
     if (!archivePromise) throw new Error('Archive request was not started');
     const archived = await archivePromise;
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     expect(archived.body.archivedAt).not.toBeNull();
     expect(archived.body.title).toBe('Edited before archive');
     await assertActiveTaskContiguity(integrationDataSource);
@@ -669,7 +669,7 @@ describe('Targeted partial PATCH & relation persistence (BL-29 / AUD-24, AUD-31)
 
     if (!restorePromise) throw new Error('Restore request was not started');
     const restored = await restorePromise;
-    expect(restored.status).toBe(201);
+    expect(restored.status).toBe(200);
     expect(restored.body.archivedAt).toBeNull();
     expect(restored.body.title).toBe('Edited before archive');
     expect(restored.body.description).toBe('Edited while archived');
@@ -1093,7 +1093,7 @@ describe('Targeted partial PATCH & relation persistence (BL-29 / AUD-24, AUD-31)
       'POST',
       `/api/tasks/${created.body.id}/archive`
     );
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     expect(archived.body.archivedAt).not.toBeNull();
     const before = await readRawTask(created.body.id);
 
