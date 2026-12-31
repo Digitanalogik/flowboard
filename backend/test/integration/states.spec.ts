@@ -114,6 +114,13 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
         },
         contains: 'extra',
       },
+      {
+        payload: {
+          name: uniqueName('BadFlag'),
+          color: '#123456',
+          isCompletionState: 'yes',
+        },
+      },
     ];
     for (const testCase of cases) {
       const response = await requestJson<ApiErrorBody>(
@@ -241,7 +248,11 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
     );
     expect(before).toHaveLength(1);
 
-    for (const payload of [{ name: null }, { color: null }]) {
+    for (const payload of [
+      { name: null },
+      { color: null },
+      { isCompletionState: null },
+    ]) {
       const response = await requestJson<ApiErrorBody>(
         app,
         'PATCH',
@@ -759,5 +770,83 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
     expect(response.body.message).toBe(
       'The final workflow state cannot be deleted'
     );
+  });
+
+  it('POST /api/states stores isCompletionState and defaults it to false when omitted', async () => {
+    const created = await requestJson<StateBody>(app, 'POST', '/api/states', {
+      name: uniqueName('Completion'),
+      color: '#22c55e',
+      isCompletionState: true,
+    });
+    const plain = await requestJson<StateBody>(app, 'POST', '/api/states', {
+      name: uniqueName('Plain'),
+      color: '#eab308',
+    });
+
+    expect(created.status).toBe(201);
+    expect(created.body.isCompletionState).toBe(true);
+    expect(plain.status).toBe(201);
+    expect(plain.body.isCompletionState).toBe(false);
+
+    const listed = await listStates();
+    expect(
+      listed.find(state => state.id === created.body.id)?.isCompletionState
+    ).toBe(true);
+    expect(
+      listed.find(state => state.id === plain.body.id)?.isCompletionState
+    ).toBe(false);
+  });
+
+  it('PATCH /api/states/:id toggles isCompletionState, preserves it when omitted, and skips no-op writes', async () => {
+    const created = await requestJson<StateBody>(app, 'POST', '/api/states', {
+      name: uniqueName('Toggle'),
+      color: '#22c55e',
+      isCompletionState: true,
+    });
+    const url = `/api/states/${created.body.id}`;
+
+    const cleared = await requestJson<StateBody>(app, 'PATCH', url, {
+      isCompletionState: false,
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.isCompletionState).toBe(false);
+
+    const marked = await requestJson<StateBody>(app, 'PATCH', url, {
+      isCompletionState: true,
+    });
+    expect(marked.status).toBe(200);
+    expect(marked.body.isCompletionState).toBe(true);
+
+    // The IS DISTINCT FROM guard keeps a same-value PATCH from bumping updated_at.
+    const noop = await requestJson<StateBody>(app, 'PATCH', url, {
+      isCompletionState: true,
+    });
+    expect(noop.status).toBe(200);
+    expect(noop.body.updatedAt).toBe(marked.body.updatedAt);
+
+    const renamedName = uniqueName('ToggleRenamed');
+    const renamed = await requestJson<StateBody>(app, 'PATCH', url, {
+      name: renamedName,
+      color: '#16a34a',
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.name).toBe(renamedName);
+    expect(renamed.body.color).toBe('#16a34a');
+    expect(renamed.body.isCompletionState).toBe(true);
+  });
+
+  it('PATCH /api/states/:id rejects a non-boolean isCompletionState with 400', async () => {
+    const state = await seedState(app, {
+      name: uniqueName('BadFlag'),
+      color: '#123456',
+    });
+    const response = await requestJson<ApiErrorBody>(
+      app,
+      'PATCH',
+      `/api/states/${state.id}`,
+      { isCompletionState: 'yes' }
+    );
+    expect(response.status).toBe(400);
+    expect(response.body.statusCode).toBe(400);
   });
 });

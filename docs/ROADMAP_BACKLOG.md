@@ -91,7 +91,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After               | Evidence       | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-10 | P1 M            | WS-3   | BL-07, BL-16, BL-39 | AUD-09         | Allow teams to configure zero, one, or multiple completion workflow states via `isCompletionState` across state DTOs, OpenAPI, and `StateManager`. |
 | BL-17 | P2 M            | WS-3   | BL-10, BL-16        | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
 | BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
 
@@ -151,6 +150,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-07 | DONE | Core | - | AUD-06, AUD-32, AUD-33 | `ab0faaa` merged: Stored `active_position`/`version` + `CHECK`/`DEFERRABLE` constraints, ascending-UUID `workflow_states` locking, bulk SQL renumbering, expanded `DatabaseExceptionFilter`. |
 | BL-08 | DONE | Core | - | AUD-07 | `91d30e1` merged: `TaskForm` archive and delete actions route through one guarded wrapper that clears stale errors, surfaces a single inline `role="alert"` error, and emits zero unhandled promise rejections. |
 | BL-09 | DONE | Core | - | AUD-08 | `ccaefd0` merged: PostgreSQL 19 Nest HTTP integration harness on disposable `flowboard_it_*` databases plus CI `backend-integration` job. |
+| BL-10 | DONE | Core | - | AUD-09 | `c33df69` merged: `isCompletionState` accepted on state create/update (defaults to `false`, preserved when omitted, `400` on non-boolean) and toggled per column in `StateManager` without breaking the seven-column row grid. |
 | BL-11 | DONE | Core | - | AUD-10, AUD-19, AUD-35 | `10bcbe8` merged: literal `ILIKE` search with an explicit `ESCAPE`, strict `archived` `'true'`/`'false'` (`400` otherwise), `200` on archive/restore, and the OpenAPI `archived` enum default pinned by `openapi:check`. |
 | BL-12 | DONE | Core | - | AUD-14 | `ae4effd` merged: `Task.priority` binds `enumName: 'task_priority_enum'` with an enum-specific schema-diff parity test, and `DB_SSL=true` verifies certificates by default (optional `DB_SSL_CA`, explicit `DB_SSL_REJECT_UNAUTHORIZED=false` opt-out); the residual schema diff was closed by `BL-47`. |
 | BL-13 | DONE | Core | - | AUD-13 | `6e8ce22` merged: Sanitized `503` health/readiness responses and Swagger gated off in production unless `ENABLE_SWAGGER=true`. |
