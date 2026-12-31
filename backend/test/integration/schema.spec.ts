@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { AppDataSource } from '../../src/database/data-source';
-import { Task } from '../../src/database/entities';
+import { Task, WorkflowState } from '../../src/database/entities';
 import {
   assertDisposableDatabaseName,
   resolveIntegrationConfig,
@@ -118,9 +118,7 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
     }
   });
 
-  it('runs migrations twice and seeds exactly four workflow states', async () => {
-    const secondRun = await integrationDataSource.runMigrations();
-    expect(secondRun).toEqual([]);
+  async function expectSeedStates() {
     const states: StateRow[] = await integrationDataSource.query(
       'SELECT name, position, is_completion_state FROM workflow_states ORDER BY position'
     );
@@ -130,17 +128,55 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
       { name: 'Testing', position: 2, is_completion_state: false },
       { name: 'Done', position: 3, is_completion_state: true },
     ]);
+  }
+
+  async function expectSchemaParity() {
+    const sqlInMemory = await integrationDataSource.driver
+      .createSchemaBuilder()
+      .log();
+    const statements = sqlInMemory.upQueries.map(query => query.query);
+
+    expect(statements.filter(statement => /priority/i.test(statement))).toEqual(
+      []
+    );
+    expect(
+      statements.filter(statement =>
+        /(?:CREATE|DROP|ALTER) TYPE/i.test(statement)
+      )
+    ).toEqual([]);
+    expect(statements).toEqual([]);
+  }
+
+  it('runs migrations twice and seeds exactly four workflow states', async () => {
+    const secondRun = await integrationDataSource.runMigrations();
+    expect(secondRun).toEqual([]);
+    await expectSeedStates();
   });
 
-  it('reverts and re-applies every applied migration', async () => {
-    const [appliedRow] = await integrationDataSource.query(
-      'SELECT COUNT(*)::int AS count FROM migrations'
-    );
-    const appliedCount = appliedRow.count as number;
-    expect(appliedCount).toBeGreaterThanOrEqual(1);
+  it(
+    'requests no schema-sync DDL, including for the priority enum',
+    expectSchemaParity
+  );
 
-    for (let index = 0; index < appliedCount; index += 1) {
+  it('reverts and re-applies every applied migration', async () => {
+    const applied: Array<{ name: string }> = await integrationDataSource.query(
+      'SELECT name FROM migrations ORDER BY id DESC'
+    );
+    expect(applied.map(row => row.name)).toContain(
+      'ActivePositionMetadata1710000001000'
+    );
+
+    for (const { name } of applied) {
       await integrationDataSource.undoLastMigration();
+      if (name === 'ActivePositionMetadata1710000001000') {
+        // The next undo can recreate the empty relation before baseline down().
+        expect(
+          await integrationDataSource.query(
+            "SELECT to_regclass('public.typeorm_metadata') AS metadata"
+          )
+        ).toEqual([{ metadata: null }]);
+        await expectSeedStates();
+      }
     }
     expect(await integrationDataSource.showMigrations()).toBe(true);
 
@@ -159,13 +195,11 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
     expect(enums.map(row => row.typname)).not.toContain('task_priority_enum');
 
     const reapplied = await integrationDataSource.runMigrations();
-    expect(reapplied).toHaveLength(appliedCount);
+    expect(reapplied).toHaveLength(applied.length);
     expect(await integrationDataSource.showMigrations()).toBe(false);
 
-    const [count] = await integrationDataSource.query(
-      'SELECT COUNT(*)::int AS count FROM workflow_states'
-    );
-    expect(count.count).toBe(4);
+    await expectSeedStates();
+    await expectSchemaParity();
   });
 
   it('serves /api/health/ready through the /api prefix', async () => {
@@ -257,34 +291,138 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
     expect(priority?.enum).toEqual(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
   });
 
-  it('requests no schema-sync DDL for the priority enum column', async () => {
-    // TypeORM's schema diff reads its own `typeorm_metadata` relation whenever
-    // a table carries a generated column. The baseline migration creates
-    // `tasks.active_position` as plain SQL, so that relation is absent; this
-    // disposable database gets an empty stand-in purely so the diff can run.
-    await integrationDataSource.query(
-      'CREATE TABLE IF NOT EXISTS "typeorm_metadata" ("type" varchar NOT NULL, "database" varchar, "schema" varchar, "table" varchar, "name" varchar NOT NULL, "value" text)'
+  it('preserves the ordering checks, deferred keys and foreign keys', async () => {
+    // TypeORM matches checks and composite uniques by name alone.
+    const constraints: Array<{
+      relation: string;
+      conname: string;
+      definition: string;
+      condeferrable: boolean;
+      condeferred: boolean;
+    }> = await integrationDataSource.query(`
+      SELECT conrelid::regclass::text AS relation, conname,
+             pg_get_constraintdef(oid) AS definition, condeferrable, condeferred
+      FROM pg_constraint
+      WHERE conrelid IN ('workflow_states'::regclass, 'tasks'::regclass)
+        AND contype IN ('c', 'u', 'f')
+    `);
+    function expectConstraint(
+      relation: string,
+      conname: string,
+      definition: string,
+      deferred = false
+    ) {
+      expect(constraints).toContainEqual({
+        relation,
+        conname,
+        definition,
+        condeferrable: deferred,
+        condeferred: deferred,
+      });
+    }
+    expectConstraint(
+      'workflow_states',
+      'chk_workflow_states_position_non_negative',
+      'CHECK (("position" >= 0))'
+    );
+    expectConstraint(
+      'tasks',
+      'chk_tasks_position_non_negative',
+      'CHECK (("position" >= 0))'
+    );
+    expectConstraint(
+      'tasks',
+      'chk_tasks_version_positive',
+      'CHECK ((version >= 1))'
+    );
+    expectConstraint(
+      'tasks',
+      'tasks_state_id_fkey',
+      'FOREIGN KEY (state_id) REFERENCES workflow_states(id) ON DELETE RESTRICT'
+    );
+    expectConstraint(
+      'tasks',
+      'tasks_assignee_id_fkey',
+      'FOREIGN KEY (assignee_id) REFERENCES assignees(id) ON DELETE SET NULL'
+    );
+    expectConstraint(
+      'workflow_states',
+      'uq_workflow_states_position',
+      'UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED',
+      true
+    );
+    expectConstraint(
+      'tasks',
+      'uq_tasks_state_active_position',
+      'UNIQUE (state_id, active_position) DEFERRABLE INITIALLY DEFERRED',
+      true
     );
 
-    const sqlInMemory = await integrationDataSource.driver
-      .createSchemaBuilder()
-      .log();
-    const statements = sqlInMemory.upQueries.map(query => query.query);
+    for (const [entity, name] of [
+      [WorkflowState, 'uq_workflow_states_position'],
+      [Task, 'uq_tasks_state_active_position'],
+    ] as const) {
+      const unique = integrationDataSource
+        .getMetadata(entity)
+        .uniques.find(key => key.name === name);
+      expect(unique?.deferrable).toBe('INITIALLY DEFERRED');
+    }
+  });
 
-    // BL-12 / AUD-14: binding `enumName` removes every enum-type statement the
-    // diff produced while the entity fell back to the generated
-    // `tasks_priority_enum` name. Residual statements from the raw-SQL
-    // baseline (CHECK/DEFERRABLE constraints, index names, the un-mapped
-    // generated column) are pre-existing, are never applied automatically, and
-    // are tracked in BL-47 — BL-12's amended acceptance is enum-specific
-    // parity.
-    expect(statements.filter(statement => /priority/i.test(statement))).toEqual(
-      []
-    );
+  it('keeps task positions integral and active_position database-generated', async () => {
+    const columns = await integrationDataSource.query(`
+      SELECT attname, format_type(atttypid, atttypmod) AS type, attnotnull,
+             attgenerated, pg_get_expr(adbin, adrelid) AS expression
+      FROM pg_attribute
+      LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum
+      WHERE attrelid = 'tasks'::regclass AND attname IN ('position', 'active_position')
+      ORDER BY attname
+    `);
+    expect(columns).toEqual([
+      {
+        attname: 'active_position',
+        type: 'integer',
+        attnotnull: false,
+        attgenerated: 's',
+        expression: expect.stringMatching(
+          /^\s*CASE\s+WHEN \(archived_at IS NULL\) THEN "position"\s+ELSE NULL::integer\s+END\s*$/
+        ),
+      },
+      {
+        attname: 'position',
+        type: 'integer',
+        attnotnull: true,
+        attgenerated: '',
+        expression: null,
+      },
+    ]);
     expect(
-      statements.filter(statement =>
-        /(?:CREATE|DROP|ALTER) TYPE/i.test(statement)
-      )
-    ).toEqual([]);
+      integrationDataSource
+        .getMetadata(Task)
+        .findColumnWithPropertyName('activePosition')
+    ).toMatchObject({
+      generatedType: 'STORED',
+      isSelect: false,
+      isInsert: false,
+      isUpdate: false,
+    });
+  });
+
+  it('retains the baseline indexes and their key order', async () => {
+    const indexes: Array<{ indexdef: string }> =
+      await integrationDataSource.query(`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'public' AND tablename IN ('workflow_states', 'tasks')
+    `);
+    expect(indexes.map(row => row.indexdef)).toEqual(
+      expect.arrayContaining([
+        'CREATE INDEX idx_workflow_states_position ON public.workflow_states USING btree ("position")',
+        'CREATE UNIQUE INDEX uq_workflow_states_lower_name ON public.workflow_states USING btree (lower((name)::text))',
+        'CREATE INDEX idx_tasks_state ON public.tasks USING btree (state_id)',
+        'CREATE INDEX idx_tasks_assignee ON public.tasks USING btree (assignee_id)',
+        'CREATE INDEX idx_tasks_archived ON public.tasks USING btree (archived_at)',
+        'CREATE INDEX idx_tasks_state_archive_position ON public.tasks USING btree (state_id, archived_at, "position")',
+      ])
+    );
   });
 });
