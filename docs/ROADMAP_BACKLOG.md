@@ -102,7 +102,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-22 | P2 M            | WS-1   | BL-07, BL-10, BL-23, BL-30, BL-37 | AUD-17, AUD-37         | Benchmark 1k–10k task boards on PostgreSQL 19 and enforce evidence-backed cardinality bounds symmetrically across state/task creation and reorder. |
 | BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Paginate 10k+ archived tasks server-side and eliminate active-board assignee `<option>` DOM multiplication. **Split:** pending — split into archive pagination and board render optimization before coding |
-| BL-41 | P2 M            | WS-3   | BL-14, BL-16, BL-40        | AUD-41                 | Prototype and gate `100dvh` viewport-locked columns with sticky headers and per-column scrollbars against touch, keyboard, and palmbook DnD stability. |
 
 ---
 
@@ -173,6 +172,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-38 | DONE | Core | - | AUD-39, AUD-44 | `b363b39` merged: CI least-privilege permissions, `compose-smoke` job on read-only capability-dropped containers, `smoke-test.sh`, in-flight `SIGTERM` drain proof. |
 | BL-39 | DONE | Core | - | AUD-34 | `e10ff71` merged: OpenAPI 3.1 response DTOs plus `openapi:check` parity gate against `frontend/src/types.ts`. |
 | BL-40 | DONE | Core | - | AUD-41, AUD-43, AUD-48 | `651f993` merged: Full-height drop lanes, accessible labels at all breakpoints, 24px targets, luminance-aware avatar contrast, `role="alert"` toasts, per-task pending locks. |
+| BL-41 | DONE | Core | - | AUD-41 | `a4d30c3` (branch `ws/bl41-column-scroll`) adopted the `100dvh` viewport-locked column shell from 768px: sticky headers, per-column `.task-list` scrollbars, every palmbook drop lane inside the viewport, keyboard/touch/20-frame drag gates green; phones keep the BL-40 page-scroll posture. |
 | BL-42 | DONE | Core | - | AUD-29, AUD-37, AUD-39 | `567037f` merged the staging ingress overlay, explicit proxy trust and per-IP read/write limits. **Public access remains blocked** pending [live staging evidence and human security approval](https://github.com/Digitanalogik/flowboard/issues/24), BL-27 and adversarial 401/403/429 verification. |
 | BL-45 | DONE | Core | - | - | `21cc7f8` merged (branch `ws/document-distillation`): generated `docs/FACTS.md`, `scripts/check-doc-facts.mjs` and `make docs-check` wired into `make verify` and CI, present-tense living docs, and self-service `S`/`M` `Delivered` rollups. Follow-up `4fb8e70` (branch `ws/roadmap-sync-refinement`) split the `L` rows and made `make check-roadmap` fail on overlapping ready rows. |
 | BL-46 | DONE | Core | - | - | `9d55581` merged: Backlog playbooks moved to `docs/backlog/<BL-id>.md` with validator-enforced write-path reservations and a hardened `check-roadmap`. Bookkeeping rollup branch: `ws/bookkeeping-rollup`. |
