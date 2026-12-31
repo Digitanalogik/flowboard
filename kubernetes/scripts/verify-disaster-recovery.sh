@@ -184,7 +184,7 @@ t3_id="$(create_task "$(jq -nc --arg stateId "$todo_id" \
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' \
   -d "$(jq -nc --arg stateId "$done_id" '{stateId:$stateId,targetIndex:0}')" \
   "$api/api/tasks/$t3_id/move")" == "200" ]] || fail "move task failed"
-[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$api/api/tasks/$t1_id/archive")" == "201" ]] ||
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$api/api/tasks/$t1_id/archive")" == "200" ]] ||
   fail "archive task failed"
 temp_assignee="$(curl -fsS -X POST -H 'Content-Type: application/json' \
   -d '{"name":"BL-25 temp CRUD"}' "$api/api/assignees" | jq -r .id)"
