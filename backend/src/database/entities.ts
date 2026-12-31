@@ -73,7 +73,15 @@ export class Task {
   @JoinColumn({ name: 'assignee_id' })
   assignee: Assignee | null;
 
-  @Column({ type: 'enum', enum: TaskPriority, default: TaskPriority.MEDIUM })
+  // BL-12: bind the entity to the enum type name the baseline migration
+  // already creates (`task_priority_enum`). Without it TypeORM derives
+  // `tasks_priority_enum` and reports pending DDL for the column.
+  @Column({
+    type: 'enum',
+    enum: TaskPriority,
+    enumName: 'task_priority_enum',
+    default: TaskPriority.MEDIUM,
+  })
   priority: TaskPriority;
   @Column({ name: 'due_date', type: 'date', nullable: true }) dueDate:
     string | null;
