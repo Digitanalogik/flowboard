@@ -10,6 +10,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
+import { getRequestContext } from '../common/request-context';
 import {
   DatabaseUnavailableDto,
   HealthDto,
@@ -64,7 +65,7 @@ export class HealthController {
       this.logger.error(
         `Database health probe failed: ${
           error instanceof Error ? error.message : 'unknown error'
-        }`,
+        } (requestId=${getRequestContext()?.requestId ?? 'none'})`,
         error instanceof Error ? error.stack : undefined
       );
       throw new ServiceUnavailableException({
