@@ -36,12 +36,16 @@ usage() {
     "  review <slug> <sha> [--slot <1-4>] [--no-verify]" \
     "  env" \
     "  list" \
+    "  merge-check [<commit>]" \
     "  rm <slug> (use review-<slug> for review checkouts)" \
     "  help | --help" \
     "" \
     "Create isolated feature/review worktrees with unique host slots." \
     "--no-verify skips make verify (make install still runs)." \
     "--print-path prints only the new absolute path on stdout." \
+    "list shows whether each worktree, uncommitted work included, merges into" \
+    "the last fetched origin/main." \
+    "merge-check fetches origin/main and trial-merges HEAD or <commit> into it." \
     "rm refuses dirty worktrees and never force-deletes branches."
 }
 
@@ -458,13 +462,106 @@ read_compose_project() {
   return 1
 }
 
+# Trial merge that writes objects only: no ref, index, or file changes.
+# Prints the conflicting paths. Returns 0 when clean, 1 on conflicts, and 2
+# when Git could not run the merge.
+conflicts_with_main() {
+  local commit=$1 output='' code=0
+  output=$(git -C "$HUB_DIR" merge-tree --write-tree --name-only --no-messages \
+    refs/remotes/origin/main "$commit" 2>/dev/null) || code=$?
+  case $code in
+    0) return 0 ;;
+    1)
+      # The first line is the merged tree ID.
+      printf '%s\n' "${output#*$'\n'}"
+      return 1
+      ;;
+    *) return 2 ;;
+  esac
+}
+
+# Commit-shaped copy of a worktree, including uncommitted and untracked files.
+# It works on a copy of the index, so it never blocks an agent using the
+# worktree at the same time.
+snapshot_commit() {
+  local path=$1 index='' temp='' tree='' commit=''
+  index=$(git -C "$path" rev-parse --path-format=absolute --git-path index) ||
+    return 1
+  temp=$(mktemp) || return 1
+  if cp "$index" "$temp" &&
+    GIT_INDEX_FILE=$temp git -C "$path" add -A >/dev/null 2>&1 &&
+    tree=$(GIT_INDEX_FILE=$temp git -C "$path" write-tree 2>/dev/null); then
+    commit=$(
+      GIT_AUTHOR_NAME=worktree-helper GIT_AUTHOR_EMAIL=helper@example.invalid \
+        GIT_COMMITTER_NAME=worktree-helper \
+        GIT_COMMITTER_EMAIL=helper@example.invalid \
+        git -C "$path" commit-tree "$tree" -p HEAD -m snapshot 2>/dev/null
+    ) || commit=''
+  fi
+  rm -f -- "$temp" "$temp.lock"
+  [[ -n $commit ]] || return 1
+  printf '%s\n' "$commit"
+}
+
+merge_state() {
+  local path=$1 status=$2 commit='' code=0
+  if [[ $status == clean ]]; then
+    commit=$(git -C "$path" rev-parse HEAD 2>/dev/null) || commit=''
+  else
+    commit=$(snapshot_commit "$path") || commit=''
+  fi
+  [[ -n $commit ]] || {
+    printf 'unknown\n'
+    return
+  }
+  conflicts_with_main "$commit" >/dev/null || code=$?
+  case $code in
+    0) printf 'ok\n' ;;
+    1) printf 'CONFLICT\n' ;;
+    *) printf 'unknown\n' ;;
+  esac
+}
+
+cmd_merge_check() {
+  (($# <= 1)) || die "merge-check takes at most one commit"
+  local commit=${1:-} status='' files='' code=0 behind
+  init_repo
+  if [[ -z $commit ]]; then
+    if ! status=$(git -C "$CURRENT_ROOT" status --porcelain); then
+      die "could not inspect worktree status: $CURRENT_ROOT"
+    fi
+    [[ -z $status ]] ||
+      die "commit your work first: merge-check only sees committed changes"
+    commit=HEAD
+  fi
+  commit=$(git -C "$CURRENT_ROOT" rev-parse --verify --quiet "$commit^{commit}") ||
+    die "commit not found: ${1:-HEAD}"
+  # Never fall back to a stale origin/main: that would pass a real conflict.
+  git -C "$HUB_DIR" fetch --quiet origin \
+    '+refs/heads/main:refs/remotes/origin/main' ||
+    die "could not fetch origin/main; merge state is unknown"
+  files=$(conflicts_with_main "$commit") || code=$?
+  if ((code == 1)); then
+    printf 'Conflicts with origin/main:\n' >&2
+    printf '%s\n' "$files" | sed 's/^/  /' >&2
+    printf '%s\n' \
+      "Bring in origin/main (rebase if never pushed, otherwise merge), resolve," \
+      "then rerun make verify and make merge-check." >&2
+    exit 1
+  fi
+  ((code == 0)) || die "git merge-tree failed (Git 2.38 or newer is required)"
+  behind=$(git -C "$HUB_DIR" rev-list --count "$commit..refs/remotes/origin/main")
+  printf 'Merges cleanly into origin/main (%s commit(s) behind).\n' "$behind"
+}
+
 cmd_list() {
   (($# == 0)) || die "list takes no arguments"
   init_repo
   load_worktrees
-  local i path branch head status_text slot
+  local i path branch head status_text slot merge
   local path_width=9 branch_width=6 head_width=4 status_width=20 slot_width=4
-  local -a branches=() heads=() statuses=() slots=()
+  local merge_width=15
+  local -a branches=() heads=() statuses=() slots=() merges=()
   for i in "${!WT_PATHS[@]}"; do
     path=${WT_PATHS[$i]}
     branch=${WT_BRANCHES[$i]#refs/heads/}
@@ -487,20 +584,27 @@ cmd_list() {
     heads[$i]=$head
     statuses[$i]=$status_text
     slots[$i]=$slot
+    if [[ $path == "$HUB_DIR" ]]; then
+      merge='-'
+    else
+      merge=$(merge_state "$path" "$status_text")
+    fi
+    merges[$i]=$merge
     if ((${#path} > path_width)); then path_width=${#path}; fi
     if ((${#branch} > branch_width)); then branch_width=${#branch}; fi
     if ((${#head} > head_width)); then head_width=${#head}; fi
     if ((${#status_text} > status_width)); then status_width=${#status_text}; fi
     if ((${#slot} > slot_width)); then slot_width=${#slot}; fi
   done
-  printf '%-*s | %-*s | %-*s | %-*s | %-*s\n' \
+  printf '%-*s | %-*s | %-*s | %-*s | %-*s | %-*s\n' \
     "$path_width" WORKTREE "$branch_width" BRANCH "$head_width" HEAD \
-    "$status_width" 'STATUS (clean/dirty)' "$slot_width" SLOT
+    "$status_width" 'STATUS (clean/dirty)' "$slot_width" SLOT \
+    "$merge_width" 'MERGE INTO MAIN'
   for i in "${!WT_PATHS[@]}"; do
-    printf '%-*s | %-*s | %-*s | %-*s | %-*s\n' \
+    printf '%-*s | %-*s | %-*s | %-*s | %-*s | %-*s\n' \
       "$path_width" "${WT_PATHS[$i]}" "$branch_width" "${branches[$i]}" \
       "$head_width" "${heads[$i]}" "$status_width" "${statuses[$i]}" \
-      "$slot_width" "${slots[$i]}"
+      "$slot_width" "${slots[$i]}" "$merge_width" "${merges[$i]}"
   done
 }
 
@@ -608,6 +712,9 @@ main() {
       ;;
     list)
       cmd_list "$@"
+      ;;
+    merge-check)
+      cmd_merge_check "$@"
       ;;
     rm)
       cmd_rm "$@"

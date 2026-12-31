@@ -1,4 +1,4 @@
-.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap docs-check test-worktree verify ws-new ws-review ws-list ws-rm
+.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap docs-check test-worktree verify merge-check hooks ws-new ws-review ws-list ws-rm
 
 ws-new:
 	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-new SLUG=<slug>)" >&2; exit 1; }
@@ -16,7 +16,20 @@ ws-rm:
 	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-rm SLUG=<slug>)" >&2; exit 1; }
 	@./scripts/worktree.sh rm "$(SLUG)"
 
-install:
+# Trial-merges the committed branch into a freshly fetched origin/main.
+merge-check:
+	@./scripts/worktree.sh merge-check
+
+# The setting is shared by every worktree; branches without .githooks/ skip it.
+hooks:
+	@current=$$(git config --get core.hooksPath || true); \
+	if [ -z "$$current" ]; then \
+		git config core.hooksPath .githooks && echo "Enabled .githooks (pre-push merge check)"; \
+	elif [ "$$current" != .githooks ]; then \
+		echo "warning: core.hooksPath is $$current; the pre-push merge check is not active" >&2; \
+	fi
+
+install: hooks
 	cd backend && npm ci
 	cd frontend && npm ci
 

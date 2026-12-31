@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Blocks pushing a branch that no longer merges into origin/main.
+# Enabled by `make hooks` (part of `make install`).
+set -euo pipefail
+
+# Git exports GIT_DIR and friends to hooks; they would redirect the helper.
+root=$(git rev-parse --show-toplevel)
+while IFS= read -r name; do
+  unset "$name"
+done < <(git rev-parse --local-env-vars)
+cd "$root"
+
+while read -r _ local_sha remote_ref _; do
+  # Deletions, tags, and main itself have nothing to merge.
+  [[ $local_sha =~ ^0+$ ]] && continue
+  [[ $remote_ref == refs/heads/* && $remote_ref != refs/heads/main ]] || continue
+  ./scripts/worktree.sh merge-check "$local_sha" >&2 </dev/null
+done

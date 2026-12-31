@@ -116,7 +116,7 @@ truth.
 
 | Layer | Owns | Examples | Rule |
 | --- | --- | --- | --- |
-| **L0 · Crystal** | Facts a machine can derive | [`FACTS.md`](FACTS.md) (source size, test counts, routes, runtime, release tags) | Never hand-edited; regenerated with `--write`; drift fails the check |
+| **L0 · Crystal** | Facts a machine can derive | [`FACTS.md`](FACTS.md) (routes, runtime, release tags; source size and test counts per release) | Never hand-edited; regenerated with `--write`, or `--write-release` in a release PR; drift in the first block fails the check |
 | **L1 · Contract** | Non-negotiable invariants | `AGENTS.md §4`, `.clinerules` | Present tense only; states *what must hold*, never *who is fixing it* |
 | **L2 · Living reference** | How the system works now | `docs/KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`, `WORKTREE_WORKFLOW.md` | Present tense only; may cite an ID as provenance, never as future work; no counts (link to L0) |
 | **L3 · History** | What happened / what was planned | `docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md` + `Delivered`, `CHANGELOG.md` | Append-only snapshots anchored to a SHA/tag; dated entry line mandatory |
@@ -149,10 +149,11 @@ Consequences of the split worth calling out:
 
 ## 6. The guard: `scripts/check-doc-facts.mjs`
 
-One dependency-free Node script, two modes:
+One dependency-free Node script:
 
 ```bash
 node scripts/check-doc-facts.mjs --write   # regenerate the L0 block in docs/FACTS.md
+node scripts/check-doc-facts.mjs --write-release # also record the release's size and test counts
 node scripts/check-doc-facts.mjs           # errors fail; warnings report
 node scripts/check-doc-facts.mjs --strict  # warnings fail too
 ```
@@ -162,6 +163,7 @@ node scripts/check-doc-facts.mjs --strict  # warnings fail too
 | Check | Catches |
 | --- | --- |
 | Facts-block parity | `docs/FACTS.md` block differs from the working tree (D1, D3) |
+| Release snapshot | The source-size and test-count snapshot belongs to a release other than the package version. The counts are not compared with the tree, so parallel branches do not conflict over them |
 | Release-tag pins | backend `package.json` version ≠ frontend version ≠ `compose.yaml` `IMAGE_TAG` default ≠ any `localhost/digitanalogik/flowboard-*` tag in `kubernetes/**` |
 | Documented release tag | `README.md` / `KNOWLEDGE_MAP.md` claim a tag other than the package version (D2) |
 | Inventory claims | Living docs assert a source-file count, LOC count, or Node major that contradicts the tree (D1) |

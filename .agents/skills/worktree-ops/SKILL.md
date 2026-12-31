@@ -103,13 +103,15 @@ docker compose config --images
 
 ```bash
 git status --short --branch
-git fetch origin
-git rebase origin/main
+make merge-check             # fetches origin/main; lists conflicts, changes nothing
+git rebase origin/main       # never pushed; otherwise: git merge origin/main
 git rev-parse origin/main HEAD
 git diff --stat origin/main...HEAD
 git diff --check origin/main...HEAD
-make verify
+make verify && make merge-check
 ```
+
+The `pre-push` hook repeats `merge-check`. Never bypass it with `--no-verify`.
 
 ### D. Independent Reviewer Checkout (Detached Worktree, Isolated `node_modules`)
 
