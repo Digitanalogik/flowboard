@@ -80,6 +80,25 @@ Copy `.env.example` to `.env` (never commit `.env`). Compose recognizes:
 
 On a fresh `flowboard-data` volume, Compose runs `kubernetes/base/scripts/init-database-roles.sh` once to create `DB_USER` (`flowboard_app`) with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` and grant it only `CONNECT` plus `USAGE, CREATE` on schema `public`. Existing volumes keep their current role and password (`DB_USER`/`DB_PASSWORD` remain compatible); see the credential transition and rollback procedure in [`KUBERNETES.md`](KUBERNETES.md#credential-transition-for-existing-installations).
 
+### Database TLS
+
+[`backend/src/database/data-source.ts`](backend/src/database/data-source.ts) derives one TLS posture for every process that opens a database connection — the NestJS runtime, `npm run migration:run`, and the TypeORM CLI:
+
+| Variable                     | Default | Effect                                                                                                                        |
+| ---------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `DB_SSL`                     | unset   | Only the literal `true` enables TLS; unset or any other value keeps the plain-socket connection                                |
+| `DB_SSL_CA`                  | unset   | Path to a PEM trust anchor, read once at startup; a missing file aborts startup with an `ENOENT` error naming the path        |
+| `DB_SSL_REJECT_UNAUTHORIZED` | `true`  | Only the literal `false` disables certificate verification. It is a local self-signed testing opt-out and is ignored unless `DB_SSL=true` |
+
+| Environment                                            | Resolved TLS options                                |
+| ------------------------------------------------------ | --------------------------------------------------- |
+| `DB_SSL` unset or `false`                              | `false` — plain socket (unchanged default)          |
+| `DB_SSL=true`                                          | `{ rejectUnauthorized: true }` — untrusted servers fail |
+| `DB_SSL=true` + `DB_SSL_CA=<path>`                     | `{ ca, rejectUnauthorized: true }`                  |
+| `DB_SSL=true` + `DB_SSL_REJECT_UNAUTHORIZED=false`     | `{ rejectUnauthorized: false }` — local testing only |
+
+Compose leaves `DB_SSL` unset and the Kubernetes ConfigMap sets `DB_SSL=false`, so both keep plain sockets inside their loopback or NetworkPolicy boundary; see [`KUBERNETES.md`](KUBERNETES.md#database-tls-posture) before enabling TLS on a shared deployment.
+
 ## Local development
 
 Use Node.js **26** and npm for parity with Dockerfiles and CI. Both packages pin ESLint 10.17.0 and Prettier 3.10.3. TypeScript 7.1.2 provides `tsc`; the `typescript` npm alias provides TypeScript 6.0.3 as `tsc6` and its JavaScript API for tooling that still requires it. Start PostgreSQL first:

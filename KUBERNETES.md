@@ -23,6 +23,27 @@ Only the frontend is exposed. Nginx serves React and proxies `/api` to the inter
 
 The Nginx proxy preserves `$http_host`, including NodePort `30080`. The LAN overlay configures NestJS CORS for the exact public origin. If the node address or NodePort changes, update both fields together.
 
+### Database TLS posture
+
+The shipped ConfigMap sets `DB_SSL=false`, so every process that reads `backend/src/database/data-source.ts` — the backend Deployment, its `database-migration` init container and the TypeORM CLI — talks plain TCP to `database:5432` inside the default-deny NetworkPolicy boundary. When an operator does turn TLS on, the backend verifies the server certificate by default:
+
+| Variable                     | Default | Effect                                                                                                                   |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `DB_SSL`                     | `false` | Only the literal `true` enables TLS; the ConfigMap value keeps the plain-socket connection                                |
+| `DB_SSL_CA`                  | unset   | Path to the PEM trust anchor; mount the CA into the Pod and point at it, because a missing or unreadable file aborts startup |
+| `DB_SSL_REJECT_UNAUTHORIZED` | `true`  | Only the literal `false` disables verification — a local self-signed testing opt-out that is ignored unless `DB_SSL=true` |
+
+| Environment                                        | Resolved TLS options                                   |
+| -------------------------------------------------- | ------------------------------------------------------ |
+| `DB_SSL` unset or `false`                          | `false` — plain socket (current manifests)             |
+| `DB_SSL=true`                                      | `{ rejectUnauthorized: true }` — untrusted servers fail |
+| `DB_SSL=true` + `DB_SSL_CA=<path>`                 | `{ ca, rejectUnauthorized: true }`                     |
+| `DB_SSL=true` + `DB_SSL_REJECT_UNAUTHORIZED=false` | `{ rejectUnauthorized: false }` — local testing only   |
+
+Enabling TLS in-cluster therefore needs a server certificate whose SAN matches the `database` Service name, the CA mounted into the backend Pod, and the same three variables added to the ConfigMap. `DB_SSL_REJECT_UNAUTHORIZED=false` disables the guarantee the certificate would give, so keep it out of shared deployments; it exists only for local self-signed test servers.
+
+Backup and restore connections are governed separately, by libpq rather than by `DB_SSL`: the `flowboard-backup` CronJob runs `pg_dump` against `PGHOST=database` / `PGPORT=5432` and sets no `PGSSLMODE`, so libpq's own default applies; the host-side `kubernetes/scripts/backup-database.sh` and `restore-database.sh` run `pg_dump`/`pg_restore` with `--host=127.0.0.1` inside the database Pod, which is loopback with no TLS. Turning TLS on for backups means adding `PGSSLMODE=verify-full` plus `PGSSLROOTCERT` (and the CA mount) to the CronJob, independently of the backend's `DB_SSL*` variables.
+
 ## Included resources
 
 - Restricted Pod Security namespace `flowboard`

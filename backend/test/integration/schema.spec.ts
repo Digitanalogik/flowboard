@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { AppDataSource } from '../../src/database/data-source';
+import { Task } from '../../src/database/entities';
 import {
   assertDisposableDatabaseName,
   resolveIntegrationConfig,
@@ -224,5 +225,66 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
       ),
     ]);
     expect(observed.map(rows => rows[0].count)).toEqual([4, 4]);
+  });
+
+  it('binds the task priority column to the baseline task_priority_enum type', async () => {
+    const enums: Array<{ typname: string }> = await integrationDataSource.query(
+      "SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e'"
+    );
+    expect(enums.map(row => row.typname)).toContain('task_priority_enum');
+
+    const columns: Array<{ type: string }> = await integrationDataSource.query(
+      `SELECT format_type(a.atttypid, a.atttypmod) AS type
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'tasks'
+          AND a.attname = 'priority'
+          AND a.attnum > 0
+          AND NOT a.attisdropped`
+    );
+    expect(columns).toHaveLength(1);
+    expect(columns[0].type).toBe('task_priority_enum');
+
+    // TypeORM 1.1 names the lookup `findColumnWithPropertyName` (the register's
+    // `findColumn` no longer exists).
+    const priority = integrationDataSource
+      .getMetadata(Task)
+      .findColumnWithPropertyName('priority');
+    expect(priority?.type).toBe('enum');
+    expect(priority?.enumName).toBe('task_priority_enum');
+    expect(priority?.enum).toEqual(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+  });
+
+  it('requests no schema-sync DDL for the priority enum column', async () => {
+    // TypeORM's schema diff reads its own `typeorm_metadata` relation whenever
+    // a table carries a generated column. The baseline migration creates
+    // `tasks.active_position` as plain SQL, so that relation is absent; this
+    // disposable database gets an empty stand-in purely so the diff can run.
+    await integrationDataSource.query(
+      'CREATE TABLE IF NOT EXISTS "typeorm_metadata" ("type" varchar NOT NULL, "database" varchar, "schema" varchar, "table" varchar, "name" varchar NOT NULL, "value" text)'
+    );
+
+    const sqlInMemory = await integrationDataSource.driver
+      .createSchemaBuilder()
+      .log();
+    const statements = sqlInMemory.upQueries.map(query => query.query);
+
+    // BL-12 / AUD-14: binding `enumName` removes every enum-type statement the
+    // diff produced while the entity fell back to the generated
+    // `tasks_priority_enum` name. Residual statements from the raw-SQL
+    // baseline (CHECK/DEFERRABLE constraints, index names, the un-mapped
+    // generated column) are pre-existing, are never applied automatically, and
+    // are tracked in BL-47 — BL-12's amended acceptance is enum-specific
+    // parity.
+    expect(statements.filter(statement => /priority/i.test(statement))).toEqual(
+      []
+    );
+    expect(
+      statements.filter(statement =>
+        /(?:CREATE|DROP|ALTER) TYPE/i.test(statement)
+      )
+    ).toEqual([]);
   });
 });
