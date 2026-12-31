@@ -2,7 +2,7 @@
 
 **Register state · 2026-12-31 · rolled up through `be7331b` (packages at `1.0.5`).** The original plan was written at baseline `75ca639`.
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). The next trusted-LAN release is gated by the Wave 2 items still open and the Wave 3 operations items. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices remain open, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). The next trusted-LAN release is gated by the Wave 2 items still open and the Wave 3 operations items. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -111,7 +111,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 |
-| BL-49 | P2 M            | WS-1   | BL-48                      | AUD-29                 | **Parent:** BL-27. Implement OIDC Authorization Code + PKCE login, CSRF-protected session cookies, RBAC claim mapping, logout, and session UI. |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
 | BL-26 | P3 L            | WS-3   | BL-07, BL-08, BL-36        | AUD-30                 | Converge multi-client board updates safely via adaptive polling first and optional SSE invalidation ticks if justified. **Split:** BL-50, BL-51 |
 | BL-51 | P3 M            | WS-3   | BL-50                      | AUD-30                 | **Parent:** BL-26. Add an evidence-gated unidirectional `GET /api/events` SSE cache-invalidation stream preserving active drags and open drafts. |
@@ -176,4 +175,5 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-46 | DONE | Core | - | - | `9d55581` merged: Backlog playbooks moved to `docs/backlog/<BL-id>.md` with validator-enforced write-path reservations and a hardened `check-roadmap`. Bookkeeping rollup branch: `ws/bookkeeping-rollup`. |
 | BL-47 | DONE | Core | - | AUD-14 | `be7331b` merged: entity metadata matches the migrated schema and `1710000001000-ActivePositionMetadata` registers the `tasks.active_position` expression, so the integration suite requires an empty schema diff after migration and after a full revert and reapply. |
 | BL-48 | DONE | Core | - | AUD-29 | `62452e4` merged (branch `ws/bl48-default-deny-guard`): default-deny `RequestPrincipal` `APP_GUARD` with `AUTH_MODE=disabled_trusted_lan` escape hatch, `@Public()` probes, and the Auth Architecture RFC (Parent BL-27). |
+| BL-49 | DONE | Core | - | AUD-29 | `3612684` (branch `ws/bl49-authentication-session`): OIDC Authorization Code + PKCE sessions with built-in JWKS/ID-token verification, `HttpOnly` session and CSRF-bound cookies, `viewer`/`member`/`admin` RBAC, logout revocation, and sign-in/sign-out UI (Parent BL-27). |
 | BL-50 | DONE | Core | - | AUD-30 | `bf48c37` merged (branch `ws/bl50-parallel-concurrency`): two-client measurement adopted 10 s drag/draft-paused adaptive polling (mean 4.4 s idle, 12 ms on tab return, 18 GET/min, 0 GETs while dragging, drafting or hidden); the evidence is a no-go for `BL-51` SSE. |
