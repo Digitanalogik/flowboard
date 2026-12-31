@@ -14,6 +14,7 @@
 
 ## Parallel work and review
 - Keep isolated `node_modules` per worktree. For browser tests use the reserved slot explicitly, for example `CI=1 PLAYWRIGHT_PORT=3100 make e2e`; never silently reuse another checkout's server.
+- Claim only from the *Ready now* rows of `make check-roadmap`, and branch slices as `ws/bl<nn>-<slug>` so `make docs-check` can match a merged branch to its row. `L` rows are umbrellas or need a split (`**Split:**`/`**Parent:**`), and two ready rows sharing a write path fail the check.
 - Run `make check-roadmap` and `make verify`, then the surface-specific Jest, Vitest, Playwright, real PostgreSQL, container, or K8s checks required by the change. Label mocked, stubbed-HTTP, real integration, and live smoke evidence honestly.
 - Every PR needs independent human or fresh-AI review in a detached checkout. Renew review after edits or rebases. `GO!` permits the documented commit/push workflow, not merging without review.
 - If a git, npm, `.env`, worktree, or Docker command is sandbox-blocked, stop and provide the host handoff from `.agents/skills/worktree-ops/SKILL.md`; never bypass the restriction.

@@ -130,6 +130,85 @@ test('frontier reports ready rows, blockers, and write-path collisions', () => {
   ]);
 });
 
+test('keeps L rows out of the claimable list until they are split', () => {
+  const roadmap = [
+    '| BL-01 | P2 L | WS-1 | - | AUD-01 | **Start:** `backend/src/auth/` **Proceed:** p **Split:** BL-02, BL-03 |',
+    '| BL-02 | P2 M | WS-1 | - | AUD-01 | **Parent:** BL-01. **Start:** `backend/src/auth/guard.ts` **Proceed:** p |',
+    '| BL-03 | P2 M | WS-1 | BL-02 | AUD-01 | **Parent:** BL-01. **Start:** `backend/src/auth/session.ts` **Proceed:** p |',
+    '| BL-04 | P2 L | WS-1 | - | AUD-01 | **Start:** `backend/src/` **Proceed:** p **Split:** pending — needs two slices |',
+  ].join('\n');
+  const result = frontier(roadmap);
+  assert.deepEqual(
+    result.ready.map(item => item.id),
+    ['BL-02']
+  );
+  assert.deepEqual(result.umbrellas, [
+    {
+      id: 'BL-01',
+      rank: 'P2 L',
+      stream: 'WS-1',
+      children: ['BL-02', 'BL-03'],
+      needs: [],
+    },
+  ]);
+  assert.deepEqual(result.needsSplit, [
+    { id: 'BL-04', rank: 'P2 L', stream: 'WS-1', needs: [], note: 'pending' },
+  ]);
+  assert.deepEqual(result.blocked, [{ id: 'BL-03', needs: ['BL-02'] }]);
+});
+
+test('treats CSS selectors as prose and real paths as write reservations', () => {
+  const roadmap =
+    '| BL-01 | P0 M | WS-3 | - | AUD-01 | **Start:** `frontend/src/styles.css` ' +
+    '(`.board`, `.kanban-column`), `Makefile`, `docs/backlog/` (new) **Proceed:** p |';
+  assert.deepEqual(frontier(roadmap).ready[0].writes, [
+    'frontend/src/styles.css',
+    'Makefile',
+    'docs/backlog/',
+  ]);
+});
+
+test('rejects claimable rows that share a write path', t => {
+  const roadmap = [
+    '| BL-01 | P0 M | WS-1 | - | AUD-01 | **Start:** `backend/src/tasks/tasks.service.ts` **Proceed:** p |',
+    '| BL-02 | P0 M | WS-1 | - | AUD-02 | **Start:** `backend/src/tasks/tasks.service.ts` **Proceed:** p |',
+  ].join('\n');
+  const audit = `${validAudit}| AUD-02 | Observed | second |\n`;
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap, audit })),
+    /Ready rows share write paths.*BL-01 ~ BL-02/
+  );
+});
+
+test('requires L rows to declare a split and children to name their parent', t => {
+  const untriaged =
+    '| BL-01 | P2 L | WS-1 | - | AUD-01 | **Start:** `backend/src/auth/` **Proceed:** p |';
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap: untriaged })),
+    /Untriaged L item BL-01/
+  );
+
+  const orphanChild = [
+    '| BL-01 | P2 L | WS-1 | - | AUD-01 | **Start:** `backend/src/auth/` **Proceed:** p **Split:** BL-02, BL-03 |',
+    '| BL-02 | P2 M | WS-1 | - | AUD-01 | **Start:** `backend/src/a.ts` **Proceed:** p |',
+    '| BL-03 | P2 M | WS-1 | - | AUD-01 | **Parent:** BL-01. **Start:** `backend/src/b.ts` **Proceed:** p |',
+  ].join('\n');
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap: orphanChild })),
+    /Child slice BL-02 must carry \*\*Parent:\*\* BL-01/
+  );
+
+  const childWaitsOnUmbrella = [
+    '| BL-01 | P2 L | WS-1 | - | AUD-01 | **Start:** `backend/src/auth/` **Proceed:** p **Split:** BL-02, BL-03 |',
+    '| BL-02 | P2 M | WS-1 | BL-01 | AUD-01 | **Parent:** BL-01. **Start:** `backend/src/a.ts` **Proceed:** p |',
+    '| BL-03 | P2 M | WS-1 | - | AUD-01 | **Parent:** BL-01. **Start:** `backend/src/b.ts` **Proceed:** p |',
+  ].join('\n');
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap: childWaitsOnUmbrella })),
+    /Child slice BL-02 must not wait on its umbrella BL-01/
+  );
+});
+
 test('requires DONE rows to carry a merge SHA and no dependencies', t => {
   const missingSha = String.raw`| BL-01 | DONE | Core | - | AUD-01 | merged without a commit |
 `;

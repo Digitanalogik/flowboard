@@ -23,7 +23,8 @@ const ROUTE_DECORATOR = /@(?:Get|Post|Patch|Put|Delete)\(/g;
 const COMPOSE_TAG = /flowboard-(?:backend|frontend):\$\{IMAGE_TAG:-([^}]+)\}/g;
 const KUSTOMIZE_TAG =
   /localhost\/digitanalogik\/flowboard-(?:backend|frontend):([\w.-]+)/g;
-const MERGED_SLICE_BRANCH = /ws\/bl-?(\d{2})/gi;
+const MERGED_SLICE_BRANCH = /ws\/bl-?(\d{2,})/gi;
+const MERGED_WS_BRANCH = /ws\/[A-Za-z0-9._-]+/g;
 
 const posix = path => path.split(sep).join('/');
 const read = path => readFileSync(path, 'utf8');
@@ -392,6 +393,43 @@ export function mergedNotDelivered(root) {
     .map(([id, sha]) => ({ id, sha }));
 }
 
+// Merged before the backlog register existed (PR #1 and #2), so they have no
+// BL row to map to.
+const legacyMergedBranches = new Set([
+  'ws/arch-review-planning',
+  'ws/infra-upgrade',
+]);
+
+// A merged `ws/*` branch that carries no BL id (`ws/document-distillation`)
+// cannot be matched to a row mechanically, so it has to be cited in a
+// Delivered outcome instead; otherwise its row can sit open unseen.
+export function unmappedMergedBranches(root) {
+  const roadmap = read(join(root, 'docs/ROADMAP_BACKLOG.md'));
+  const delivered = [...roadmap.matchAll(/^\|\s*BL-\d+\s*\|\s*DONE\s*\|.*$/gm)]
+    .map(match => match[0])
+    .join('\n');
+  let log = '';
+  try {
+    log = execFileSync('git', ['-C', root, 'log', '--merges', '--format=%s'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return [];
+  }
+  const found = new Set();
+  for (const line of log.split('\n')) {
+    for (const match of line.matchAll(MERGED_WS_BRANCH)) {
+      const branch = match[0].replace(/[.,;:)]+$/, '');
+      if (/^ws\/bl-?\d/i.test(branch)) continue;
+      if (legacyMergedBranches.has(branch)) continue;
+      if (delivered.includes(branch)) continue;
+      found.add(branch);
+    }
+  }
+  return [...found].sort();
+}
+
 // Root markdown or tools/*.html that no checked document mentions.
 export function strayRootArtifacts(root) {
   const corpus = [...checkedDocs, FACTS_FILE]
@@ -454,6 +492,12 @@ export function checkDocs(root, { strict = false } = {}) {
     warnings.push(
       `${id} merged in ${sha} but docs/ROADMAP_BACKLOG.md still lists it ` +
         `as open (coordinator rollup pending)`
+    );
+  }
+  for (const branch of unmappedMergedBranches(root)) {
+    warnings.push(
+      `merged branch ${branch} carries no BL id; cite it in the Delivered row ` +
+        `outcome or name slice branches ws/bl<nn>-<slug>`
     );
   }
   for (const artifact of strayRootArtifacts(root)) {

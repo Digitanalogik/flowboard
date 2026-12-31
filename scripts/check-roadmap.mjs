@@ -30,6 +30,27 @@ function expandBraces(token) {
     .flatMap(part => expandBraces(match[1] + part.trim() + match[3]));
 }
 
+// Root files that carry no extension but are real write targets.
+const rootFiles = new Set([
+  'Makefile',
+  '.nvmrc',
+  '.prettierrc',
+  '.prettierignore',
+  '.clinerules',
+  '.gitignore',
+  '.env.example',
+]);
+const pathExtension =
+  /\.(?:ts|tsx|js|mjs|cjs|json|css|html|md|yaml|yml|sql|sh|conf|lock)$/;
+
+// A backticked token is a write path only when it looks like one, so CSS
+// selectors written as `.board` stay prose instead of phantom reservations.
+function isWritePath(token) {
+  if (/\s/.test(token) || /^[a-z]+:/i.test(token)) return false;
+  if (rootFiles.has(token)) return true;
+  return pathExtension.test(token) || token.includes('/');
+}
+
 // Backticked repo paths in an item's `**Start:**` section.
 function startPaths(outcome) {
   const start =
@@ -38,22 +59,33 @@ function startPaths(outcome) {
   const paths = [];
   for (const match of start.matchAll(/`([^`]+)`/g)) {
     const token = match[1].trim();
-    if (!/[./]/.test(token) || /\s/.test(token) || /^[a-z]+:/i.test(token)) {
-      continue;
-    }
+    if (!isWritePath(token)) continue;
     paths.push(...expandBraces(token));
   }
   return [...new Set(paths)];
 }
+
+// `L`-sized rows are never claimable directly: either they name their child
+// slices with `**Split:** BL-xx, BL-yy`, or they record why they are not split.
+const splitField = outcome =>
+  /\*\*Split:\*\*\s*([^\n]*?)(?=\*\*|$)/.exec(outcome)?.[1]?.trim() ?? '';
+const splitIds = outcome =>
+  splitField(outcome)
+    .split(',')
+    .map(token => /^(BL-\d+)/.exec(token.trim())?.[1] ?? null)
+    .filter(Boolean);
+const parentId = outcome =>
+  /\*\*Parent:\*\*\s*(BL-\d+)/.exec(outcome)?.[1] ?? null;
+const isLarge = rank => /\bL$/.test(rank);
 
 const overlaps = (a, b) => {
   const [x, y] = [a.replace(/\/$/, ''), b.replace(/\/$/, '')];
   return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`);
 };
 
-// What a distributed agent needs before claiming a slice: which rows have no
-// open blockers, which are still waiting, and which ready rows would collide
-// on the same files.
+// What a distributed agent needs before claiming a slice: which rows are
+// claimable, which `L` rows are umbrellas or still need splitting, which are
+// waiting, and which claimable rows would collide on the same files.
 export function frontier(roadmap) {
   const items = new Map();
   for (const line of roadmap.split('\n')) {
@@ -66,13 +98,26 @@ export function frontier(roadmap) {
   );
   const depsOf = item => (item.after === '-' ? [] : item.after.split(', '));
   const open = [...items.values()].filter(item => item.rank !== 'DONE');
-  const ready = open.filter(item => depsOf(item).every(d => done.has(d)));
-  const blocked = open
-    .filter(item => !ready.includes(item))
-    .map(item => ({
-      id: item.id,
-      needs: depsOf(item).filter(d => !done.has(d)),
-    }));
+  const waiting = item => depsOf(item).filter(d => !done.has(d));
+  const ready = [];
+  const umbrellas = [];
+  const needsSplit = [];
+  const blocked = [];
+  for (const item of open) {
+    const needs = waiting(item);
+    if (isLarge(item.rank)) {
+      const children = splitIds(item.outcome);
+      if (children.length >= 2) {
+        umbrellas.push({ item, children, needs });
+      } else {
+        needsSplit.push({ item, needs });
+      }
+    } else if (needs.length === 0) {
+      ready.push(item);
+    } else {
+      blocked.push({ id: item.id, needs });
+    }
+  }
   const writes = new Map(
     ready.map(item => [item.id, startPaths(item.outcome)])
   );
@@ -99,6 +144,20 @@ export function frontier(roadmap) {
       rank: item.rank,
       stream: item.stream,
       writes: writes.get(item.id),
+    })),
+    umbrellas: umbrellas.map(({ item, children, needs }) => ({
+      id: item.id,
+      rank: item.rank,
+      stream: item.stream,
+      children,
+      needs,
+    })),
+    needsSplit: needsSplit.map(({ item, needs }) => ({
+      id: item.id,
+      rank: item.rank,
+      stream: item.stream,
+      needs,
+      note: splitField(item.outcome).split('—')[0].trim() || 'missing',
     })),
     blocked,
     collisions,
@@ -175,6 +234,51 @@ export function validateRepo(
         `Priority inversion: ${id} (${rank}) -> ${dependency} (${depRank})`
       );
     }
+    if (isLarge(rank)) {
+      const note = splitField(outcome);
+      const children = splitIds(outcome);
+      assert(
+        note,
+        `Untriaged L item ${id}: add **Split:** with child slice IDs, or a pending/none note`
+      );
+      if (children.length) {
+        assert(
+          children.length >= 2,
+          `L item ${id} must name at least two child slices (found ${children.length})`
+        );
+        for (const child of children) {
+          assert(items.has(child), `Unknown child slice ${child} of ${id}`);
+          const [childRank, , childAfter, , childOutcome] = items.get(child);
+          if (childRank === 'DONE') continue;
+          assert(
+            /^P[0-3] [SM]$/.test(childRank),
+            `Child slice ${child} of ${id} must be S or M (found ${childRank})`
+          );
+          assert.equal(
+            parentId(childOutcome),
+            id,
+            `Child slice ${child} must carry **Parent:** ${id}`
+          );
+          assert(
+            !refs(childAfter).includes(id),
+            `Child slice ${child} must not wait on its umbrella ${id}`
+          );
+        }
+      }
+    }
+    const parent = parentId(outcome);
+    if (parent) {
+      assert(items.has(parent), `Unknown parent ${parent} for ${id}`);
+      const [parentRank, , , , parentOutcome] = items.get(parent);
+      assert(
+        isLarge(parentRank),
+        `Parent ${parent} of ${id} must be an L umbrella (found ${parentRank})`
+      );
+      assert(
+        splitIds(parentOutcome).includes(id),
+        `Parent ${parent} does not list ${id} in its **Split:** field`
+      );
+    }
     for (const ref of refs(evidence)) {
       assert(findings.has(ref), `Unknown finding ${ref} in ${id}`);
       covered.add(ref);
@@ -193,6 +297,15 @@ export function validateRepo(
       assert(rows.has(id), `Unknown reference ${id} in ${docPath}`);
     }
   }
+  // Ready rows must be file-disjoint: that is what lets several agents claim
+  // work from the frontier without stepping on each other.
+  const { collisions } = frontier(roadmap);
+  assert.equal(
+    collisions.length,
+    0,
+    'Ready rows share write paths; serialize one behind the other with After: ' +
+      collisions.map(c => `${c.a} ~ ${c.b} (${c.path})`).join('; ')
+  );
   return {
     itemCount: items.size,
     findingCount: findings.size,
@@ -206,17 +319,30 @@ const isMain =
 
 if (isMain) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const { itemCount, findingCount, checkedDocCount } = validateRepo(root);
-  console.log(
-    `Checked ${itemCount} backlog items, ${findingCount} findings, ` +
-      `and ${checkedDocCount} documents.`
-  );
   const roadmap = readFileSync(join(root, 'docs/ROADMAP_BACKLOG.md'), 'utf8');
-  const { ready, blocked, collisions } = frontier(roadmap);
+  const { ready, umbrellas, needsSplit, blocked, collisions } =
+    frontier(roadmap);
   console.log(
     `Ready now (${ready.length}): ` +
       (ready.map(item => `${item.id} ${item.rank} ${item.stream}`).join(', ') ||
         'none')
+  );
+  console.log(
+    `Umbrellas, claim a child slice (${umbrellas.length}): ` +
+      (umbrellas
+        .map(item => `${item.id} ${item.rank} -> ${item.children.join('+')}`)
+        .join(', ') || 'none')
+  );
+  console.log(
+    `Needs split (${needsSplit.length}): ` +
+      (needsSplit
+        .map(
+          item =>
+            `${item.id} ${item.rank} ${item.stream} (${item.note}` +
+            (item.needs.length ? `; waits on ${item.needs.join('+')}` : '') +
+            ')'
+        )
+        .join(', ') || 'none')
   );
   if (blocked.length) {
     console.log(
@@ -227,7 +353,12 @@ if (isMain) {
   for (const collision of collisions) {
     console.log(
       `Write-path overlap among ready items: ${collision.a} ~ ${collision.b} ` +
-        `(${collision.path})`
+        `(${collision.path}) — serialize one behind the other with After`
     );
   }
+  const { itemCount, findingCount, checkedDocCount } = validateRepo(root);
+  console.log(
+    `Checked ${itemCount} backlog items, ${findingCount} findings, ` +
+      `and ${checkedDocCount} documents.`
+  );
 }
