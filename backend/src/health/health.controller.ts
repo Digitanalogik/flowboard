@@ -10,6 +10,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
+import { Public } from '../auth/request-principal';
 import { getRequestContext } from '../common/request-context';
 import {
   DatabaseUnavailableDto,
@@ -26,12 +27,14 @@ export class HealthController {
   constructor(private readonly dataSource: DataSource) {}
 
   @Get('live')
+  @Public()
   @ApiOkResponse({ type: LivenessDto })
   live(): LivenessDto {
     return { status: 'ok', uptimeSeconds: Math.floor(process.uptime()) };
   }
 
   @Get('ready')
+  @Public()
   @ApiOkResponse({ type: ReadinessDto })
   @ApiServiceUnavailableResponse({ type: DatabaseUnavailableDto })
   async ready(): Promise<ReadinessDto> {

@@ -28,6 +28,8 @@ configMapGenerator:
       - DB_USER=flowboard_app
       - DB_SSL=false
       - CORS_ORIGINS=http://flowboard.invalid
+      - AUTH_MODE=disabled_trusted_lan
+      - PUBLIC_INTERNET_MODE=false
   - name: flowboard-database-init
     files:
       - 10-flowboard-app-role.sh=scripts/init-database-roles.sh

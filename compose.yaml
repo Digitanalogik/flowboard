@@ -71,6 +71,8 @@ services:
       THROTTLE_READ_TTL_SEC: ${THROTTLE_READ_TTL_SEC-60}
       THROTTLE_WRITE_LIMIT: ${THROTTLE_WRITE_LIMIT-120}
       THROTTLE_WRITE_TTL_SEC: ${THROTTLE_WRITE_TTL_SEC-60}
+      AUTH_MODE: ${AUTH_MODE:-disabled_trusted_lan}
+      PUBLIC_INTERNET_MODE: ${PUBLIC_INTERNET_MODE:-false}
       # BL-13 / AUD-13: /api/docs and /api/docs-json stay 404 in production
       # unless an operator explicitly opts in from the host environment.
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}
