@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flowboard
+
+resources:
+  - ../../base
+  - ingress.yaml
+
+patches:
+  - path: frontend-ingress-netpol.patch.yaml
+
+configMapGenerator:
+  - name: flowboard-backend-config
+    behavior: merge
+    literals:
+      - CORS_ORIGINS=https://flowboard.example.internal
+      - TRUST_PROXY=2
+
+images:
+  - name: localhost/digitanalogik/flowboard-backend
+    newName: localhost/digitanalogik/flowboard-backend
+    newTag: 1.0.4
+  - name: localhost/digitanalogik/flowboard-frontend
+    newName: localhost/digitanalogik/flowboard-frontend
+    newTag: 1.0.4
