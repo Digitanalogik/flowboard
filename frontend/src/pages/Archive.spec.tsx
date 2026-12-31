@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -109,6 +110,111 @@ describe('ArchivePage per-task pending locks', () => {
     await act(async () => {
       restoreC.resolve(archivedTask('task-c', 'Archived C'));
       await restoreC.promise;
+    });
+  });
+});
+
+describe('ArchivePage permanent deletion confirmation (BL-16)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.tasks.mockResolvedValue([
+      archivedTask('task-c', 'Archived C'),
+      archivedTask('task-d', 'Archived D'),
+    ]);
+    apiMocks.deleteTask.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  function renderArchive(notify: (message: string, error?: boolean) => void) {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <ArchivePage notify={notify} />
+      </QueryClientProvider>
+    );
+  }
+
+  it('deletes an archived task only after an accessible confirmation and reports the outcome', async () => {
+    const notify = vi.fn();
+    renderArchive(notify);
+    const cardC = (await screen.findByText('Archived C')).closest('article');
+    if (!cardC) throw new Error('Expected archived task cards to render');
+
+    fireEvent.click(
+      within(cardC).getByRole('button', { name: 'Delete forever' })
+    );
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete archived task',
+    });
+    expect(dialog).toHaveTextContent(
+      'Permanently delete “Archived C”? This cannot be undone.'
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(apiMocks.deleteTask).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(cardC).getByRole('button', { name: 'Delete forever' })
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Delete archived task' })
+      ).getByRole('button', { name: 'Delete forever' })
+    );
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await waitFor(() => expect(apiMocks.deleteTask).toHaveBeenCalledTimes(1));
+    // TanStack Query passes a mutation context as the second argument.
+    expect(apiMocks.deleteTask.mock.calls[0][0]).toBe('task-c');
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith('Archived task permanently deleted.')
+    );
+  });
+
+  it('closes the confirmation immediately and locks only the task being deleted', async () => {
+    const removal = deferred<void>();
+    apiMocks.deleteTask.mockReturnValue(removal.promise);
+    renderArchive(vi.fn());
+
+    const cardC = (await screen.findByText('Archived C')).closest('article');
+    const cardD = screen.getByText('Archived D').closest('article');
+    if (!cardC || !cardD) {
+      throw new Error('Expected archived task cards to render');
+    }
+
+    fireEvent.click(
+      within(cardC).getByRole('button', { name: 'Delete forever' })
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Delete archived task' })
+      ).getByRole('button', { name: 'Delete forever' })
+    );
+
+    // The dialog never sticks around waiting for the request.
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(apiMocks.deleteTask).toHaveBeenCalledTimes(1));
+
+    expect(
+      within(cardC).getByRole('button', { name: 'Delete forever' })
+    ).toBeDisabled();
+    expect(
+      within(cardC).getByRole('button', { name: 'Restore' })
+    ).toBeDisabled();
+    expect(
+      within(cardD).getByRole('button', { name: 'Delete forever' })
+    ).toBeEnabled();
+
+    await act(async () => {
+      removal.resolve();
+      await removal.promise;
     });
   });
 });

@@ -171,7 +171,7 @@ export function AssigneeManager({
         cancelLabel="Cancel"
         danger
         onConfirm={() => {
-          if (!pendingDelete || remove.isPending) return;
+          if (!pendingDelete) return;
           const target = pendingDelete;
           setPendingDelete(null);
           remove.mutate(target.person.id);
@@ -433,7 +433,7 @@ export function StateManager({
         cancelLabel="Cancel"
         danger
         onConfirm={() => {
-          if (!emptyDelete || remove.isPending) return;
+          if (!emptyDelete) return;
           const target = emptyDelete;
           setEmptyDelete(null);
           remove.mutate({ id: target.id });

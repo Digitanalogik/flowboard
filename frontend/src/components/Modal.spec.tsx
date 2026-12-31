@@ -67,7 +67,12 @@ function AutofocusField() {
   return <input ref={ref} aria-label="Task title" />;
 }
 
-function RemovedTriggerHarness() {
+function RemovedTriggerHarness({
+  withFallback = false,
+}: {
+  withFallback?: boolean;
+}) {
+  const fallbackRef = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const [showTrigger, setShowTrigger] = useState(true);
   return (
@@ -84,10 +89,15 @@ function RemovedTriggerHarness() {
         </button>
       )}
       {open && (
-        <Modal title="Orphaned trigger" onClose={() => setOpen(false)}>
+        <Modal
+          title="Orphaned trigger"
+          onClose={() => setOpen(false)}
+          restoreFocusFallbackRef={withFallback ? fallbackRef : undefined}
+        >
           <p>Body</p>
         </Modal>
       )}
+      <main ref={fallbackRef} tabIndex={-1} aria-label="Board region" />
     </>
   );
 }
@@ -222,18 +232,98 @@ describe('Modal labelling, child focus, and close affordances (BL-16)', () => {
 
     const backdrop = dialog.parentElement;
     if (!backdrop) throw new Error('Expected the modal to render a backdrop');
-    fireEvent.mouseDown(backdrop);
+    // The default mousedown action would move focus to <body> before the modal
+    // unmounts, which would defeat focus restoration to the trigger.
+    expect(fireEvent.mouseDown(backdrop)).toBe(false);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('skips focus restoration silently when the trigger was removed', () => {
     render(<RemovedTriggerHarness />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open and remove' }));
+    const trigger = screen.getByRole('button', { name: 'Open and remove' });
+    trigger.focus();
+    fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('falls back to the region ref when the trigger was removed', () => {
+    render(<RemovedTriggerHarness withFallback />);
+    const trigger = screen.getByRole('button', { name: 'Open and remove' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByRole('main', { name: 'Board region' })).toHaveFocus();
+  });
+
+  it('keeps a details summary in the tab order instead of looping on it', () => {
+    render(
+      <Modal title="Conflict" onClose={vi.fn()}>
+        <details>
+          <summary>View full server description</summary>
+          <p>Server text</p>
+        </details>
+        <button type="button">Keep my edits</button>
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Conflict' });
+    const close = within(dialog).getByRole('button', { name: 'Close dialog' });
+    const summary = within(dialog).getByText('View full server description');
+    const keep = within(dialog).getByRole('button', { name: 'Keep my edits' });
+
+    // Tab off the first control is left to the browser so it reaches the
+    // summary, which is not a button or an input.
+    close.focus();
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(true);
+    summary.focus();
+    expect(fireEvent.keyDown(summary, { key: 'Tab' })).toBe(true);
+
+    keep.focus();
+    fireEvent.keyDown(keep, { key: 'Tab' });
+    expect(close).toHaveFocus();
+  });
+
+  it('pulls focus back into the dialog after it drops to the page body', () => {
+    render(
+      <Modal title="Recovery" onClose={vi.fn()}>
+        <button type="button">First action</button>
+        <button type="button">Last action</button>
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Recovery' });
+    const close = within(dialog).getByRole('button', { name: 'Close dialog' });
+    const last = within(dialog).getByRole('button', { name: 'Last action' });
+
+    // A button disabled while focused (pending save) or a removed row leaves
+    // focus on <body> without any keypress inside the dialog.
+    close.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(close).toHaveFocus();
+
+    close.blur();
+    fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+
+  it('ignores browser-level Tab shortcuts such as Ctrl+Tab', () => {
+    render(
+      <Modal title="Shortcuts" onClose={vi.fn()}>
+        <button type="button">Last action</button>
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Shortcuts' });
+    const close = within(dialog).getByRole('button', { name: 'Close dialog' });
+    const last = within(dialog).getByRole('button', { name: 'Last action' });
+
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: 'Tab', ctrlKey: true })).toBe(true);
+    expect(last).toHaveFocus();
+    expect(close).not.toHaveFocus();
   });
 });

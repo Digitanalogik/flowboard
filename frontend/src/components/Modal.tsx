@@ -1,9 +1,7 @@
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -12,13 +10,14 @@ import { X } from 'lucide-react';
 /**
  * Shared dialog keyboard model for `Modal` and `ConfirmDialog`.
  *
- * Every open dialog registers a token on a document-wide stack so that:
- * - Escape dismisses only the topmost dialog (a `ConfirmDialog` opened from a
- *   `Modal` never closes its parent by accident), and
- * - Tab / Shift+Tab are trapped by the topmost dialog only.
+ * Every open dialog registers a token on a document-wide stack so that Escape
+ * and Tab are handled by the topmost dialog only: a `ConfirmDialog` opened from
+ * a `Modal` never dismisses or traps for its parent. `summary` is listed
+ * because browsers make it keyboard focusable even though it is not a button
+ * or an input.
  */
 const FOCUSABLE_SELECTOR =
-  'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 const dialogStack: symbol[] = [];
 
@@ -48,15 +47,21 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 /**
- * Wraps Tab / Shift+Tab between the first and last focusable element of
- * `container`. Focus that somehow landed outside the dialog is pulled back in
- * on the next Tab press instead of escaping to the page behind it.
+ * Traps Tab / Shift+Tab inside `container`.
+ *
+ * Runs from a window-level `keydown` listener instead of the dialog element,
+ * because focus can leave a dialog without a keypress: disabling a focused
+ * button (a pending save) or removing a focused row drops focus to `<body>`.
+ * Listening at the window means the next Tab pulls focus back into the dialog
+ * instead of walking through the page behind it. Tabs that stay inside the
+ * dialog and are not at an edge are left to the browser.
  */
 export function trapTabKey(
-  event: ReactKeyboardEvent<HTMLElement>,
+  event: KeyboardEvent,
   container: HTMLElement | null
 ): void {
   if (event.key !== 'Tab' || !container) return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   const focusable = getFocusableElements(container);
   if (!focusable.length) {
     event.preventDefault();
@@ -65,20 +70,14 @@ export function trapTabKey(
   }
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
-  const index = focusable.findIndex(
-    element => element === document.activeElement
-  );
-  if (event.shiftKey) {
-    if (index <= 0) {
-      event.preventDefault();
-      last.focus();
-    }
-    return;
-  }
-  if (index === -1 || index === focusable.length - 1) {
-    event.preventDefault();
-    first.focus();
-  }
+  const active = document.activeElement;
+  const outside = !container.contains(active);
+  const atEdge = event.shiftKey
+    ? active === first || active === container
+    : active === last;
+  if (!outside && !atEdge) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
 }
 
 /**
@@ -111,10 +110,19 @@ function captureFocusOrigin(): HTMLElement | null {
   return active;
 }
 
-/** Restores focus only when the original element is still in the document. */
-function restoreFocus(target: HTMLElement | null): void {
-  if (!target || !target.isConnected) return;
-  target.focus();
+/**
+ * Restores focus to the origin, or to `fallback` when the origin was removed
+ * from the document (an archived card, a task re-rendered in another column).
+ */
+function restoreFocus(
+  target: HTMLElement | null,
+  fallback: HTMLElement | null
+): void {
+  if (target?.isConnected) {
+    target.focus();
+    return;
+  }
+  if (target && fallback?.isConnected) fallback.focus();
 }
 
 /**
@@ -122,8 +130,13 @@ function restoreFocus(target: HTMLElement | null): void {
  * dialog unmounts. The capture happens during the first render on purpose:
  * child effects (for example `TaskForm` focusing its title field) run before
  * the dialog's own effects and would otherwise hide the real focus origin.
+ *
+ * `fallbackRef` must be a stable ref (the one a component already keeps for a
+ * region such as the board) so the restoring effect never re-runs mid-dialog.
  */
-export function useDialogFocusOrigin(): void {
+export function useDialogFocusOrigin(
+  fallbackRef?: RefObject<HTMLElement | null>
+): void {
   const originRef = useRef<HTMLElement | null>(null);
   const capturedRef = useRef(false);
   if (!capturedRef.current) {
@@ -131,9 +144,9 @@ export function useDialogFocusOrigin(): void {
     originRef.current = captureFocusOrigin();
   }
   useEffect(() => {
-    const origin = originRef;
-    return () => restoreFocus(origin.current);
-  }, []);
+    const fallback = fallbackRef;
+    return () => restoreFocus(originRef.current, fallback?.current ?? null);
+  }, [fallbackRef]);
 }
 
 export function Modal({
@@ -143,6 +156,7 @@ export function Modal({
   children,
   wide = false,
   initialFocusRef,
+  restoreFocusFallbackRef,
 }: {
   title: string;
   describedBy?: string;
@@ -150,12 +164,13 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  restoreFocusFallbackRef?: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLElement>(null);
   const tokenRef = useRef<symbol>(Symbol('modal'));
   const onCloseRef = useRef(onClose);
-  useDialogFocusOrigin();
+  useDialogFocusOrigin(restoreFocusFallbackRef);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -174,27 +189,25 @@ export function Modal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
       if (!isTopmostDialog(tokenRef.current)) return;
-      onCloseRef.current();
+      if (event.key === 'Escape') onCloseRef.current();
+      else trapTabKey(event, dialogRef.current);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleDialogKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLElement>) => {
-      if (!isTopmostDialog(tokenRef.current)) return;
-      trapTabKey(event, dialogRef.current);
-    },
-    []
-  );
-
   return (
     <div
       className="modal-backdrop"
       role="presentation"
-      onMouseDown={event => event.target === event.currentTarget && onClose()}
+      onMouseDown={event => {
+        if (event.target !== event.currentTarget) return;
+        // Keep the browser from moving focus to <body> before the dialog
+        // unmounts, so focus restoration lands on the trigger.
+        event.preventDefault();
+        onClose();
+      }}
     >
       <section
         ref={dialogRef}
@@ -204,7 +217,6 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={describedBy}
         tabIndex={-1}
-        onKeyDown={handleDialogKeyDown}
       >
         <header className="modal-header">
           <h2 id={titleId}>{title}</h2>

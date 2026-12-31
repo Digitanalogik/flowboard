@@ -83,8 +83,9 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 │   │   ├── hooks/               # useBoardFilters, useBoardDrag, useTaskMutations
 │   │   ├── styles.css           # Light/dark tokens & multi-device responsive styles
 │   │   ├── pages/               # Board.tsx, Archive.tsx (+ specs)
-│   │   └── components/          # FilterBar, KanbanColumn, TaskCard, TaskForm, Managers, Modal, Toast
+│   │   └── components/          # FilterBar, KanbanColumn, TaskCard, TaskForm, Managers, Modal, ConfirmDialog, Toast
 │   ├── e2e/board.spec.ts        # Playwright Chromium drag-and-drop suite (HTTP stubbed)
+│   ├── e2e/modal-a11y.spec.ts   # Playwright Chromium dialog focus/confirm suite (HTTP stubbed)
 │   ├── nginx.conf               # SPA fallback + /api proxy + security headers
 │   └── Dockerfile               # Multi-stage Node 26 build -> nginx-unprivileged:1.29
 └── kubernetes/                  # [WS-4]
@@ -181,7 +182,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
    - `dragSnapshot` freezes board state during drags; `settlingDrop` + `moveLocked` hold the dropped slot across `cancelQueries`, optimistic cache update, HTTP `PATCH`, and refetch; `!sameTaskOrder` cancels stale drags with a toast.
    - Preserve keyboard focus on the active handle across cross-column `<TaskCard>` remounts (`BL-31`), and ensure columns stretch to full board height (`align-items: stretch`, `BL-40`) so short columns never create dead drop zones beside tall columns.
 3. **Filters disable dragging & edits send dirty patches:** URL-persisted AND filters (`q`, `state`, `assignee`, `priority`) MUST disable dragging while active. Quick-assign sends `{ assigneeId }` only, and `TaskForm` edits MUST send dirty fields (`Partial<TaskInput>`) + optional `expectedVersion` (`BL-36`) rather than stale opening snapshots.
-4. **Multi-device WCAG AA accessibility & same-origin API:** Every interactive control must retain an accessible name at all breakpoints (never hide button labels via `display: none` without `aria-label`, `AUD-48`), meet `>=24×24px` target minimums with touch press-delay (`BL-40`), trap/restore modal focus (`BL-16`), and work across smartphones, `1024×600` palmbooks, tablets, and desktops. `frontend/src/api.ts` always calls relative `/api/...` paths.
+4. **Multi-device WCAG AA accessibility & same-origin API:** Every interactive control must retain an accessible name at all breakpoints (never hide button labels via `display: none` without `aria-label`, `AUD-48`), meet `>=24×24px` target minimums with touch press-delay (`BL-40`), trap and restore dialog focus (`Modal` + `ConfirmDialog`, `BL-16`) — Escape and Tab belong to the topmost dialog, destructive actions confirm through `ConfirmDialog` rather than a native confirm prompt — and work across smartphones, `1024×600` palmbooks, tablets, and desktops. `frontend/src/api.ts` always calls relative `/api/...` paths.
 
 ### Infrastructure, Backup/Restore & Container Security
 

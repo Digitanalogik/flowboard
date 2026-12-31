@@ -202,10 +202,41 @@ describe('ConfirmDialog accessibility and confirmation semantics (BL-16)', () =>
     }
     fireEvent.mouseDown(dialog);
     expect(onCancel).not.toHaveBeenCalled();
-    fireEvent.mouseDown(backdrop);
+    // The default mousedown action would move focus to <body> before the dialog
+    // unmounts, which would defeat focus restoration to the trigger.
+    expect(fireEvent.mouseDown(backdrop)).toBe(false);
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('pulls focus back into the confirm dialog after it drops to the body', () => {
+    render(
+      <ConfirmDialog
+        open
+        title="Archive task"
+        message="Archive this task? You can restore it later."
+        confirmLabel="Archive task"
+        cancelLabel="Cancel"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Archive task' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Archive task',
+    });
+
+    cancel.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(cancel).toHaveFocus();
+
+    cancel.blur();
+    fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true });
+    expect(confirm).toHaveFocus();
   });
 
   it('traps Tab and Shift+Tab between cancel and confirm', () => {
@@ -296,5 +327,27 @@ describe('ConfirmDialog nested inside an open Modal (BL-16)', () => {
     expect(
       screen.getByRole('dialog', { name: 'Edit task' })
     ).toBeInTheDocument();
+  });
+
+  it('traps Tab for the confirmation when focus was dropped to the body', () => {
+    render(<NestedHarness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Task A' }));
+    const modal = screen.getByRole('dialog', { name: 'Edit task' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Archive' }));
+
+    const confirm = screen.getByRole('alertdialog', { name: 'Archive task' });
+    const cancel = within(confirm).getByRole('button', { name: 'Cancel' });
+    cancel.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    // The topmost dialog owns the trap, not the modal underneath.
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(cancel).toHaveFocus();
+
+    // Shift+Tab from the first control wraps to the confirm button.
+    fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
+    expect(
+      within(confirm).getByRole('button', { name: 'Archive task' })
+    ).toHaveFocus();
   });
 });

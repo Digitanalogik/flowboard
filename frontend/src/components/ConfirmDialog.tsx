@@ -76,21 +76,13 @@ function ConfirmDialogSurface({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
       if (!isTopmostDialog(tokenRef.current)) return;
-      onCancelRef.current();
+      if (event.key === 'Escape') onCancelRef.current();
+      else trapTabKey(event, dialogRef.current);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-
-  const handleDialogKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (!isTopmostDialog(tokenRef.current)) return;
-      trapTabKey(event, dialogRef.current);
-    },
-    []
-  );
 
   const cancel = useCallback(() => {
     onCancelRef.current();
@@ -120,7 +112,11 @@ function ConfirmDialogSurface({
       className="confirm-backdrop"
       role="presentation"
       onMouseDown={event => {
-        if (event.target === event.currentTarget) cancel();
+        if (event.target !== event.currentTarget) return;
+        // Keep the browser from moving focus to <body> before the dialog
+        // unmounts, so focus restoration lands on the trigger.
+        event.preventDefault();
+        cancel();
       }}
     >
       <div
@@ -131,7 +127,6 @@ function ConfirmDialogSurface({
         aria-labelledby={titleId}
         aria-describedby={messageId}
         tabIndex={-1}
-        onKeyDown={handleDialogKeyDown}
       >
         <h2 id={titleId} className="confirm-title">
           {title}

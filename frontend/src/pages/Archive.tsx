@@ -168,10 +168,10 @@ export function ArchivePage({
         cancelLabel="Cancel"
         danger
         onConfirm={() => {
-          if (!deleteTarget || pendingTaskIds.has(deleteTarget.id)) return;
+          if (!deleteTarget) return;
           const target = deleteTarget;
           setDeleteTarget(null);
-          remove.mutate(target.id);
+          if (!pendingTaskIds.has(target.id)) remove.mutate(target.id);
         }}
         onCancel={() => setDeleteTarget(null)}
       />
