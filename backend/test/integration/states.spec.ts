@@ -520,6 +520,219 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
     expect(rows[0].version).toBe(1);
   });
 
+  it('DELETE /api/states/:id migrates active tasks from the query fallback bodylessly (BL-23)', async () => {
+    const source = await seedState(app, {
+      name: uniqueName('QuerySource'),
+      color: '#111111',
+    });
+    const destination = await seedState(app, {
+      name: uniqueName('QueryDestination'),
+      color: '#222222',
+    });
+    const anchor = await seedTask(app, {
+      title: uniqueName('QueryAnchor'),
+      stateId: destination.id,
+      priority: 'MEDIUM',
+    });
+    const movedA = await seedTask(app, {
+      title: uniqueName('QueryMovedA'),
+      stateId: source.id,
+      priority: 'LOW',
+    });
+    const movedB = await seedTask(app, {
+      title: uniqueName('QueryMovedB'),
+      stateId: source.id,
+      priority: 'HIGH',
+    });
+    const response = await requestJson<void>(
+      app,
+      'DELETE',
+      `/api/states/${source.id}?moveTasksToStateId=${destination.id}`
+    );
+    expect(response.status).toBe(204);
+    const tasks = await requestJson<TaskBody[]>(app, 'GET', '/api/tasks');
+    const byId = new Map(tasks.body.map(task => [task.id, task]));
+    expect(byId.get(movedA.id)?.stateId).toBe(destination.id);
+    expect(byId.get(movedA.id)?.position).toBe(1);
+    expect(byId.get(movedB.id)?.position).toBe(2);
+    expect(byId.get(movedA.id)?.version).toBe(2);
+    expect(byId.get(movedB.id)?.version).toBe(2);
+    expect(byId.get(anchor.id)?.position).toBe(0);
+    expect(byId.get(anchor.id)?.version).toBe(1);
+    const states = await listStates();
+    expect(states.map(state => state.id)).not.toContain(source.id);
+    expect(states.map(state => state.position)).toEqual(
+      states.map((_, index) => index)
+    );
+  });
+
+  it('DELETE /api/states/:id still deletes an empty state bodyless without a query parameter (BL-23)', async () => {
+    const drop = await seedState(app, {
+      name: uniqueName('QueryDrop'),
+      color: '#111111',
+    });
+    const response = await requestJson<void>(
+      app,
+      'DELETE',
+      `/api/states/${drop.id}`
+    );
+    expect(response.status).toBe(204);
+    const after = await listStates();
+    expect(after.map(state => state.id)).not.toContain(drop.id);
+  });
+
+  it('DELETE /api/states/:id keeps the body-only moveTasksToStateId behavior (BL-23)', async () => {
+    const source = await seedState(app, {
+      name: uniqueName('BodySource'),
+      color: '#111111',
+    });
+    const destination = await seedState(app, {
+      name: uniqueName('BodyDestination'),
+      color: '#222222',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('BodyTask'),
+      stateId: source.id,
+      priority: 'MEDIUM',
+    });
+    const response = await requestJson<void>(
+      app,
+      'DELETE',
+      `/api/states/${source.id}`,
+      { moveTasksToStateId: destination.id }
+    );
+    expect(response.status).toBe(204);
+    const tasks = await requestJson<TaskBody[]>(app, 'GET', '/api/tasks');
+    expect(tasks.body.find(row => row.id === task.id)?.stateId).toBe(
+      destination.id
+    );
+    expect(tasks.body.find(row => row.id === task.id)?.version).toBe(2);
+  });
+
+  it('DELETE /api/states/:id accepts identical query and body destinations and migrates once (BL-23)', async () => {
+    const source = await seedState(app, {
+      name: uniqueName('BothSource'),
+      color: '#111111',
+    });
+    const destination = await seedState(app, {
+      name: uniqueName('BothDestination'),
+      color: '#222222',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('BothTask'),
+      stateId: source.id,
+      priority: 'MEDIUM',
+    });
+    const response = await requestJson<void>(
+      app,
+      'DELETE',
+      `/api/states/${source.id}?moveTasksToStateId=${destination.id}`,
+      { moveTasksToStateId: destination.id }
+    );
+    expect(response.status).toBe(204);
+    const rows = await harness.query<{ state_id: string; version: number }>(
+      'SELECT state_id, version FROM tasks WHERE id = $1',
+      [task.id]
+    );
+    expect(rows[0].state_id).toBe(destination.id);
+    expect(rows[0].version).toBe(2);
+  });
+
+  it('DELETE /api/states/:id treats an explicit null body destination as omitted (BL-23 regression)', async () => {
+    const source = await seedState(app, {
+      name: uniqueName('NullBodySource'),
+      color: '#111111',
+    });
+    const destination = await seedState(app, {
+      name: uniqueName('NullBodyDestination'),
+      color: '#222222',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('NullBodyTask'),
+      stateId: source.id,
+      priority: 'MEDIUM',
+    });
+    const response = await requestJson<void>(
+      app,
+      'DELETE',
+      `/api/states/${source.id}?moveTasksToStateId=${destination.id}`,
+      { moveTasksToStateId: null }
+    );
+    expect(response.status).toBe(204);
+    const rows = await harness.query<{ state_id: string; version: number }>(
+      'SELECT state_id, version FROM tasks WHERE id = $1',
+      [task.id]
+    );
+    expect(rows[0].state_id).toBe(destination.id);
+    expect(rows[0].version).toBe(2);
+  });
+
+  it('DELETE /api/states/:id rejects conflicting query and body destinations with 400 (BL-23)', async () => {
+    const source = await seedState(app, {
+      name: uniqueName('ConflictSource'),
+      color: '#111111',
+    });
+    const bodyDestination = await seedState(app, {
+      name: uniqueName('ConflictBodyDest'),
+      color: '#222222',
+    });
+    const queryDestination = await seedState(app, {
+      name: uniqueName('ConflictQueryDest'),
+      color: '#333333',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('ConflictTask'),
+      stateId: source.id,
+      priority: 'MEDIUM',
+    });
+    const response = await requestJson<ApiErrorBody>(
+      app,
+      'DELETE',
+      `/api/states/${source.id}?moveTasksToStateId=${queryDestination.id}`,
+      { moveTasksToStateId: bodyDestination.id }
+    );
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe(
+      'Conflicting moveTasksToStateId in query and body'
+    );
+    const tasks = await harness.query<{ state_id: string; version: number }>(
+      'SELECT state_id, version FROM tasks WHERE id = $1',
+      [task.id]
+    );
+    expect(tasks[0].state_id).toBe(source.id);
+    expect(tasks[0].version).toBe(1);
+    const states = await harness.query<{ id: string }>(
+      'SELECT id FROM workflow_states WHERE id = $1',
+      [source.id]
+    );
+    expect(states).toHaveLength(1);
+  });
+
+  it('DELETE /api/states/:id rejects a malformed query UUID with 400 (BL-23)', async () => {
+    const state = await seedState(app, {
+      name: uniqueName('MalformedQuery'),
+      color: '#111111',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('MalformedQueryTask'),
+      stateId: state.id,
+      priority: 'MEDIUM',
+    });
+    const response = await requestJson<ApiErrorBody>(
+      app,
+      'DELETE',
+      `/api/states/${state.id}?moveTasksToStateId=nope`
+    );
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body.message)).toContain('uuid');
+    const rows = await harness.query<{ state_id: string; version: number }>(
+      'SELECT state_id, version FROM tasks WHERE id = $1',
+      [task.id]
+    );
+    expect(rows[0].state_id).toBe(state.id);
+    expect(rows[0].version).toBe(1);
+  });
+
   it('DELETE /api/states/:id refuses the final workflow state with 409', async () => {
     // Destructive: drains every other state, so it is declared last.
     for (;;) {

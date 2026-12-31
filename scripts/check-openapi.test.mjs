@@ -151,6 +151,19 @@ test('OpenAPI 3.1 covers all 20 operations, request bodies and statuses', () => 
     const errors = [];
     if (method !== 'get' || path.startsWith('tasks')) errors.push(400);
     if (path.includes('{id}')) {
+      // BL-23: DELETE /api/states/{id} additionally documents the optional
+      // moveTasksToStateId query fallback for body-stripping proxies.
+      const queryParameters =
+        method === 'delete' && path === 'states/{id}'
+          ? [
+              {
+                name: 'moveTasksToStateId',
+                in: 'query',
+                required: false,
+                schema: { type: 'string', format: 'uuid' },
+              },
+            ]
+          : [];
       assert.deepEqual(
         parameters,
         [
@@ -160,6 +173,7 @@ test('OpenAPI 3.1 covers all 20 operations, request bodies and statuses', () => 
             required: true,
             schema: { type: 'string', format: 'uuid' },
           },
+          ...queryParameters,
         ],
         label
       );
