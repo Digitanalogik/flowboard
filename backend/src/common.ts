@@ -9,6 +9,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { EntityManager, QueryFailedError } from 'typeorm';
+import { getRequestContext } from './common/request-context';
 
 export interface PostgresDriverError {
   code?: string;
@@ -113,7 +114,9 @@ export class DatabaseExceptionFilter implements ExceptionFilter<QueryFailedError
     const driverError = exception.driverError as
       PostgresDriverError | undefined;
     this.logger.error(
-      `Unhandled database error (code=${driverError?.code ?? 'unknown'})`,
+      `Unhandled database error (code=${
+        driverError?.code ?? 'unknown'
+      }, requestId=${getRequestContext()?.requestId ?? 'none'})`,
       exception.stack
     );
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
