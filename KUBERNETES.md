@@ -83,7 +83,7 @@ If `kubectl get storageclass` shows no `(default)` class, add `storageClassName`
 
 ## Fresh-install policy & immutable tags
 
-The commands below describe the pinned `1.0.4` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.5`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
+The commands below describe the pinned `1.0.5` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.6`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
 
 **Fresh installs only (`BL-33`, `AUD-28`, `AUD-38`):** Flowboard supports no legacy installation — there are no `kanban-data` volumes, `kanban` / `kanban_app` credentials, or PostgreSQL 17 `PGDATA` directories to upgrade. If a cluster still carries pre-rebrand StatefulSets, PVCs, or `PGDATA` volumes, delete them (the StatefulSet plus its PVCs, or the whole namespace) so the next apply provisions a fresh volume: the Postgres entrypoint then runs `initdb` and the `database-migration` init container builds the current schema from scratch. Never rebind an old volume: `StatefulSet` `selector` and `volumeClaimTemplates` are immutable, and an already-initialized `PGDATA` skips entrypoint role/database creation while `pg_isready` still reports `Ready`, stranding the migration init container (`AUD-38`).
 
@@ -96,32 +96,32 @@ Run from the repository root. The exact image names and tags must match the over
 Using Podman:
 
 ```bash
-podman build -t localhost/digitanalogik/flowboard-backend:1.0.4 ./backend
-podman build -t localhost/digitanalogik/flowboard-frontend:1.0.4 ./frontend
+podman build -t localhost/digitanalogik/flowboard-backend:1.0.5 ./backend
+podman build -t localhost/digitanalogik/flowboard-frontend:1.0.5 ./frontend
 podman save --format docker-archive --multi-image-archive \
-  -o /tmp/flowboard-images-1.0.4.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.4 \
-  localhost/digitanalogik/flowboard-frontend:1.0.4
+  -o /tmp/flowboard-images-1.0.5.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.5 \
+  localhost/digitanalogik/flowboard-frontend:1.0.5
 ```
 
 Docker can be used equivalently:
 
 ```bash
-docker build -t localhost/digitanalogik/flowboard-backend:1.0.4 ./backend
-docker build -t localhost/digitanalogik/flowboard-frontend:1.0.4 ./frontend
-docker save -o /tmp/flowboard-images-1.0.4.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.4 \
-  localhost/digitanalogik/flowboard-frontend:1.0.4
+docker build -t localhost/digitanalogik/flowboard-backend:1.0.5 ./backend
+docker build -t localhost/digitanalogik/flowboard-frontend:1.0.5 ./frontend
+docker save -o /tmp/flowboard-images-1.0.5.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.5 \
+  localhost/digitanalogik/flowboard-frontend:1.0.5
 ```
 
 Import the archive on **every schedulable node**. For the current single-node containerd setup:
 
 ```bash
-sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.4.tar
-sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.4'
+sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.5.tar
+sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.5'
 ```
 
-The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.4`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
+The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.5`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
 ## 2. Create the namespace and database Secrets
 
@@ -557,7 +557,7 @@ PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error 
 
 ### Release update
 
-1. Build and test new immutable tags, for example `1.0.4`.
+1. Build and test new immutable tags, for example `1.0.5`.
 2. Import them into every node or push them to the configured registry.
 3. Change both `newTag` values in the LAN overlay.
 4. Back up PostgreSQL with `./kubernetes/scripts/backup-database.sh` (verified before publication).

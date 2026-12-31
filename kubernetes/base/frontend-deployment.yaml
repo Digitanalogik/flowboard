@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: localhost/digitanalogik/flowboard-frontend:1.0.4
+          image: localhost/digitanalogik/flowboard-frontend:1.0.5
           imagePullPolicy: IfNotPresent
           command: ["nginx"]
           args: ["-g", "daemon off;"]
