@@ -9,6 +9,8 @@ export interface RequestPrincipal {
   roles: Role[];
   scopes: string[]; // reserved for BL-43 scoped M2M tokens
   workspaceId: string; // single workspace until BL-44 RLS
+  /** Verified IdP email when the `email` scope/claim was provided. */
+  email?: string;
 }
 
 export const PUBLIC_KEY = 'flowboard:public';

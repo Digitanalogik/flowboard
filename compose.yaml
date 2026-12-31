@@ -73,6 +73,20 @@ services:
       THROTTLE_WRITE_TTL_SEC: ${THROTTLE_WRITE_TTL_SEC-60}
       AUTH_MODE: ${AUTH_MODE:-disabled_trusted_lan}
       PUBLIC_INTERNET_MODE: ${PUBLIC_INTERNET_MODE:-false}
+      # BL-49: OIDC Authorization Code + PKCE session login (AUTH_MODE=enforced).
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:3000/api/auth/callback}
+      OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+      OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}
+      OIDC_ADMIN_ROLES: ${OIDC_ADMIN_ROLES:-admin,flowboard-admin}
+      OIDC_MEMBER_ROLES: ${OIDC_MEMBER_ROLES:-member,flowboard-member}
+      OIDC_ADMIN_EMAILS: ${OIDC_ADMIN_EMAILS:-}
+      OIDC_MEMBER_EMAILS: ${OIDC_MEMBER_EMAILS:-}
+      SESSION_TTL_SEC: ${SESSION_TTL_SEC:-28800}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       # BL-13 / AUD-13: /api/docs and /api/docs-json stay 404 in production
       # unless an operator explicitly opts in from the host environment.
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}

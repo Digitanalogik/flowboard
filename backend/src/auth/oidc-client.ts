@@ -1,0 +1,204 @@
+import type { OidcConfig } from './auth-config';
+import type { JwkKey } from './jwt';
+
+export class OidcProviderError extends Error {}
+
+export interface OidcDiscovery {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+  end_session_endpoint?: string;
+}
+
+export interface OidcClock {
+  now(): number;
+}
+
+const DISCOVERY_TTL_MS = 10 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 5000;
+
+type FetchLike = typeof fetch;
+
+/**
+ * Minimal OIDC relying party built on Node 26 built-ins (`fetch`, `node:crypto`).
+ * Discovery and JWKS documents are cached in-process with a bounded TTL; an
+ * unknown signing key `kid` forces exactly one JWKS refresh before failing.
+ * Tokens, authorization codes, and secrets are never logged or persisted.
+ */
+export class OidcClient {
+  private discoveryCache?: { value: OidcDiscovery; expiresAt: number };
+  private jwksCache?: { value: JwkKey[]; expiresAt: number };
+
+  constructor(
+    private readonly config: OidcConfig,
+    private readonly fetchImpl: FetchLike = fetch,
+    private readonly clock: OidcClock = { now: () => Date.now() }
+  ) {}
+
+  async discovery(): Promise<OidcDiscovery> {
+    const cached = this.discoveryCache;
+    if (cached && cached.expiresAt > this.clock.now()) return cached.value;
+    const document = await this.fetchJson(
+      `${this.config.issuer}/.well-known/openid-configuration`
+    );
+    const discovery = parseDiscovery(document);
+    this.discoveryCache = {
+      value: discovery,
+      expiresAt: this.clock.now() + DISCOVERY_TTL_MS,
+    };
+    return discovery;
+  }
+
+  async signingKeys(forceRefresh = false): Promise<JwkKey[]> {
+    const cached = this.jwksCache;
+    if (!forceRefresh && cached && cached.expiresAt > this.clock.now()) {
+      return cached.value;
+    }
+    const discovery = await this.discovery();
+    const document = await this.fetchJson(discovery.jwks_uri);
+    const keys = parseJwks(document);
+    this.jwksCache = {
+      value: keys,
+      expiresAt: this.clock.now() + DISCOVERY_TTL_MS,
+    };
+    return keys;
+  }
+
+  async exchangeCode(params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+  }): Promise<{ idToken: string }> {
+    const discovery = await this.discovery();
+    const form = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: params.code,
+      redirect_uri: params.redirectUri,
+      client_id: this.config.clientId,
+      code_verifier: params.codeVerifier,
+    });
+    if (this.config.clientSecret) {
+      form.set('client_secret', this.config.clientSecret);
+    }
+    let response: Response;
+    try {
+      response = await this.fetchImpl(discovery.token_endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'application/json',
+        },
+        body: form.toString(),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new OidcProviderError('Token endpoint request failed');
+    }
+    if (!response.ok) {
+      throw new OidcProviderError('Token endpoint rejected the exchange');
+    }
+    const body: unknown = await response.json().catch(() => null);
+    const idToken =
+      typeof body === 'object' && body !== null
+        ? (body as { id_token?: unknown }).id_token
+        : undefined;
+    if (typeof idToken !== 'string' || idToken.length === 0) {
+      throw new OidcProviderError('Token response carried no ID token');
+    }
+    return { idToken };
+  }
+
+  private async fetchJson(url: string): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new OidcProviderError('OIDC provider is unreachable');
+    }
+    if (!response.ok) {
+      throw new OidcProviderError('OIDC provider document request failed');
+    }
+    const body: unknown = await response.json().catch(() => null);
+    if (body === null) {
+      throw new OidcProviderError('OIDC provider returned a non-JSON document');
+    }
+    return body;
+  }
+}
+
+function parseDiscovery(document: unknown): OidcDiscovery {
+  if (typeof document !== 'object' || document === null) {
+    throw new OidcProviderError('Malformed OIDC discovery document');
+  }
+  const source = document as Record<string, unknown>;
+  const issuer = source.issuer;
+  const authorization = source.authorization_endpoint;
+  const token = source.token_endpoint;
+  const jwks = source.jwks_uri;
+  if (
+    typeof issuer !== 'string' ||
+    typeof authorization !== 'string' ||
+    typeof token !== 'string' ||
+    typeof jwks !== 'string'
+  ) {
+    throw new OidcProviderError('Incomplete OIDC discovery document');
+  }
+  return {
+    issuer,
+    authorization_endpoint: authorization,
+    token_endpoint: token,
+    jwks_uri: jwks,
+    ...(typeof source.end_session_endpoint === 'string'
+      ? { end_session_endpoint: source.end_session_endpoint }
+      : {}),
+  };
+}
+
+function parseJwks(document: unknown): JwkKey[] {
+  if (typeof document !== 'object' || document === null) {
+    throw new OidcProviderError('Malformed OIDC JWKS document');
+  }
+  const keys = (document as { keys?: unknown }).keys;
+  if (!Array.isArray(keys)) {
+    throw new OidcProviderError('Malformed OIDC JWKS document');
+  }
+  const usable = keys.filter(
+    (key): key is JwkKey =>
+      typeof key === 'object' &&
+      key !== null &&
+      typeof (key as { kty?: unknown }).kty === 'string' &&
+      (key as { use?: unknown }).use !== 'enc'
+  );
+  if (usable.length === 0) {
+    throw new OidcProviderError('OIDC JWKS document has no usable keys');
+  }
+  return usable;
+}
+
+/** Builds the Authorization Code + PKCE (S256) redirect URL. */
+export function buildAuthorizationUrl(
+  discovery: OidcDiscovery,
+  params: {
+    clientId: string;
+    redirectUri: string;
+    scopes: string;
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+  }
+): string {
+  const url = new URL(discovery.authorization_endpoint);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('client_id', params.clientId);
+  url.searchParams.set('redirect_uri', params.redirectUri);
+  url.searchParams.set('scope', params.scopes);
+  url.searchParams.set('state', params.state);
+  url.searchParams.set('nonce', params.nonce);
+  url.searchParams.set('code_challenge', params.codeChallenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+  return url.toString();
+}

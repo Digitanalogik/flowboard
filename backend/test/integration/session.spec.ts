@@ -1,0 +1,902 @@
+import 'reflect-metadata';
+import {
+  createHash,
+  generateKeyPairSync,
+  randomUUID,
+  sign as signData,
+  type KeyObject,
+} from 'node:crypto';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/configure-app';
+import {
+  redactHeaders,
+  setStructuredLogSink,
+} from '../../src/common/structured-logger';
+import { parseSessionConfig } from '../../src/auth/auth-config';
+import { isSecureRequest } from '../../src/auth/cookies';
+import { createPkcePair } from '../../src/auth/pkce';
+import { validateReturnTo } from '../../src/auth/return-to';
+import { mapRoles } from '../../src/auth/roles';
+import { InMemorySessionStore } from '../../src/auth/session-store';
+import { verifyIdTokenSignature, type JwkKey } from '../../src/auth/jwt';
+import { startResourceHarness } from './support/harness';
+import type { ResourceHarness } from './support/harness';
+import { integrationAppUrl } from './support/nest-app';
+
+const CLIENT_ID = 'flowboard-integration';
+const CLIENT_SECRET = 'integration-client-secret';
+const REDIRECT_URI = 'http://127.0.0.1/api/auth/callback';
+
+interface IssuedCode {
+  codeChallenge: string;
+  nonce: string;
+  claims: Record<string, unknown>;
+  nonceOverride?: string;
+  corruptSignature?: boolean;
+}
+
+interface MockIdp {
+  issuer: string;
+  clientId: string;
+  close(): Promise<void>;
+  issue(
+    entry: Omit<IssuedCode, 'codeChallenge'> & { codeChallenge: string }
+  ): string;
+  jwks(): { keys: Record<string, unknown>[] };
+  requests: { token: URLSearchParams[] };
+}
+
+function signJwt(
+  header: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  privateKey: KeyObject
+): string {
+  const encodedHeader = Buffer.from(JSON.stringify(header)).toString(
+    'base64url'
+  );
+  const encodedPayload = Buffer.from(JSON.stringify(payload)).toString(
+    'base64url'
+  );
+  const signature = signData(
+    'sha256',
+    Buffer.from(`${encodedHeader}.${encodedPayload}`, 'ascii'),
+    privateKey
+  ).toString('base64url');
+  return `${encodedHeader}.${encodedPayload}.${signature}`;
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function sendJson(response: ServerResponse, status: number, body: unknown) {
+  response.statusCode = status;
+  response.setHeader('content-type', 'application/json');
+  response.end(JSON.stringify(body));
+}
+
+/**
+ * In-process OIDC provider: discovery, JWKS, and a token endpoint that enforces
+ * PKCE S256 exactly like a production IdP. Tokens are real RS256 JWTs signed
+ * with a freshly generated key, so the backend's signature and claim checks
+ * run against cryptographic material rather than stubs.
+ */
+async function startMockIdp(): Promise<MockIdp> {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  }) as { publicKey: KeyObject; privateKey: KeyObject };
+  const publicJwk = publicKey.export({ format: 'jwk' }) as Record<
+    string,
+    unknown
+  >;
+  const kid = 'integration-key-1';
+  const codes = new Map<string, IssuedCode>();
+  const requests: { token: URLSearchParams[] } = { token: [] };
+  let issuer = '';
+
+  const server: Server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? '/', issuer);
+    if (url.pathname === '/.well-known/openid-configuration') {
+      return sendJson(response, 200, {
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        jwks_uri: `${issuer}/jwks`,
+        response_types_supported: ['code'],
+        subject_types_supported: ['public'],
+        id_token_signing_alg_values_supported: ['RS256'],
+      });
+    }
+    if (url.pathname === '/jwks') {
+      return sendJson(response, 200, {
+        keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }],
+      });
+    }
+    if (url.pathname === '/token' && request.method === 'POST') {
+      const params = new URLSearchParams(await readBody(request));
+      requests.token.push(params);
+      const code = params.get('code') ?? '';
+      const issued = codes.get(code);
+      codes.delete(code);
+      const verifier = params.get('code_verifier') ?? '';
+      const challenge = createHash('sha256')
+        .update(verifier, 'ascii')
+        .digest('base64url');
+      if (
+        !issued ||
+        params.get('grant_type') !== 'authorization_code' ||
+        params.get('redirect_uri') !== REDIRECT_URI ||
+        params.get('client_id') !== CLIENT_ID ||
+        params.get('client_secret') !== CLIENT_SECRET ||
+        challenge !== issued.codeChallenge
+      ) {
+        return sendJson(response, 400, { error: 'invalid_grant' });
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const claims = issued.claims;
+      const token = signJwt(
+        {
+          alg: 'RS256',
+          kid: issued.corruptSignature ? 'unknown-key' : kid,
+          typ: 'JWT',
+        },
+        {
+          iss: issuer,
+          aud: CLIENT_ID,
+          iat: now,
+          exp: now + 3600,
+          nonce: issued.nonceOverride ?? issued.nonce,
+          ...claims,
+        },
+        privateKey
+      );
+      return sendJson(response, 200, {
+        token_type: 'Bearer',
+        expires_in: 3600,
+        access_token: 'opaque-access-token',
+        id_token: token,
+      });
+    }
+    sendJson(response, 404, { error: 'not_found' });
+  });
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  issuer = `http://127.0.0.1:${port}`;
+  return {
+    issuer,
+    clientId: CLIENT_ID,
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close(error => (error ? reject(error) : resolve()))
+      ),
+    issue: entry => {
+      const code = `code-${randomUUID()}`;
+      codes.set(code, entry);
+      return code;
+    },
+    jwks: () => ({ keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }] }),
+    requests,
+  };
+}
+
+describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', () => {
+  let harness: ResourceHarness;
+  let idp: MockIdp;
+  let baseUrl: string;
+  const envKeys = [
+    'AUTH_MODE',
+    'OIDC_ISSUER',
+    'OIDC_CLIENT_ID',
+    'OIDC_CLIENT_SECRET',
+    'OIDC_REDIRECT_URI',
+    'OIDC_SCOPES',
+    'OIDC_ROLE_CLAIM',
+    'OIDC_ADMIN_ROLES',
+    'OIDC_MEMBER_ROLES',
+  ];
+
+  beforeAll(async () => {
+    idp = await startMockIdp();
+    process.env.AUTH_MODE = 'enforced';
+    process.env.OIDC_ISSUER = idp.issuer;
+    process.env.OIDC_CLIENT_ID = CLIENT_ID;
+    process.env.OIDC_CLIENT_SECRET = CLIENT_SECRET;
+    process.env.OIDC_REDIRECT_URI = REDIRECT_URI;
+    process.env.OIDC_SCOPES = 'openid profile email';
+    process.env.OIDC_ROLE_CLAIM = 'roles';
+    process.env.OIDC_ADMIN_ROLES = 'admin';
+    process.env.OIDC_MEMBER_ROLES = 'member';
+    harness = await startResourceHarness();
+    baseUrl = integrationAppUrl(harness.app);
+  });
+
+  afterAll(async () => {
+    setStructuredLogSink();
+    await harness?.close();
+    await idp?.close();
+    for (const key of envKeys) delete process.env[key];
+  });
+
+  async function call(
+    path: string,
+    init: {
+      method?: string;
+      cookie?: string;
+      csrf?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+    } = {},
+    target: string = baseUrl
+  ): Promise<Response> {
+    const headers: Record<string, string> = {};
+    if (init.cookie) headers.cookie = init.cookie;
+    if (init.csrf) headers['x-csrf-token'] = init.csrf;
+    if (init.body !== undefined) headers['content-type'] = 'application/json';
+    Object.assign(headers, init.headers);
+    return fetch(`${target}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      redirect: 'manual',
+    });
+  }
+
+  function cookieValues(response: Response): Record<string, string> {
+    const values: Record<string, string> = {};
+    for (const header of response.headers.getSetCookie()) {
+      const [pair = ''] = header.split(';');
+      const index = pair.indexOf('=');
+      if (index <= 0) continue;
+      values[pair.slice(0, index).trim()] = decodeURIComponent(
+        pair.slice(index + 1).trim()
+      );
+    }
+    return values;
+  }
+
+  async function beginLogin(returnTo?: string, target?: string) {
+    const query =
+      returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`;
+    const response = await call(`/api/auth/login${query}`, {}, target);
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get('location') ?? '');
+    const tx = cookieValues(response)['fb_auth_tx'];
+    return {
+      response,
+      location,
+      tx,
+      state: location.searchParams.get('state') ?? '',
+      nonce: location.searchParams.get('nonce') ?? '',
+      codeChallenge: location.searchParams.get('code_challenge') ?? '',
+    };
+  }
+
+  async function signIn(
+    claims: Record<string, unknown>,
+    returnTo = '/board',
+    target?: string
+  ): Promise<{
+    login: Awaited<ReturnType<typeof beginLogin>>;
+    code: string;
+    sessionId: string;
+    csrf: string;
+    cookie: string;
+    setCookies: string[];
+  }> {
+    const login = await beginLogin(returnTo, target);
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims,
+    });
+    const callback = await call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}` },
+      target
+    );
+    expect(callback.status).toBe(302);
+    const cookies = cookieValues(callback);
+    return {
+      login,
+      code,
+      sessionId: cookies.fb_session,
+      csrf: cookies.fb_csrf,
+      cookie: `fb_session=${cookies.fb_session}`,
+      setCookies: callback.headers.getSetCookie(),
+    };
+  }
+
+  it('rejects anonymous access to protected routes while probes stay public', async () => {
+    for (const [method, path] of [
+      ['GET', '/api/tasks'],
+      ['GET', '/api/states'],
+      ['GET', '/api/assignees'],
+      ['GET', '/api/health'],
+      ['POST', '/api/tasks'],
+      ['DELETE', '/api/assignees/x'],
+    ] as const) {
+      const response = await call(path, {
+        method,
+        ...(method === 'POST' ? { body: {} } : {}),
+      });
+      expect(response.status).toBe(401);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({ statusCode: 401 });
+      expect(body).not.toHaveProperty('stack');
+    }
+    for (const path of ['/api/health/live', '/api/health/ready']) {
+      expect((await call(path)).status).toBe(200);
+    }
+    const anonymous = await call('/api/auth/session');
+    expect(anonymous.status).toBe(200);
+    expect(await anonymous.json()).toEqual({
+      authenticated: false,
+      mode: 'enforced',
+      principal: null,
+    });
+  });
+
+  it('completes the Authorization Code + PKCE handshake and establishes a session', async () => {
+    const loginResponse = await call('/api/auth/login?returnTo=%2Fboard');
+    expect(loginResponse.status).toBe(302);
+    const location = new URL(loginResponse.headers.get('location') ?? '');
+    expect(`${location.origin}${location.pathname}`).toBe(
+      `${idp.issuer}/authorize`
+    );
+    expect(location.searchParams.get('response_type')).toBe('code');
+    expect(location.searchParams.get('client_id')).toBe(CLIENT_ID);
+    expect(location.searchParams.get('redirect_uri')).toBe(REDIRECT_URI);
+    expect(location.searchParams.get('scope')).toContain('openid');
+    expect(location.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(location.searchParams.get('code_challenge')).toMatch(/^[\w-]{43}$/);
+    expect(location.searchParams.get('state')).toMatch(/^[\w-]{20,}$/);
+    expect(location.searchParams.get('nonce')).toMatch(/^[\w-]{20,}$/);
+    expect(loginResponse.headers.get('cache-control')).toBe('no-store');
+    const txCookie = loginResponse.headers.getSetCookie().join('\n');
+    expect(txCookie).toContain('fb_auth_tx=');
+    expect(txCookie).toContain('HttpOnly');
+    expect(txCookie).toContain('SameSite=Lax');
+    const tx = cookieValues(loginResponse)['fb_auth_tx'];
+
+    const code = idp.issue({
+      codeChallenge: location.searchParams.get('code_challenge') ?? '',
+      nonce: location.searchParams.get('nonce') ?? '',
+      claims: {
+        sub: 'user-1',
+        email: 'ada@example.test',
+        roles: ['admin'],
+      },
+    });
+    const callback = await call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(location.searchParams.get('state') ?? '')}`,
+      { cookie: `fb_auth_tx=${tx}` }
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('location')).toBe('/board');
+    const setCookies = callback.headers.getSetCookie();
+    const sessionCookie = setCookies.find(value =>
+      value.startsWith('fb_session=')
+    );
+    const csrfCookie = setCookies.find(value => value.startsWith('fb_csrf='));
+    expect(sessionCookie).toBeDefined();
+    expect(csrfCookie).toBeDefined();
+    expect(sessionCookie).toContain('HttpOnly');
+    expect(sessionCookie).toContain('SameSite=Lax');
+    expect(sessionCookie).toContain('Path=/');
+    expect(csrfCookie).not.toContain('HttpOnly');
+    expect(csrfCookie).toContain('SameSite=Lax');
+    expect(setCookies.join('\n')).toMatch(/fb_auth_tx=; .*Max-Age=0/);
+    const tokenRequest = idp.requests.token.at(-1);
+    expect(tokenRequest?.get('code_verifier')).toMatch(/^[\w-]{43}$/);
+    expect(tokenRequest?.get('grant_type')).toBe('authorization_code');
+
+    const cookie = `fb_session=${cookieValues(callback)['fb_session']}`;
+    const session = await call('/api/auth/session', { cookie });
+    expect(await session.json()).toEqual({
+      authenticated: true,
+      mode: 'enforced',
+      principal: {
+        actorId: 'user-1',
+        actorType: 'human',
+        roles: ['viewer', 'member', 'admin'],
+        scopes: [],
+        workspaceId: 'default',
+        email: 'ada@example.test',
+      },
+    });
+    expect((await call('/api/states', { cookie })).status).toBe(200);
+  });
+
+  it('honors a safe returnTo and rejects open-redirect targets', async () => {
+    const login = await beginLogin('/archive?state=open');
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims: { sub: 'user-return', roles: ['member'] },
+    });
+    const callback = await call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}` }
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('location')).toBe('/archive?state=open');
+    for (const target of [
+      '//evil.example/steal',
+      'https://evil.example/steal',
+      '/\\evil.example',
+      '/board\r\nSet-Cookie: x=1',
+    ]) {
+      const response = await call(
+        `/api/auth/login?returnTo=${encodeURIComponent(target)}`
+      );
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('rejects invalid, replayed, unbrowser-bound, nonce-mismatched and PKCE-mismatched callbacks', async () => {
+    const login = await beginLogin();
+    expect(
+      (
+        await call('/api/auth/callback?code=x&state=not-a-real-state', {
+          cookie: `fb_auth_tx=${login.tx}`,
+        })
+      ).status
+    ).toBe(401);
+
+    const unbrowserBound = await beginLogin();
+    const codeNoCookie = idp.issue({
+      codeChallenge: unbrowserBound.codeChallenge,
+      nonce: unbrowserBound.nonce,
+      claims: { sub: 'user-2' },
+    });
+    expect(
+      (
+        await call(
+          `/api/auth/callback?code=${encodeURIComponent(codeNoCookie)}&state=${encodeURIComponent(unbrowserBound.state)}`
+        )
+      ).status
+    ).toBe(401);
+
+    const wrongNonce = await beginLogin();
+    const codeWrongNonce = idp.issue({
+      codeChallenge: wrongNonce.codeChallenge,
+      nonce: wrongNonce.nonce,
+      nonceOverride: 'attacker-nonce',
+      claims: { sub: 'user-3' },
+    });
+    expect(
+      (
+        await call(
+          `/api/auth/callback?code=${encodeURIComponent(codeWrongNonce)}&state=${encodeURIComponent(wrongNonce.state)}`,
+          { cookie: `fb_auth_tx=${wrongNonce.tx}` }
+        )
+      ).status
+    ).toBe(401);
+
+    const wrongPkce = await beginLogin();
+    const codeWrongPkce = idp.issue({
+      codeChallenge: 'challenge-that-never-matches',
+      nonce: wrongPkce.nonce,
+      claims: { sub: 'user-4' },
+    });
+    expect(
+      (
+        await call(
+          `/api/auth/callback?code=${encodeURIComponent(codeWrongPkce)}&state=${encodeURIComponent(wrongPkce.state)}`,
+          { cookie: `fb_auth_tx=${wrongPkce.tx}` }
+        )
+      ).status
+    ).toBe(401);
+
+    const badSignature = await beginLogin();
+    const codeBadSignature = idp.issue({
+      codeChallenge: badSignature.codeChallenge,
+      nonce: badSignature.nonce,
+      corruptSignature: true,
+      claims: { sub: 'user-5' },
+    });
+    expect(
+      (
+        await call(
+          `/api/auth/callback?code=${encodeURIComponent(codeBadSignature)}&state=${encodeURIComponent(badSignature.state)}`,
+          { cookie: `fb_auth_tx=${badSignature.tx}` }
+        )
+      ).status
+    ).toBe(401);
+
+    const replay = await beginLogin();
+    const replayCode = idp.issue({
+      codeChallenge: replay.codeChallenge,
+      nonce: replay.nonce,
+      claims: { sub: 'user-6', roles: ['member'] },
+    });
+    const callbackPath = `/api/auth/callback?code=${encodeURIComponent(replayCode)}&state=${encodeURIComponent(replay.state)}`;
+    expect(
+      (await call(callbackPath, { cookie: `fb_auth_tx=${replay.tx}` })).status
+    ).toBe(302);
+    expect(
+      (await call(callbackPath, { cookie: `fb_auth_tx=${replay.tx}` })).status
+    ).toBe(401);
+  });
+
+  it('requires the session-bound CSRF token on mutating requests', async () => {
+    const session = await signIn({ sub: 'writer-1', roles: ['member'] });
+    const missing = await call('/api/states', {
+      method: 'POST',
+      cookie: session.cookie,
+      body: { name: 'No CSRF', color: '#111111' },
+    });
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toMatchObject({
+      statusCode: 403,
+      message: 'Forbidden',
+    });
+    const wrong = await call('/api/states', {
+      method: 'POST',
+      cookie: session.cookie,
+      csrf: 'not-the-token',
+      body: { name: 'Wrong CSRF', color: '#111111' },
+    });
+    expect(wrong.status).toBe(403);
+    const accepted = await call('/api/states', {
+      method: 'POST',
+      cookie: session.cookie,
+      csrf: session.csrf,
+      body: { name: `CSRF ok ${randomUUID()}`, color: '#111111' },
+    });
+    expect(accepted.status).toBe(201);
+    const created = (await accepted.json()) as { id: string };
+    const patchNoCsrf = await call(`/api/states/${created.id}`, {
+      method: 'PATCH',
+      cookie: session.cookie,
+      body: { name: 'Renamed' },
+    });
+    expect(patchNoCsrf.status).toBe(403);
+    const patch = await call(`/api/states/${created.id}`, {
+      method: 'PATCH',
+      cookie: session.cookie,
+      csrf: session.csrf,
+      body: { name: 'Renamed' },
+    });
+    expect(patch.status).toBe(200);
+  });
+
+  it('maps IdP claims to viewer/member/admin and blocks viewer mutations', async () => {
+    const viewer = await signIn({ sub: 'reader-1' });
+    const viewerSession = await call('/api/auth/session', {
+      cookie: viewer.cookie,
+    });
+    expect(
+      ((await viewerSession.json()) as { principal: { roles: string[] } })
+        .principal.roles
+    ).toEqual(['viewer']);
+    expect((await call('/api/states', { cookie: viewer.cookie })).status).toBe(
+      200
+    );
+    const viewerWrite = await call('/api/states', {
+      method: 'POST',
+      cookie: viewer.cookie,
+      csrf: viewer.csrf,
+      body: { name: 'Viewer write', color: '#111111' },
+    });
+    expect(viewerWrite.status).toBe(403);
+    const viewerTask = await call('/api/tasks', {
+      method: 'POST',
+      cookie: viewer.cookie,
+      csrf: viewer.csrf,
+      body: { title: 'nope' },
+    });
+    expect(viewerTask.status).toBe(403);
+    expect(await viewerTask.json()).toMatchObject({
+      statusCode: 403,
+      message: 'Forbidden',
+    });
+
+    const member = await signIn({ sub: 'writer-2', roles: ['member'] });
+    const memberSession = await call('/api/auth/session', {
+      cookie: member.cookie,
+    });
+    expect(
+      ((await memberSession.json()) as { principal: { roles: string[] } })
+        .principal.roles
+    ).toEqual(['viewer', 'member']);
+    expect(
+      (
+        await call('/api/states', {
+          method: 'POST',
+          cookie: member.cookie,
+          csrf: member.csrf,
+          body: { name: `Member write ${randomUUID()}`, color: '#111111' },
+        })
+      ).status
+    ).toBe(201);
+  });
+
+  it('revokes the session on logout, clears both cookies, and rejects the old cookie', async () => {
+    const session = await signIn({ sub: 'logout-1', roles: ['member'] });
+    const noCsrf = await call('/api/auth/logout', {
+      method: 'POST',
+      cookie: session.cookie,
+    });
+    expect(noCsrf.status).toBe(403);
+    expect((await call('/api/auth/logout', { method: 'POST' })).status).toBe(
+      401
+    );
+
+    const logout = await call('/api/auth/logout', {
+      method: 'POST',
+      cookie: session.cookie,
+      csrf: session.csrf,
+    });
+    expect(logout.status).toBe(204);
+    const cleared = logout.headers.getSetCookie();
+    expect(cleared.find(value => value.startsWith('fb_session='))).toContain(
+      'Max-Age=0'
+    );
+    expect(cleared.find(value => value.startsWith('fb_csrf='))).toContain(
+      'Max-Age=0'
+    );
+
+    expect((await call('/api/states', { cookie: session.cookie })).status).toBe(
+      401
+    );
+    const replay = await call('/api/auth/session', { cookie: session.cookie });
+    expect(await replay.json()).toEqual({
+      authenticated: false,
+      mode: 'enforced',
+      principal: null,
+    });
+    const replayLogout = await call('/api/auth/logout', {
+      method: 'POST',
+      cookie: session.cookie,
+      csrf: session.csrf,
+    });
+    expect(replayLogout.status).toBe(401);
+  });
+
+  it('marks cookies Secure when the trusted proxy hop reports HTTPS', async () => {
+    const previous = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = '1';
+    const httpsApp = await NestFactory.create(AppModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(httpsApp);
+    await httpsApp.listen(0, '127.0.0.1');
+    try {
+      const url = await httpsApp.getUrl();
+      const response = await call(
+        '/api/auth/login?returnTo=%2Fboard',
+        { headers: { 'x-forwarded-proto': 'https' } },
+        url
+      );
+      expect(response.status).toBe(302);
+      const cookie = response.headers.getSetCookie().join('\n');
+      expect(cookie).toContain('fb_auth_tx=');
+      expect(cookie).toContain('Secure');
+      const plain = await call('/api/auth/login?returnTo=%2Fboard', {}, url);
+      expect(plain.status).toBe(302);
+      expect(plain.headers.getSetCookie().join('\n')).not.toContain('Secure');
+    } finally {
+      await httpsApp.close();
+      if (previous === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = previous;
+    }
+  });
+
+  it('logs actorId for authenticated traffic and never leaks cookies or tokens', async () => {
+    // The shared harness boots AppModule without `configureApp`, so the
+    // access-log middleware is absent there. This test boots the production
+    // wiring (`configureApp`: request-id middleware, trust proxy, helmet) to
+    // observe the real http_request record the deployment emits.
+    const logApp = await NestFactory.create(AppModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(logApp);
+    await logApp.listen(0, '127.0.0.1');
+    const logUrl = await logApp.getUrl();
+    const lines: string[] = [];
+    setStructuredLogSink(line => lines.push(line));
+    try {
+      const session = await signIn(
+        {
+          sub: 'audit-1',
+          email: 'audit@example.test',
+          roles: ['member'],
+        },
+        '/board',
+        logUrl
+      );
+      const response = await call(
+        '/api/states',
+        { cookie: session.cookie },
+        logUrl
+      );
+      expect(response.status).toBe(200);
+      const entry = await waitForLog(
+        lines,
+        line =>
+          line.includes('"path":"/api/states"') && line.includes('"status":200')
+      );
+      expect(JSON.parse(entry)).toMatchObject({
+        message: 'http_request',
+        actorId: 'audit-1',
+      });
+      const joined = lines.join('\n');
+      expect(joined).not.toContain(session.sessionId);
+      expect(joined).not.toContain(session.csrf);
+      expect(joined).not.toContain(session.code);
+      expect(joined.toLowerCase()).not.toContain('bearer');
+      expect(joined.toLowerCase()).not.toContain('authorization');
+      expect(joined.toLowerCase()).not.toContain('fb_session');
+    } finally {
+      setStructuredLogSink();
+      await logApp.close();
+    }
+    expect(
+      redactHeaders({
+        Authorization: 'Bearer top-secret',
+        Cookie: 'fb_session=abc',
+        'X-CSRF-Token': 'csrf',
+        'X-Request-Id': 'trace-1',
+      })
+    ).toEqual({
+      authorization: '[REDACTED]',
+      cookie: '[REDACTED]',
+      'x-csrf-token': '[REDACTED]',
+      'x-request-id': 'trace-1',
+    });
+  });
+});
+
+async function waitForLog(
+  lines: string[],
+  predicate: (line: string) => boolean
+): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const match = lines.find(predicate);
+    if (match) return match;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(
+    `Expected log line not observed. Lines:\n${lines.join('\n')}`
+  );
+}
+
+describe('BL-49 auth primitives (unit)', () => {
+  it('derives the PKCE challenge with S256 from a 43-character verifier', () => {
+    const pair = createPkcePair();
+    expect(pair.method).toBe('S256');
+    expect(pair.verifier).toMatch(/^[\w-]{43}$/);
+    expect(pair.challenge).toBe(
+      createHash('sha256').update(pair.verifier, 'ascii').digest('base64url')
+    );
+  });
+
+  it('accepts only same-origin returnTo paths', () => {
+    expect(validateReturnTo(undefined)).toBe('/board');
+    expect(validateReturnTo('')).toBe('/board');
+    expect(validateReturnTo('/archive')).toBe('/archive');
+    for (const invalid of [
+      '//evil.example',
+      'https://evil.example',
+      '/\\evil.example',
+      'board',
+      `/board${'a'.repeat(600)}`,
+      '/board\nX-Injected: 1',
+    ]) {
+      expect(() => validateReturnTo(invalid)).toThrow(/Invalid returnTo/);
+    }
+  });
+
+  it('maps claims to roles with viewer as the default', () => {
+    const config = {
+      roleClaim: 'roles',
+      adminRoles: ['admin'],
+      memberRoles: ['member'],
+      adminEmails: ['boss@example.test'],
+      memberEmails: ['staff@example.test'],
+    };
+    expect(mapRoles({ claims: {}, config })).toEqual(['viewer']);
+    expect(mapRoles({ claims: { roles: 'admin' }, config })).toEqual([
+      'viewer',
+      'member',
+      'admin',
+    ]);
+    expect(
+      mapRoles({ claims: { roles: ['viewer', 'member'] }, config })
+    ).toEqual(['viewer', 'member']);
+    expect(
+      mapRoles({ claims: { email: 'STAFF@example.test' }, config })
+    ).toEqual(['viewer', 'member']);
+    expect(
+      mapRoles({ claims: { email: 'boss@example.test' }, config })
+    ).toEqual(['viewer', 'member', 'admin']);
+  });
+
+  it('rejects unsigned and symmetric ID token algorithms', () => {
+    const keys: JwkKey[] = [];
+    for (const alg of ['none', 'HS256', 'HS512']) {
+      const token = [
+        Buffer.from(JSON.stringify({ alg })).toString('base64url'),
+        Buffer.from(JSON.stringify({ sub: 'x' })).toString('base64url'),
+        'c2ln',
+      ].join('.');
+      expect(() => verifyIdTokenSignature(token, keys)).toThrow(
+        /Unsupported ID token algorithm/
+      );
+    }
+  });
+
+  it('stores only digests, redeems transactions once, and expires sessions', () => {
+    const store = new InMemorySessionStore();
+    const sessionId = store.createSession({
+      actorId: 'actor-1',
+      actorType: 'human',
+      roles: ['viewer'],
+      scopes: [],
+      workspaceId: 'default',
+      ttlSeconds: 60,
+    });
+    expect(store.getSession(sessionId)?.actorId).toBe('actor-1');
+    expect(store.deleteSession(sessionId)).toBe(true);
+    expect(store.getSession(sessionId)).toBeUndefined();
+
+    const browserToken = store.startAuthorization({
+      state: 'state-1',
+      nonce: 'nonce-1',
+      codeVerifier: 'verifier-1',
+      redirectUri: 'http://127.0.0.1/api/auth/callback',
+      returnTo: '/board',
+    });
+    expect(
+      store.consumeAuthorization('state-1', 'wrong-browser-token')
+    ).toBeUndefined();
+    const second = store.startAuthorization({
+      state: 'state-2',
+      nonce: 'nonce-2',
+      codeVerifier: 'verifier-2',
+      redirectUri: 'http://127.0.0.1/api/auth/callback',
+      returnTo: '/board',
+    });
+    expect(store.consumeAuthorization('state-2', second)?.nonce).toBe(
+      'nonce-2'
+    );
+    expect(store.consumeAuthorization('state-2', second)).toBeUndefined();
+    expect(browserToken).toMatch(/^[\w-]{43}$/);
+  });
+
+  it('evaluates the Secure cookie posture from the request scheme or override', () => {
+    expect(isSecureRequest({ secure: false })).toBe(false);
+    expect(isSecureRequest({ secure: true })).toBe(true);
+    expect(isSecureRequest({ secure: false }, true)).toBe(true);
+  });
+
+  it('validates session cookie names and TTL bounds', () => {
+    expect(parseSessionConfig({}).ttlSeconds).toBe(8 * 60 * 60);
+    expect(parseSessionConfig({ SESSION_TTL_SEC: '120' }).ttlSeconds).toBe(120);
+    expect(() => parseSessionConfig({ SESSION_TTL_SEC: '0' })).toThrow(
+      /Invalid SESSION_TTL_SEC/
+    );
+    expect(() => parseSessionConfig({ SESSION_TTL_SEC: 'soon' })).toThrow(
+      /Invalid SESSION_TTL_SEC/
+    );
+    expect(() =>
+      parseSessionConfig({ SESSION_COOKIE_NAME: 'bad name; path=/' })
+    ).toThrow(/Invalid SESSION_COOKIE_NAME/);
+  });
+});

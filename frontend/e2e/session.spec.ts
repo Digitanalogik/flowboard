@@ -1,0 +1,164 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Only HTTP is stubbed. The session UI, router, query cache and Chromium
+// keyboard/pointer behavior are real; the backend OIDC provider is not
+// exercised here (see backend/test/integration/session.spec.ts for the
+// cryptographic PKCE handshake against a mock IdP and PostgreSQL 19).
+const stamp = {
+  createdAt: '2026-10-01T00:00:00Z',
+  updatedAt: '2026-10-01T00:00:00Z',
+};
+
+const states = [
+  {
+    id: 'todo',
+    name: 'To do',
+    position: 0,
+    color: '#2563eb',
+    isCompletionState: false,
+    ...stamp,
+  },
+];
+
+const signedOutSession = {
+  authenticated: false,
+  mode: 'enforced',
+  principal: null,
+};
+
+const signedInSession = {
+  authenticated: true,
+  mode: 'enforced',
+  principal: {
+    actorId: 'oidc|ada',
+    actorType: 'human',
+    roles: ['viewer', 'member', 'admin'],
+    scopes: [],
+    workspaceId: 'default',
+    email: 'ada@example.test',
+  },
+};
+
+interface StubOptions {
+  session: unknown;
+  tasksStatus?: number;
+  logoutRequests?: string[][];
+}
+
+async function stubApi(page: Page, options: StubOptions): Promise<void> {
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    if (url.pathname === '/api/auth/session') {
+      return route.fulfill({ json: options.session });
+    }
+    if (url.pathname === '/api/auth/logout' && method === 'POST') {
+      options.logoutRequests?.push([
+        route.request().headers()['x-csrf-token'] ?? '',
+      ]);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (url.pathname === '/api/auth/login') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<html><body><h1>Stub IdP</h1></body></html>',
+      });
+    }
+    if (url.pathname === '/api/tasks' && options.tasksStatus) {
+      return route.fulfill({
+        status: options.tasksStatus,
+        json: { statusCode: options.tasksStatus, message: 'Rejected' },
+      });
+    }
+    if (url.pathname === '/api/states') return route.fulfill({ json: states });
+    if (url.pathname === '/api/assignees') return route.fulfill({ json: [] });
+    if (url.pathname === '/api/tasks') return route.fulfill({ json: [] });
+    return route.fulfill({
+      status: 404,
+      json: { message: 'Unknown test route' },
+    });
+  });
+}
+
+test('shows the sign-in screen at 390x844 and starts the PKCE handshake from the keyboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { session: signedOutSession });
+  await page.goto('/board');
+
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to Flowboard' })
+  ).toBeVisible();
+  const signIn = page.getByRole('link', { name: 'Sign in' });
+  await expect(signIn).toBeVisible();
+  const box = await signIn.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+
+  await signIn.focus();
+  await Promise.all([
+    page.waitForURL(/\/api\/auth\/login/),
+    page.keyboard.press('Enter'),
+  ]);
+  const navigation = new URL(page.url());
+  expect(navigation.pathname).toBe('/api/auth/login');
+  expect(navigation.searchParams.get('returnTo')).toBe('/board');
+  await expect(page.getByRole('heading', { name: 'Stub IdP' })).toBeVisible();
+});
+
+test('renders the signed-in user at 1024x600, sends the CSRF header on logout, and returns to sign-in', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.context().addCookies([
+    {
+      name: 'fb_csrf',
+      value: 'csrf-e2e-token',
+      url: baseURL ?? 'http://127.0.0.1:3300',
+    },
+  ]);
+  const logoutRequests: string[][] = [];
+  await stubApi(page, { session: signedInSession, logoutRequests });
+  await page.goto('/board');
+
+  await expect(page.getByText('ada@example.test')).toBeVisible();
+  const signOut = page.getByRole('button', {
+    name: 'Sign out ada@example.test',
+  });
+  await expect(signOut).toBeVisible();
+  const box = await signOut.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+  await signOut.click();
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to Flowboard' })
+  ).toBeVisible();
+  expect(logoutRequests).toEqual([['csrf-e2e-token']]);
+  await expect(page.getByText('ada@example.test')).toHaveCount(0);
+});
+
+test('returns to the sign-in screen when a board request answers 401', async ({
+  page,
+}) => {
+  await stubApi(page, { session: signedInSession, tasksStatus: 401 });
+  await page.goto('/board');
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to Flowboard' })
+  ).toBeVisible();
+  await expect(page.getByText('ada@example.test')).toHaveCount(0);
+});
