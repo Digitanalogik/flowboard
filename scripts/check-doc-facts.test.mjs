@@ -217,6 +217,23 @@ function makeMergedRepo(t, roadmap) {
       `Merge pull request #1 from org/${branch}`,
     ]);
   }
+  // Bookkeeping merges: they touch `docs/` only, so they are neither slice
+  // deliveries nor branches that must be cited in a `Delivered` row.
+  for (const branch of ['ws/bl45-spec-refine', 'ws/notes-cleanup']) {
+    git(root, ['checkout', '-q', '-b', branch]);
+    writeInto(root, 'docs/notes.md', `${branch}\n`);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-q', '-m', `docs on ${branch}`]);
+    git(root, ['checkout', '-q', 'main']);
+    git(root, [
+      'merge',
+      '-q',
+      '--no-ff',
+      branch,
+      '-m',
+      `Merge pull request #2 from org/${branch}`,
+    ]);
+  }
   return root;
 }
 

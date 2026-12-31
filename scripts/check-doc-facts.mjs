@@ -393,6 +393,27 @@ function deliveredIds(root) {
   );
 }
 
+// A merge that changed nothing outside `docs/` is bookkeeping (a spec or
+// register PR), not a slice delivery: it must neither demand a `Delivered` row
+// nor be cited in one. Slice PRs always touch code, tests, scripts, or infra.
+function mergeTouchedOnlyDocs(root, sha) {
+  let files = '';
+  try {
+    files = execFileSync(
+      'git',
+      ['-C', root, 'diff', '--name-only', `${sha}^1`, sha],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+  } catch {
+    return false;
+  }
+  const paths = files
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean);
+  return paths.length > 0 && paths.every(path => path.startsWith('docs/'));
+}
+
 // Slice branches are named `ws/bl<nn>-<slug>`, so merged branch names are a
 // mechanical signal that a backlog row should have moved to Delivered.
 export function mergedNotDelivered(root) {
@@ -401,7 +422,7 @@ export function mergedNotDelivered(root) {
   try {
     log = execFileSync(
       'git',
-      ['-C', root, 'log', '--merges', '--format=%h %s'],
+      ['-C', root, 'log', '--merges', '--format=%H %s'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
     );
   } catch {
@@ -411,6 +432,7 @@ export function mergedNotDelivered(root) {
   for (const line of log.split('\n')) {
     const match = /^([0-9a-f]{7,40})\s+(.*)$/.exec(line);
     if (!match) continue;
+    if (mergeTouchedOnlyDocs(root, match[1])) continue;
     for (const branch of match[2].matchAll(MERGED_SLICE_BRANCH)) {
       const id = `BL-${branch[1]}`;
       if (!delivered.has(id) && !found.has(id)) {
@@ -440,16 +462,24 @@ export function unmappedMergedBranches(root) {
     .join('\n');
   let log = '';
   try {
-    log = execFileSync('git', ['-C', root, 'log', '--merges', '--format=%s'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    log = execFileSync(
+      'git',
+      ['-C', root, 'log', '--merges', '--format=%H %s'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }
+    );
   } catch {
     return [];
   }
   const found = new Set();
   for (const line of log.split('\n')) {
-    for (const match of line.matchAll(MERGED_WS_BRANCH)) {
+    const [sha, ...subjectParts] = line.split(' ');
+    if (!sha) continue;
+    if (mergeTouchedOnlyDocs(root, sha)) continue;
+    const subject = subjectParts.join(' ');
+    for (const match of subject.matchAll(MERGED_WS_BRANCH)) {
       const branch = match[0].replace(/[.,;:)]+$/, '');
       if (/^ws\/bl-?\d/i.test(branch)) continue;
       // Release branches are cut from main, not from a backlog row.
