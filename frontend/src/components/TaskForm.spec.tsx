@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -335,5 +336,190 @@ describe('TaskForm dirty-field patch and 409 conflict UX (BL-36)', () => {
     expect(screen.getByLabelText('Description')).toHaveValue(
       'My overlapping draft description'
     );
+  });
+});
+
+type RejectionEvents = {
+  on: (
+    event: 'unhandledRejection',
+    listener: (reason: unknown) => void
+  ) => void;
+  off: (
+    event: 'unhandledRejection',
+    listener: (reason: unknown) => void
+  ) => void;
+};
+
+// `frontend/tsconfig.app.json` excludes Node ambient types, so specs reach the
+// Vitest runner's process through a narrowly typed global instead of `process`.
+const rejectionEvents = (globalThis as unknown as { process: RejectionEvents })
+  .process;
+
+describe('TaskForm archive and delete action error handling (BL-08)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  function renderTaskForm(
+    handlers: {
+      onArchive?: () => Promise<void>;
+      onDelete?: () => Promise<void>;
+    } = {}
+  ) {
+    return render(
+      <TaskForm
+        task={makeTask()}
+        defaultStateId={todo.id}
+        states={[todo, doing]}
+        assignees={[alice, bob]}
+        busy={false}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        onCancel={vi.fn()}
+        onArchive={handlers.onArchive}
+        onDelete={handlers.onDelete}
+      />
+    );
+  }
+
+  async function settleFormActions() {
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+  }
+
+  // Vitest spies attach a settle handler to every returned promise (for
+  // `settledResults`), which marks rejections as handled. Plain async handlers
+  // mirror Board's real async wrappers so a discarded rejection actually
+  // surfaces as an unhandled rejection on the pre-fix code path.
+  function failOnceThenSucceed(error: ApiError) {
+    const calls = vi.fn();
+    let attempt = 0;
+    const handler = async () => {
+      calls();
+      attempt += 1;
+      if (attempt === 1) throw error;
+    };
+    return { handler, calls };
+  }
+
+  it('surfaces one inline error with zero unhandled rejections when archive fails, keeping the draft intact and the button re-clickable', async () => {
+    const archive = failOnceThenSucceed(new ApiError('Archive failed', 500));
+    const leaks: unknown[] = [];
+    const onLeak = (reason: unknown) => leaks.push(reason);
+    rejectionEvents.on('unhandledRejection', onLeak);
+
+    try {
+      renderTaskForm({ onArchive: archive.handler });
+      fireEvent.change(screen.getByLabelText(/Title/), {
+        target: { value: 'Draft title survives archive failure' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+      await settleFormActions();
+    } finally {
+      rejectionEvents.off('unhandledRejection', onLeak);
+    }
+
+    expect(leaks).toEqual([]);
+    expect(archive.calls).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Archive failed');
+    expect(screen.getByLabelText(/Title/)).toHaveValue(
+      'Draft title survives archive failure'
+    );
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('surfaces one inline error with zero unhandled rejections when delete fails after confirmation, keeping the draft intact and the button re-clickable', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deletion = failOnceThenSucceed(new ApiError('Delete failed', 500));
+    const leaks: unknown[] = [];
+    const onLeak = (reason: unknown) => leaks.push(reason);
+    rejectionEvents.on('unhandledRejection', onLeak);
+
+    try {
+      renderTaskForm({ onDelete: deletion.handler });
+      fireEvent.change(screen.getByLabelText(/Title/), {
+        target: { value: 'Draft title survives delete failure' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Delete permanently' })
+      );
+
+      await settleFormActions();
+      expect(confirmSpy).toHaveBeenCalledWith(
+        'Permanently delete this task? This cannot be undone.'
+      );
+    } finally {
+      rejectionEvents.off('unhandledRejection', onLeak);
+      confirmSpy.mockRestore();
+    }
+
+    expect(leaks).toEqual([]);
+    expect(deletion.calls).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Delete failed');
+    expect(screen.getByLabelText(/Title/)).toHaveValue(
+      'Draft title survives delete failure'
+    );
+    expect(
+      screen.getByRole('button', { name: 'Delete permanently' })
+    ).toBeEnabled();
+  });
+
+  it('clears the previous error and succeeds when archive is retried', async () => {
+    const archive = failOnceThenSucceed(new ApiError('Archive failed', 500));
+    const leaks: unknown[] = [];
+    const onLeak = (reason: unknown) => leaks.push(reason);
+    rejectionEvents.on('unhandledRejection', onLeak);
+
+    try {
+      renderTaskForm({ onArchive: archive.handler });
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+      await settleFormActions();
+      expect(leaks).toEqual([]);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.getByRole('alert')).toHaveTextContent('Archive failed');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+      await settleFormActions();
+    } finally {
+      rejectionEvents.off('unhandledRejection', onLeak);
+    }
+
+    expect(archive.calls).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(leaks).toEqual([]);
+  });
+
+  it('skips delete without an error when the confirmation is cancelled', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    const leaks: unknown[] = [];
+    const onLeak = (reason: unknown) => leaks.push(reason);
+    rejectionEvents.on('unhandledRejection', onLeak);
+
+    try {
+      renderTaskForm({ onDelete });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Delete permanently' })
+      );
+
+      await settleFormActions();
+      expect(confirmSpy).toHaveBeenCalledWith(
+        'Permanently delete this task? This cannot be undone.'
+      );
+    } finally {
+      rejectionEvents.off('unhandledRejection', onLeak);
+      confirmSpy.mockRestore();
+    }
+
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(leaks).toEqual([]);
   });
 });

@@ -326,6 +326,16 @@ export function TaskForm({
     }
   }
 
+  async function runFormAction(action: (() => Promise<void>) | undefined) {
+    if (!action) return;
+    setError('');
+    try {
+      await action();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Action failed');
+    }
+  }
+
   const serverChanges =
     baseline && conflict
       ? describeServerChanges(
@@ -486,7 +496,7 @@ export function TaskForm({
               type="button"
               className="button subtle-danger"
               disabled={busy}
-              onClick={() => onArchive?.()}
+              onClick={() => runFormAction(onArchive)}
             >
               Archive
             </button>
@@ -497,7 +507,7 @@ export function TaskForm({
               onClick={() =>
                 window.confirm(
                   'Permanently delete this task? This cannot be undone.'
-                ) && onDelete?.()
+                ) && runFormAction(onDelete)
               }
             >
               Delete permanently
