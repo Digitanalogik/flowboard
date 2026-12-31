@@ -17,10 +17,10 @@ kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
 | Package versions | `flowboard-backend` 1.0.4; `flowboard-frontend` 1.0.4 |
 | Compose image tag default | `1.0.4` |
 | Kustomize image tags | `1.0.4` |
-| Production source | 44 files; 6,781 LOC |
+| Production source | 44 files; 6,791 LOC |
 | Backend unit tests | 5 suites; 43 cases |
 | Backend integration tests | 6 suites; 58 cases |
-| Frontend unit tests | 11 suites; 76 cases |
+| Frontend unit tests | 11 suites; 80 cases |
 | Browser E2E | 1 suite; 19 cases |
 | HTTP routes | 20 |
 <!-- facts:end -->
