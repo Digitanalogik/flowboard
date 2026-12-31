@@ -134,7 +134,7 @@ kubectl apply --dry-run=server -f /tmp/flowboard-lan.yaml
 kubectl diff -k kubernetes/overlays/lan-nodeport || true
 ```
 
-`validate-manifests.sh` renders the base and LAN overlay and checks Restricted PSS fields, default-deny NetworkPolicies, the backup CronJob/PVC wiring, separated role wiring, Compose hardening, and `@sha256` digest pins (it requires `kubectl`, `python3`, and PyYAML). `test-backup-scripts.sh` proves failure, interruption, truncation and existing-archive preservation behavior for the backup scripts without touching a database. `./kubernetes/scripts/verify-disaster-recovery.sh` runs the full disposable Docker/PostgreSQL 19 drill: fresh role-init install, denied admin operations as `flowboard_app`, app-role migrations and HTTP CRUD, atomic backup failure/interruption checks, fail-closed restore guards (kubectl errors, omitted replicas, Pending backend Pods, active backup Pods), populated restore with exact data/FK/ordering verification, post-restore CRUD, and atomic rollback of a deliberately failed restore (requires Docker, Docker Compose v2, curl, jq and backend `npm ci` dependencies).
+`validate-manifests.sh` renders the base, LAN and public ingress overlays and checks Restricted PSS fields, default-deny NetworkPolicies, the backup CronJob/PVC wiring, separated role wiring, Compose hardening, and `@sha256` digest pins (it requires `kubectl`, `python3`, and PyYAML). `test-backup-scripts.sh` proves failure, interruption, truncation and existing-archive preservation behavior for the backup scripts without touching a database. `./kubernetes/scripts/verify-disaster-recovery.sh` runs the full disposable Docker/PostgreSQL 19 drill: fresh role-init install, denied admin operations as `flowboard_app`, app-role migrations and HTTP CRUD, atomic backup failure/interruption checks, fail-closed restore guards (kubectl errors, omitted replicas, Pending backend Pods, active backup Pods), populated restore with exact data/FK/ordering verification, post-restore CRUD, and atomic rollback of a deliberately failed restore (requires Docker, Docker Compose v2, curl, jq and backend `npm ci` dependencies).
 
 Review the rendered image names, NodePort, CORS origin, PVC sizes, resource limits and namespace. The generated ConfigMap names contain content hashes, so a configuration change automatically changes a Pod template and triggers a rollout.
 
@@ -183,6 +183,161 @@ Run the supplied external-route test from a LAN machine with `curl` and `jq`:
 It checks the frontend, proxied readiness endpoint, CORS preflight, GET, POST and DELETE through the same URL used by a browser. Temporary records are removed even if the test fails midway. `CORS_ORIGINS` must include the exact URL passed here, because the preflight check asserts the returned `Access-Control-Allow-Origin`.
 
 The same script runs in CI (`BL-38`) against the read-only Compose stack, which mirrors these `securityContext` constraints (read-only root filesystem, dropped capabilities, `no-new-privileges`), so local and cluster verification exercise the same runtime contract.
+
+## Public ingress overlay
+
+**Firewalled staging only.** Use `kubernetes/overlays/public-ingress` instead of
+`lan-nodeport` in a fresh, disposable cluster. Do not expose either overlay to
+the Internet until BL-42 and BL-27 pass the adversarial 401/403/429 suite.
+The pinned images match [the release inventory](docs/FACTS.md). Staging must
+substitute reviewed candidate builds to exercise new code.
+
+### Proxy trust and application limits
+
+Express reads `TRUST_PROXY` at startup. Choose the setting for the shortest
+path an untrusted client can take. A fixed depth is safe only when every client
+passes through that exact chain and each trusted proxy supplies its real peer.
+See [Express behind proxies](https://expressjs.com/en/guide/behind-proxies/).
+
+| Path to the backend | Trusted hops | `TRUST_PROXY` |
+| --- | --- | --- |
+| Direct debug or integration client | Socket peer only | `false` (also unset or empty in Nest) |
+| Compose or direct frontend Nginx | Nginx appends its client to XFF | `1` |
+| Ingress → frontend Nginx | Socket is Nginx, XFF ends in `client, ingressPod` | `2` |
+
+A nonnegative decimal integer selects a hop count. For variable paths, list
+only trusted proxy IPs or CIDRs separated by commas. Invalid entries and
+trust-all prefixes fail startup. Never trust a client subnet. Compose sets
+`1` by default and binds the direct backend port to loopback for trusted
+local users only. Set `false` for direct debugging. The unchanged LAN overlay
+omits the setting, so a candidate backend groups users by frontend Pod unless
+operators set `1` in their private LAN configuration. NodePort SNAT with
+`externalTrafficPolicy: Cluster` may still present the node IP to Nginx.
+Source preservation with `Local` is a separate operator decision.
+
+The global Nest guard shares counters across controller routes by Express
+`req.ip` and method tier. Positive integer settings are read at boot.
+
+| Tier | Methods | Request limit | Window in seconds |
+| --- | --- | --- | --- |
+| Read | GET, HEAD, OPTIONS | `THROTTLE_READ_LIMIT=300` | `THROTTLE_READ_TTL_SEC=60` |
+| Write | All others | `THROTTLE_WRITE_LIMIT=120` | `THROTTLE_WRITE_TTL_SEC=60` |
+
+CORS preflights answered by middleware never reach the guard. The edge covers
+those requests and static assets. Only `/api/health/live` and
+`/api/health/ready` bypass the guard. `/api/health` consumes reads. An app
+429 carries `Retry-After` and `X-Request-Id`. In-memory counters reset on
+restart and require the single backend replica with `Recreate`. Provision
+shared storage before scale-out. BL-27 adds a separate budget when it
+introduces authentication endpoints.
+
+### Controller prerequisites
+
+Provide a maintained, compatible `nginx` IngressClass, cert-manager and a
+ready ClusterIssuer for the private staging DNS name. This repository installs
+none of them. The [community ingress-nginx project is retired](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/).
+Verify the installed implementation and its rendered listener configuration.
+Keep TCP/80 and TCP/443 reachable only from the staging LAN. Restrict writes to
+the dedicated `ingress-nginx` namespace to trusted controller operators.
+If its name differs, change the patch's namespace label in the private copy.
+Require NetworkPolicy enforcement and no additional frontend allow policies.
+
+- Enforce `ssl-protocols: "TLSv1.3"`, `hsts: "true"`, `hsts-max-age: "31536000"`
+  and `limit-req-status-code: "429"` on the dedicated controller. The
+  [controller ConfigMap](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/configmap/)
+  controls these settings in community ingress-nginx. Its default rejection is
+  503. The Ingress annotations alone cannot guarantee these behaviors.
+- Preserve the original source address at the listener. Replace inbound XFF with
+  the observed client address (`use-forwarded-headers: "false"`, no untrusted
+  real-IP or PROXY protocol input). Frontend Nginx appends the ingress Pod IP.
+  Redirect and terminate TLS at ingress. Nginx forwards its internal HTTP scheme,
+  so the app must not infer the browser scheme from it.
+- The edge forwards at most `256k` bodies. It uses `limit-rpm: "600"` per
+  client per controller replica. Community [rate limiting](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/#rate-limiting)
+  computes burst from `limit-burst-multiplier: "1"`, regardless of the
+  `limit-burst-size` hint. Verify the effective burst on the installed controller.
+
+### Deploy and verify on disposable staging
+
+Check the context and complete the storage and database Secret prerequisites
+above. Keep real hostnames, issuers, credentials and certificates outside Git.
+Copy the manifests to a private temporary directory. Replace the placeholder
+in both Ingress host fields and the CORS origin, replace
+`flowboard-staging-issuer`, and set both image tags to the imported
+`dev-<reviewed-sha>` builds. Use a staging read budget of 5 per 60 seconds
+in the copied ConfigMap generator. Keep the candidate replica count at one.
+
+```bash
+kubectl config current-context
+kubectl get ingressclass nginx
+kubectl get clusterissuer
+./kubernetes/scripts/validate-manifests.sh
+kubectl kustomize kubernetes/overlays/public-ingress
+stage=$(mktemp -d)
+cp -R kubernetes/base "$stage/base"
+mkdir "$stage/overlays"
+overlay="$stage/overlays/public-ingress"
+cp -R kubernetes/overlays/public-ingress "$overlay"
+# Make the private substitutions described above before applying.
+kubectl kustomize "$overlay"
+kubectl apply --dry-run=server -k "$overlay"
+kubectl apply -k "$overlay"
+kubectl -n flowboard rollout status deployment/flowboard-backend
+kubectl -n flowboard rollout status deployment/flowboard-frontend
+kubectl -n flowboard wait --for=condition=Ready certificate/flowboard-public-tls --timeout=5m
+```
+
+Record verbatim output on the staging issue using synthetic test data. Use a
+client that trusts the staging CA and set `HOST` to the private DNS name.
+Require an HTTP redirect preserving host and path, HTTPS HSTS with
+`max-age=31536000`, a verified TLS 1.3 connection and a TLS 1.2 protocol
+rejection. A certificate error or timeout does not prove version rejection.
+
+```bash
+curl -I "http://$HOST/archive"
+curl -I "https://$HOST/"
+openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error -brief -tls1_3 </dev/null
+openssl s_client -connect "$HOST:443" -servername "$HOST" -brief -tls1_2 </dev/null
+```
+
+Start with fresh counters. On a single client expect five successes followed
+by app 429 with a request ID and sanitized body. Check controller access logs
+against the known LAN source and confirm that a second client with a distinct
+source still gets 200. Both probes must return 200 during the app block.
+
+```bash
+for i in 1 2 3 4 5 6; do
+  curl -si -H "X-Forwarded-For: 192.0.2.$i, 198.51.100.$i" "https://$HOST/api/health"
+done
+for probe in live ready; do curl -si "https://$HOST/api/health/$probe"; done
+kubectl -n flowboard logs deployment/flowboard-backend --since=2m
+```
+
+For a bounded edge test, temporarily lower `limit-rpm` and `limit-burst-size`
+to `5` on the disposable Ingress with a single controller replica. Wait for
+reload and fresh counters. Run the following against the static root. Require
+an edge 429 with no backend request in the controller log. In parallel check
+the same direct path as kubelet via a loopback port-forward. Both direct
+probes must stay 200 even when the edge limits external requests to all paths.
+
+```bash
+# Separate terminal, use the reserved free loopback port.
+kubectl -n flowboard port-forward deployment/flowboard-backend 8180:8080
+# Probe terminal
+for i in $(seq 1 12); do
+  curl -sSI "https://$HOST/"
+  curl -si http://127.0.0.1:8180/api/health/live
+  curl -si http://127.0.0.1:8180/api/health/ready
+done
+```
+
+Stop the port-forward, restore the candidate budgets and recheck the rendered
+settings. Confirm an unrelated namespace cannot reach the frontend Service.
+Remove the Ingress and destroy the disposable staging cluster and volumes.
+For rollback, remove the Ingress before switching overlays. Revert the backend
+and its proxy and throttle environment together. Omitting the Compose hop
+setting with the new guard pools clients under Nginx. No schema rollback is
+needed. Missing staging results block merge.
 
 ## Operations
 

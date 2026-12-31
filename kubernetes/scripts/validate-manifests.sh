@@ -22,15 +22,17 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 "$KUBECTL_BIN" kustomize "$repo_root/kubernetes/base" > "$tmpdir/base.yaml"
 "$KUBECTL_BIN" kustomize "$repo_root/kubernetes/overlays/lan-nodeport" > "$tmpdir/lan.yaml"
+"$KUBECTL_BIN" kustomize "$repo_root/kubernetes/overlays/public-ingress" > "$tmpdir/public.yaml"
 
-python3 - "$tmpdir/base.yaml" "$tmpdir/lan.yaml" "$repo_root" <<'PY'
+python3 - "$tmpdir/base.yaml" "$tmpdir/lan.yaml" "$tmpdir/public.yaml" "$repo_root" <<'PY'
+import json
 import pathlib
 import re
 import sys
 
 import yaml
 
-base_path, overlay_path, repo_root = sys.argv[1:4]
+base_path, overlay_path, public_path, repo_root = sys.argv[1:]
 DIGEST_RE = re.compile(r'@sha256:[0-9a-f]{64}$')
 APP_IMAGE_PREFIX = 'localhost/digitanalogik/flowboard-'
 errors = []
@@ -105,7 +107,73 @@ def check_security(where, pod_spec):
         for env in container.get('env') or []:
             if 'PASSWORD' in str(env.get('name', '')).upper() and 'value' in env:
                 fail(f'{cname}: secret env {env.get("name")} must use valueFrom')
-for label, path in (('base', base_path), ('lan-nodeport', overlay_path)):
+
+
+def check_public(docs, policies, base_policies):
+    host = 'flowboard.example.internal'
+    ingresses = [doc for doc in docs if doc['kind'] == 'Ingress']
+    if len(ingresses) != 1:
+        fail('public-ingress: expected exactly one Ingress')
+        return
+    ingress = ingresses[0]
+    spec = ingress['spec']
+    if ingress['apiVersion'] != 'networking.k8s.io/v1' or spec.get('ingressClassName') != 'nginx':
+        fail('public-ingress: expected networking.k8s.io/v1 class nginx')
+    if spec.get('tls') != [{'hosts': [host], 'secretName': 'flowboard-public-tls'}]:
+        fail('public-ingress: incorrect TLS host or secret')
+    service = {'name': 'flowboard-frontend', 'port': {'number': 3000}}
+    route = {'path': '/', 'pathType': 'Prefix', 'backend': {'service': service}}
+    if spec.get('rules') != [{'host': host, 'http': {'paths': [route]}}] or 'defaultBackend' in spec:
+        fail('public-ingress: only the frontend on TCP/3000 may be routed')
+    annotations = ingress['metadata'].get('annotations', {})
+    if annotations.get('cert-manager.io/cluster-issuer') != 'flowboard-staging-issuer':
+        fail('public-ingress: missing staging ClusterIssuer reference')
+    for key, value in {
+        'ssl-redirect': 'true', 'force-ssl-redirect': 'true',
+        'hsts': 'true', 'hsts-max-age': '31536000', 'ssl-protocols': 'TLSv1.3',
+        'proxy-body-size': '256k', 'limit-rpm': '600',
+        'limit-burst-size': '600', 'limit-burst-multiplier': '1',
+    }.items():
+        if annotations.get('nginx.ingress.kubernetes.io/' + key) != value:
+            fail(f'public-ingress: {key} must be {value}')
+
+    frontend = policies.get('frontend-ingress', {}).get('spec', {})
+    source = {'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'ingress-nginx'}}}
+    rule = {'from': [source], 'ports': [{'protocol': 'TCP', 'port': 3000}]}
+    if frontend.get('ingress') != [rule] or frontend.get('policyTypes') != ['Ingress']:
+        fail('public-ingress: allow only ingress-nginx to frontend TCP/3000')
+    # NetworkPolicy permissions are additive. A second policy can reopen port 3000.
+    expected = dict(base_policies)
+    if 'frontend-ingress' in expected:
+        expected['frontend-ingress'] = dict(expected['frontend-ingress'], ingress=[rule])
+    if {name: doc['spec'] for name, doc in policies.items()} != expected:
+        fail('public-ingress: only frontend-ingress sources may change from base')
+    for doc in docs:
+        if doc['kind'] == 'Service' and doc['spec'].get('type', 'ClusterIP') != 'ClusterIP':
+            fail('public-ingress: all Services must remain ClusterIP')
+
+    deployments = {doc['metadata']['name']: doc['spec']['template'] for doc in docs
+                   if doc['kind'] == 'Deployment'}
+    tag = json.loads((pathlib.Path(repo_root) / 'backend/package.json').read_text())['version']
+    for component in ('frontend', 'backend'):
+        pod = deployments.get('flowboard-' + component, {}).get('spec', {})
+        containers = pod.get('initContainers', []) + pod.get('containers', [])
+        if not containers or any(c['image'] != f'{APP_IMAGE_PREFIX}{component}:{tag}' for c in containers):
+            fail(f'public-ingress: {component} images must use release tag {tag}')
+    configs = [doc for doc in docs if doc['kind'] == 'ConfigMap'
+               and doc['metadata']['name'].startswith('flowboard-backend-config-')]
+    data = configs[0]['data'] if len(configs) == 1 else {}
+    if data.get('CORS_ORIGINS') != 'https://' + host or data.get('TRUST_PROXY') != '2':
+        fail('public-ingress: expected HTTPS origin and TRUST_PROXY=2')
+    elif 'flowboard-backend' in deployments:
+        backend = deployments['flowboard-backend']['spec']['containers'][0]
+        source = {'configMapRef': {'name': configs[0]['metadata']['name']}}
+        if source not in backend.get('envFrom', []) or any(
+                item['name'] in ('TRUST_PROXY', 'CORS_ORIGINS') for item in backend.get('env', [])):
+            fail('public-ingress: backend must inherit proxy and origin settings from the ConfigMap')
+
+
+for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('public-ingress', public_path)):
     docs = load_docs(path)
     kinds = {doc.get('kind') for doc in docs}
     for required in ('Namespace', 'Deployment', 'StatefulSet', 'CronJob', 'PersistentVolumeClaim', 'NetworkPolicy'):
@@ -222,6 +290,12 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path)):
     elif backup_pvc['spec'].get('accessModes') != ['ReadWriteOnce']:
         fail(f'{label}: backup PVC must be ReadWriteOnce')
     policies = {doc['metadata']['name']: doc for doc in docs if doc.get('kind') == 'NetworkPolicy'}
+    if label == 'base':
+        base_policies = {name: doc['spec'] for name, doc in policies.items()}
+    if label == 'public-ingress':
+        check_public(docs, policies, base_policies)
+    elif 'Ingress' in kinds:
+        fail(f'{label}: unexpected Ingress')
     for required in ('default-deny', 'allow-dns-egress', 'frontend-ingress', 'frontend-to-backend',
                      'backend-from-frontend', 'backend-to-database', 'database-from-backend',
                      'backup-to-database', 'database-from-backup'):
