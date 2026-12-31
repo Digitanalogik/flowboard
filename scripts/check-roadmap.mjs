@@ -1,7 +1,18 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+export const MAX_OPEN_OUTCOME_LENGTH = 300;
+export const requiredSpecSections = [
+  'Goal',
+  'Depends on',
+  'Write paths',
+  'Steps',
+  'Accept',
+];
 
 export const checkedDocs = [
   'AGENTS.md',
@@ -17,6 +28,15 @@ export const checkedDocs = [
   'docs/WORKTREE_WORKFLOW.md',
   '.agents/skills/worktree-ops/SKILL.md',
 ];
+
+export function backlogSpecDocs(root = defaultRoot) {
+  const dir = join(root, 'docs/backlog');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter(entry => entry.endsWith('.md'))
+    .sort()
+    .map(entry => `docs/backlog/${entry}`);
+}
 
 function splitRow(line) {
   return line.split(/(?<!\\)\|/).map(cell => cell.replace(/\\\|/g, '|').trim());
@@ -43,26 +63,173 @@ const rootFiles = new Set([
 const pathExtension =
   /\.(?:ts|tsx|js|mjs|cjs|json|css|html|md|yaml|yml|sql|sh|conf|lock)$/;
 
-// A backticked token is a write path only when it looks like one, so CSS
-// selectors written as `.board` stay prose instead of phantom reservations.
+// A token is a write path only when it names a root target, carries a known
+// file extension, or contains a path separator (so `.board` stays rejected).
 function isWritePath(token) {
   if (/\s/.test(token) || /^[a-z]+:/i.test(token)) return false;
   if (rootFiles.has(token)) return true;
   return pathExtension.test(token) || token.includes('/');
 }
 
-// Backticked repo paths in an item's `**Start:**` section.
-function startPaths(outcome) {
-  const start =
-    /\*\*Start:\*\*\s*([\s\S]*?)(?=\*\*Proceed:\*\*|$)/.exec(outcome)?.[1] ??
-    '';
+function parseSpecSections(text) {
+  const sections = [];
+  let current = null;
+  let fenced = false;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      fenced = !fenced;
+    }
+    if (!fenced) {
+      const heading = /^##\s+(.+?)\s*$/.exec(line);
+      if (heading) {
+        current = { title: heading[1], lines: [] };
+        sections.push(current);
+        continue;
+      }
+    }
+    if (current) current.lines.push(line);
+  }
+  return sections.map(({ title, lines }) => ({
+    title,
+    body: lines.join('\n').trim(),
+  }));
+}
+
+function parseWritePathsSection(body, id) {
+  const relativeSpec = `docs/backlog/${id}.md`;
+  if (/^(?:[-*]\s+)?none(?:\b|$)/i.test(body) && !body.includes('\n')) {
+    for (const match of body.matchAll(/`([^`]+)`/g)) {
+      const token = match[1].trim();
+      assert(
+        !isWritePath(token),
+        `Conflicting path "${token}" in None "## Write paths" of ${relativeSpec} for ${id}`
+      );
+    }
+    const stripped = body.replace(/`[^`]*`/g, ' ');
+    for (const rawWord of stripped.split(/\s+/)) {
+      const word = rawWord.replace(/^[(),.;:'"]+|[(),.;:'"]+$/g, '');
+      if (!word) continue;
+      assert(
+        !isWritePath(word),
+        `Unbackticked path "${word}" in "## Write paths" of ${relativeSpec} for ${id}`
+      );
+    }
+    return [];
+  }
+  const backtickCount = (body.match(/`/g) ?? []).length;
+  assert(
+    backtickCount > 0 && backtickCount % 2 === 0,
+    `Invalid "## Write paths" in ${relativeSpec} for ${id}: wrap every repo path in backticks (or write "None")`
+  );
+  for (const rawLine of body.split('\n')) {
+    const trimmedLine = rawLine.trim();
+    if (!trimmedLine) continue;
+    const line = trimmedLine.replace(/^[-*]\s+/, '');
+    const skeleton = line.replace(/`[^`]+`/g, '\0');
+    assert(
+      /^\0(?:\s*,\s*\0)*\s*,?$/.test(skeleton),
+      `Unbackticked or malformed entry "${trimmedLine}" in "## Write paths" of ${relativeSpec} for ${id}`
+    );
+  }
   const paths = [];
-  for (const match of start.matchAll(/`([^`]+)`/g)) {
+  for (const match of body.matchAll(/`([^`]+)`/g)) {
     const token = match[1].trim();
-    if (!isWritePath(token)) continue;
-    paths.push(...expandBraces(token));
+    assert(
+      isWritePath(token),
+      `Invalid write path "${token}" in "## Write paths" of ${relativeSpec} for ${id}`
+    );
+    for (const expanded of expandBraces(token)) {
+      assert(
+        isWritePath(expanded),
+        `Invalid write path "${expanded}" in "## Write paths" of ${relativeSpec} for ${id}`
+      );
+      paths.push(expanded);
+    }
   }
   return [...new Set(paths)];
+}
+
+function parseDependsOnSection(body, id) {
+  const relativeSpec = `docs/backlog/${id}.md`;
+  if (/^(?:[-*]\s+)?(?:none\.?|-)$/i.test(body)) return [];
+  const deps = [];
+  for (const rawLine of body.split('\n')) {
+    const trimmedLine = rawLine.trim();
+    if (!trimmedLine) continue;
+    const line = trimmedLine.replace(/^[-*]\s+/, '');
+    for (const part of line.split(',')) {
+      const token = part.trim();
+      if (!token) continue;
+      const match = /^`?(BL-\d+)`?$/.exec(token);
+      assert(
+        match,
+        `Invalid dependency entry "${token}" in "## Depends on" of ${relativeSpec} for ${id}`
+      );
+      deps.push(match[1]);
+    }
+  }
+  assert(deps.length > 0, `Empty "## Depends on" in ${relativeSpec} for ${id}`);
+  return deps;
+}
+
+// Strict backticked repo paths in a spec file's `## Write paths` section.
+function specWritePaths(specText, id) {
+  const section = parseSpecSections(specText).find(
+    entry => entry.title === 'Write paths'
+  );
+  if (!section || !section.body) return [];
+  return parseWritePathsSection(section.body, id);
+}
+
+function readItemWritePaths(root, id) {
+  const specPath = join(root, 'docs/backlog', `${id}.md`);
+  if (!existsSync(specPath)) return [];
+  return specWritePaths(readFileSync(specPath, 'utf8'), id);
+}
+
+function validateOpenSpec(root, id, expectedDeps) {
+  const relativeSpec = `docs/backlog/${id}.md`;
+  const specPath = join(root, relativeSpec);
+  assert(
+    existsSync(specPath),
+    `Missing backlog spec ${relativeSpec} for open item ${id}`
+  );
+  const sections = parseSpecSections(readFileSync(specPath, 'utf8'));
+  const byTitle = new Map();
+  for (const section of sections) {
+    assert(
+      !byTitle.has(section.title),
+      `Duplicate section "## ${section.title}" in ${relativeSpec} for ${id}`
+    );
+    byTitle.set(section.title, section.body);
+  }
+  for (const required of requiredSpecSections) {
+    assert(
+      byTitle.has(required),
+      `Missing required section "## ${required}" in ${relativeSpec} for ${id}`
+    );
+    assert(
+      byTitle.get(required).length > 0,
+      `Empty section "## ${required}" in ${relativeSpec} for ${id}`
+    );
+  }
+  const actualOrder = sections
+    .map(section => section.title)
+    .filter(title => requiredSpecSections.includes(title));
+  assert.deepEqual(
+    actualOrder,
+    requiredSpecSections,
+    `Out-of-order sections in ${relativeSpec} for ${id}: expected ` +
+      requiredSpecSections.join(' -> ')
+  );
+  const specDeps = parseDependsOnSection(byTitle.get('Depends on'), id);
+  assert.deepEqual(
+    specDeps,
+    expectedDeps,
+    `Dependency mismatch for ${id}: table After has [${expectedDeps.join(', ') || '-'}] ` +
+      `but ${relativeSpec} "## Depends on" has [${specDeps.join(', ') || '-'}]`
+  );
+  parseWritePathsSection(byTitle.get('Write paths'), id);
 }
 
 // `L`-sized rows are never claimable directly: either they name their child
@@ -86,7 +253,7 @@ const overlaps = (a, b) => {
 // What a distributed agent needs before claiming a slice: which rows are
 // claimable, which `L` rows are umbrellas or still need splitting, which are
 // waiting, and which claimable rows would collide on the same files.
-export function frontier(roadmap) {
+export function frontier(roadmap, root = defaultRoot) {
   const items = new Map();
   for (const line of roadmap.split('\n')) {
     if (!/^\s*\|\s*BL-/.test(line)) continue;
@@ -119,7 +286,7 @@ export function frontier(roadmap) {
     }
   }
   const writes = new Map(
-    ready.map(item => [item.id, startPaths(item.outcome)])
+    ready.map(item => [item.id, readItemWritePaths(root, item.id)])
   );
   const collisions = [];
   const ids = [...writes.keys()];
@@ -164,9 +331,7 @@ export function frontier(roadmap) {
   };
 }
 
-export function validateRepo(
-  root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-) {
+export function validateRepo(root = defaultRoot) {
   const readRepoFile = relativePath =>
     readFileSync(join(root, relativePath), 'utf8');
 
@@ -283,14 +448,43 @@ export function validateRepo(
       assert(findings.has(ref), `Unknown finding ${ref} in ${id}`);
       covered.add(ref);
     }
+    if (rank !== 'DONE') {
+      assert(
+        outcome.length <= MAX_OPEN_OUTCOME_LENGTH,
+        `Outcome cell for open item ${id} exceeds ${MAX_OPEN_OUTCOME_LENGTH} chars ` +
+          `(${outcome.length}); move playbook prose to docs/backlog/${id}.md`
+      );
+      validateOpenSpec(root, id, refs(after));
+    }
     checked.add(id);
   }
 
   for (const id of items.keys()) check(id);
+  const backlogDir = join(root, 'docs/backlog');
+  if (existsSync(backlogDir)) {
+    for (const entry of readdirSync(backlogDir).sort()) {
+      const match = /^(BL-\d+)\.md$/.exec(entry);
+      assert(
+        match,
+        `Unexpected file docs/backlog/${entry} (expected only <BL-id>.md specs for open items)`
+      );
+      const specId = match[1];
+      assert(
+        items.has(specId),
+        `Orphan backlog spec docs/backlog/${entry} for unknown item ${specId}`
+      );
+      const [specRank] = items.get(specId);
+      assert.notEqual(
+        specRank,
+        'DONE',
+        `Stale backlog spec docs/backlog/${entry} for DONE item ${specId} (delete spec on delivery)`
+      );
+    }
+  }
   for (const ref of findings.keys()) {
     assert(covered.has(ref), `No backlog owner for ${ref}`);
   }
-  for (const docPath of checkedDocs) {
+  for (const docPath of [...checkedDocs, ...backlogSpecDocs(root)]) {
     const content = readRepoFile(docPath);
     for (const id of content.match(/\b(?:BL|AUD)-\d+\b/g) ?? []) {
       const rows = id.startsWith('BL-') ? items : findings;
@@ -299,7 +493,7 @@ export function validateRepo(
   }
   // Ready rows must be file-disjoint: that is what lets several agents claim
   // work from the frontier without stepping on each other.
-  const { collisions } = frontier(roadmap);
+  const { collisions } = frontier(roadmap, root);
   assert.equal(
     collisions.length,
     0,
@@ -318,10 +512,12 @@ const isMain =
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const root = defaultRoot;
   const roadmap = readFileSync(join(root, 'docs/ROADMAP_BACKLOG.md'), 'utf8');
-  const { ready, umbrellas, needsSplit, blocked, collisions } =
-    frontier(roadmap);
+  const { ready, umbrellas, needsSplit, blocked, collisions } = frontier(
+    roadmap,
+    root
+  );
   console.log(
     `Ready now (${ready.length}): ` +
       (ready.map(item => `${item.id} ${item.rank} ${item.stream}`).join(', ') ||
