@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -6,15 +7,21 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity({ name: 'workflow_states' })
+@Check('chk_workflow_states_position_non_negative', '"position" >= 0')
+@Unique('uq_workflow_states_position', ['position'], {
+  deferrable: 'INITIALLY DEFERRED',
+})
+@Index('uq_workflow_states_lower_name', { synchronize: false })
 export class WorkflowState {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ length: 100 }) name: string;
   @Column({ length: 20, default: '#64748b' }) color: string;
-  @Index()
+  @Index('idx_workflow_states_position')
   @Column({ type: 'integer' })
   position: number;
   @Column({ name: 'is_completion_state', default: false })
@@ -45,6 +52,11 @@ export enum TaskPriority {
 }
 
 @Entity({ name: 'tasks' })
+@Check('chk_tasks_position_non_negative', '"position" >= 0')
+@Check('chk_tasks_version_positive', '"version" >= 1')
+@Unique('uq_tasks_state_active_position', ['stateId', 'activePosition'], {
+  deferrable: 'INITIALLY DEFERRED',
+})
 @Index('idx_tasks_state_archive_position', [
   'stateId',
   'archivedAt',
@@ -55,14 +67,17 @@ export class Task {
   @Column({ length: 200 }) title: string;
   @Column({ type: 'text', default: '' }) description: string;
 
-  @Index()
+  @Index('idx_tasks_state')
   @Column({ name: 'state_id', type: 'uuid' })
   stateId: string;
   @ManyToOne(() => WorkflowState, { eager: true, onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'state_id' })
+  @JoinColumn({
+    name: 'state_id',
+    foreignKeyConstraintName: 'tasks_state_id_fkey',
+  })
   state: WorkflowState;
 
-  @Index()
+  @Index('idx_tasks_assignee')
   @Column({ name: 'assignee_id', type: 'uuid', nullable: true })
   assigneeId: string | null;
   @ManyToOne(() => Assignee, {
@@ -70,7 +85,10 @@ export class Task {
     nullable: true,
     onDelete: 'SET NULL',
   })
-  @JoinColumn({ name: 'assignee_id' })
+  @JoinColumn({
+    name: 'assignee_id',
+    foreignKeyConstraintName: 'tasks_assignee_id_fkey',
+  })
   assignee: Assignee | null;
 
   // BL-12: bind the entity to the enum type name the baseline migration
@@ -87,9 +105,21 @@ export class Task {
     string | null;
   @Column({ type: 'integer' }) position: number;
   @Column({ type: 'integer', default: 1 }) version: number;
-  @Index()
+  @Index('idx_tasks_archived')
   @Column({ name: 'archived_at', type: 'timestamptz', nullable: true })
   archivedAt: Date | null;
+  // PostgreSQL computes this key. Keep it out of ordinary reads and writes.
+  @Column({
+    name: 'active_position',
+    type: 'integer',
+    nullable: true,
+    generatedType: 'STORED',
+    asExpression: 'CASE WHEN "archived_at" IS NULL THEN "position" END',
+    select: false,
+    insert: false,
+    update: false,
+  })
+  declare readonly activePosition?: number | null;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
