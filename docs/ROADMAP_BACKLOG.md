@@ -52,7 +52,7 @@ Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31
 
 A row is claimable only when **all** of these hold; `make check-roadmap` prints exactly this split:
 
-1. **Ready now** — its `After` list is fully `DONE`, it is sized `S` or `M` (a child slice, not an umbrella or un-split `L` row), and no other ready row declares an overlapping path in `docs/backlog/<BL-id>.md` `## Write paths`.
+1. **Ready now** — its `After` list is fully `DONE`, it is sized `S` or `M` (a child slice, not an umbrella or un-split `L` row), and no other open row declares an overlapping path in `docs/backlog/<BL-id>.md` `## Write paths` without `After` serializing the pair.
 2. **Exact write set** — its `docs/backlog/<BL-id>.md` spec file declares file- or directory-level tokens under `## Write paths` and states the steps and falsifiable proof under `## Steps` and `## Accept`.
 3. **Shared lock** — if its spec's `## Write paths` touches a migration, DTO/OpenAPI contract, `Board.tsx`/`styles.css`, or `package.json`/lockfile, record the reservation in the workstream issue first (see [worktree workflow](WORKTREE_WORKFLOW.md)).
 4. **Slot & branch** — `make ws-new SLUG=bl<nn>-<short-slug> SLOT=<1-4>` on `ws/bl<nn>-<short-slug>`, never the primary `main` checkout.
@@ -91,7 +91,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After               | Evidence       | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-17 | P2 M            | WS-3   | BL-10, BL-16        | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
+| BL-17 | P2 M            | WS-3   | BL-10, BL-16, BL-49  | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
 | BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
 
 ---
@@ -112,7 +112,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 |
-| BL-49 | P2 M            | WS-1   | BL-17, BL-48               | AUD-29                 | **Parent:** BL-27. Implement OIDC Authorization Code + PKCE login, CSRF-protected session cookies, RBAC claim mapping, logout, and session UI. |
+| BL-49 | P2 M            | WS-1   | BL-48                      | AUD-29                 | **Parent:** BL-27. Implement OIDC Authorization Code + PKCE login, CSRF-protected session cookies, RBAC claim mapping, logout, and session UI. |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
 | BL-26 | P3 L            | WS-3   | BL-07, BL-08, BL-36        | AUD-30                 | Converge multi-client board updates safely via adaptive polling first and optional SSE invalidation ticks if justified. **Split:** BL-50, BL-51 |
 | BL-50 | P3 S            | WS-3   | BL-07, BL-08, BL-16, BL-36 | AUD-30                 | **Parent:** BL-26. Measure two-client convergence using `refetchOnWindowFocus` and drag/draft-paused adaptive polling before deciding on SSE. |
@@ -176,4 +176,4 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-45 | DONE | Core | - | - | `21cc7f8` merged (branch `ws/document-distillation`): generated `docs/FACTS.md`, `scripts/check-doc-facts.mjs` and `make docs-check` wired into `make verify` and CI, present-tense living docs, and self-service `S`/`M` `Delivered` rollups. Follow-up `4fb8e70` (branch `ws/roadmap-sync-refinement`) split the `L` rows and made `make check-roadmap` fail on overlapping ready rows. |
 | BL-46 | DONE | Core | - | - | `9d55581` merged: Backlog playbooks moved to `docs/backlog/<BL-id>.md` with validator-enforced write-path reservations and a hardened `check-roadmap`. Bookkeeping rollup branch: `ws/bookkeeping-rollup`. |
 | BL-47 | DONE | Core | - | AUD-14 | `be7331b` merged: entity metadata matches the migrated schema and `1710000001000-ActivePositionMetadata` registers the `tasks.active_position` expression, so the integration suite requires an empty schema diff after migration and after a full revert and reapply. |
-| BL-48 | DONE | Core | - | AUD-29 | `2459ab8` merged (branch `ws/bl48-default-deny-guard`; merge SHA placeholder until the PR merge): default-deny `RequestPrincipal` `APP_GUARD` with `AUTH_MODE=disabled_trusted_lan` escape hatch, `@Public()` probes, and the Auth Architecture RFC (Parent BL-27). |
+| BL-48 | DONE | Core | - | AUD-29 | `62452e4` merged (branch `ws/bl48-default-deny-guard`): default-deny `RequestPrincipal` `APP_GUARD` with `AUTH_MODE=disabled_trusted_lan` escape hatch, `@Public()` probes, and the Auth Architecture RFC (Parent BL-27). |
