@@ -13,9 +13,11 @@ import {
   rethrowDatabaseConflict,
 } from '../common';
 import { WorkflowState } from '../database/entities';
+import { MAX_ACTIVE_TASKS_PER_COLUMN } from '../tasks/tasks.service';
 import {
   CreateStateDto,
   DeleteStateDto,
+  MAX_WORKFLOW_STATES,
   ReorderStatesDto,
   UpdateStateDto,
 } from './states.dto';
@@ -49,6 +51,13 @@ export class StatesService {
     try {
       const createdId = await this.dataSource.transaction(async manager => {
         const lockedStates = await lockAllWorkflowStates(manager, 'FOR UPDATE');
+        // BL-22: the ceiling is checked under the same lock that computes the
+        // next position, so concurrent creates cannot both pass it.
+        if (lockedStates.length >= MAX_WORKFLOW_STATES) {
+          throw new ConflictException(
+            `A workspace cannot have more than ${MAX_WORKFLOW_STATES} workflow states`
+          );
+        }
         const position =
           lockedStates.reduce(
             (max, row) => Math.max(max, Number(row.position)),
@@ -222,6 +231,20 @@ export class StatesService {
       }
 
       if (activeCount > 0) {
+        // BL-22: migrating active tasks must not push the destination over the
+        // per-column ceiling, or a bounded board could be grown past its limit.
+        const destinationCountRows = (await manager.query(
+          `SELECT count(*)::integer AS "count"
+           FROM "tasks"
+           WHERE "state_id" = $1 AND "archived_at" IS NULL`,
+          [destination.id]
+        )) as Array<{ count: number }>;
+        const destinationActive = Number(destinationCountRows[0]?.count ?? 0);
+        if (destinationActive + activeCount > MAX_ACTIVE_TASKS_PER_COLUMN) {
+          throw new ConflictException(
+            `A workflow state cannot hold more than ${MAX_ACTIVE_TASKS_PER_COLUMN} active tasks`
+          );
+        }
         await manager.query(
           `WITH dest_offset AS (
              SELECT COALESCE(MAX("position") + 1, 0)::integer AS "base"
