@@ -112,7 +112,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 |
-| BL-49 | P2 M            | WS-1   | BL-48                      | AUD-29                 | **Parent:** BL-27. Implement OIDC Authorization Code + PKCE login, CSRF-protected session cookies, RBAC claim mapping, logout, and session UI. |
+| BL-49 | P2 M            | WS-1   | BL-17, BL-48               | AUD-29                 | **Parent:** BL-27. Implement OIDC Authorization Code + PKCE login, CSRF-protected session cookies, RBAC claim mapping, logout, and session UI. |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39        | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
 | BL-26 | P3 L            | WS-3   | BL-07, BL-08, BL-36        | AUD-30                 | Converge multi-client board updates safely via adaptive polling first and optional SSE invalidation ticks if justified. **Split:** BL-50, BL-51 |
 | BL-50 | P3 S            | WS-3   | BL-07, BL-08, BL-16, BL-36 | AUD-30                 | **Parent:** BL-26. Measure two-client convergence using `refetchOnWindowFocus` and drag/draft-paused adaptive polling before deciding on SSE. |
