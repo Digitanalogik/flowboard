@@ -1114,3 +1114,476 @@ test('409 conflict focuses and scrolls recovery controls into view on 320x568 ph
   expect(statesFetchCount).toBeGreaterThanOrEqual(2);
   expect(assigneesFetchCount).toBeGreaterThanOrEqual(2);
 });
+
+// ---------------------------------------------------------------------------
+// BL-41 · viewport-locked column scroll gates. The 1024x600 palmbook is the
+// size where the BL-40 page-level scroll posture left no drop lane fully on
+// screen; these gates measure the locked shell at that size and re-check touch
+// on a phone (page scroll retained) and a tablet (locked shell).
+// ---------------------------------------------------------------------------
+function scrollGateTasks(count = 12) {
+  return Array.from({ length: count }, (_, index) =>
+    fixtureTask(
+      `t${index + 1}`,
+      states[0],
+      index,
+      `Task ${index + 1} description for the column scroll gate.`
+    )
+  );
+}
+
+async function boardGeometry(page: Page) {
+  return page.evaluate(() => {
+    const rectOf = (element: HTMLElement) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        top: +rect.top.toFixed(1),
+        bottom: +rect.bottom.toFixed(1),
+        height: +rect.height.toFixed(1),
+      };
+    };
+    const board = document.querySelector<HTMLElement>('.board')!;
+    const doc = document.documentElement;
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      scrollY: window.scrollY,
+      documentScrollsVertically: doc.scrollHeight > doc.clientHeight + 1,
+      board: {
+        rect: rectOf(board),
+        scrollLeft: board.scrollLeft,
+        scrollTop: board.scrollTop,
+        overflowX: getComputedStyle(board).overflowX,
+      },
+      columns: Array.from(
+        document.querySelectorAll<HTMLElement>('.kanban-column')
+      ).map(column => {
+        const header = column.querySelector<HTMLElement>('.column-header')!;
+        const list = column.querySelector<HTMLElement>('.task-list')!;
+        const columnTop = column.getBoundingClientRect().top;
+        return {
+          stateId: column.dataset.stateId,
+          column: rectOf(column),
+          header: rectOf(header),
+          headerOffset: +(
+            header.getBoundingClientRect().top - columnTop
+          ).toFixed(1),
+          list: rectOf(list),
+          listScrollTop: list.scrollTop,
+          listScrollHeight: list.scrollHeight,
+          listClientHeight: list.clientHeight,
+        };
+      }),
+    };
+  });
+}
+
+async function dragPlaceholderReport(page: Page) {
+  return page.evaluate(() => {
+    const placeholder = document.querySelector<HTMLElement>(
+      '.drag-placeholder[data-task-id]'
+    )!;
+    const list = placeholder.closest<HTMLElement>('.task-list')!;
+    const placeholderRect = placeholder.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const doc = document.documentElement;
+    return {
+      stateId:
+        placeholder.closest<HTMLElement>('[data-state-id]')!.dataset.stateId ??
+        null,
+      indexInColumn: Array.from(
+        list.querySelectorAll<HTMLElement>('.task-card')
+      ).findIndex(card => card.dataset.taskId === placeholder.dataset.taskId),
+      listScrollTop: list.scrollTop,
+      insideList:
+        placeholderRect.top >= listRect.top - 2 &&
+        placeholderRect.bottom <= listRect.bottom + 2,
+      scrollY: window.scrollY,
+      documentScrollsVertically: doc.scrollHeight > doc.clientHeight + 1,
+    };
+  });
+}
+
+test('BL-41 sticky header and isolated column scroll on the 1024x600 palmbook', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await workspace(page, false, false, false, {
+    customTasks: scrollGateTasks(),
+  });
+  const before = await boardGeometry(page);
+  // The board is bounded by the viewport instead of extending the document.
+  expect(before.documentScrollsVertically).toBe(false);
+  expect(before.scrollY).toBe(0);
+  expect(before.board.overflowX).toBe('scroll');
+  expect(before.columns[0].listScrollHeight).toBeGreaterThan(
+    before.columns[0].listClientHeight + 100
+  );
+
+  // A wheel gesture over the tall column scrolls that column only.
+  const todoList = page.locator('[data-state-id="todo"] .task-list');
+  const listBox = (await todoList.boundingBox())!;
+  await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + 60);
+  await page.mouse.wheel(0, 240);
+  await expect
+    .poll(() => todoList.evaluate(element => element.scrollTop))
+    .toBeGreaterThan(50);
+
+  await todoList.evaluate(element => {
+    element.scrollTop = 300;
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const after = await boardGeometry(page);
+  expect(after.columns[0].listScrollTop).toBe(300);
+  expect(
+    after.columns.slice(1).every(column => column.listScrollTop === 0)
+  ).toBe(true);
+  // Column headers keep their offset inside the column and their viewport
+  // position while the list below them scrolls.
+  for (const [index, column] of after.columns.entries()) {
+    expect(column.headerOffset).toBe(before.columns[index].headerOffset);
+    expect(column.header.top).toBe(before.columns[index].header.top);
+    expect(column.header.bottom).toBe(before.columns[index].header.bottom);
+  }
+  // The document itself never scrolled.
+  expect(after.scrollY).toBe(0);
+  expect(after.documentScrollsVertically).toBe(false);
+  expect(after.board.scrollTop).toBe(0);
+});
+
+test('BL-41 every palmbook drop lane stays inside the viewport beside a tall column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  const { moves } = await workspace(page, false, false, false, {
+    customTasks: scrollGateTasks(),
+  });
+  const geometry = await boardGeometry(page);
+  expect(geometry.documentScrollsVertically).toBe(false);
+  expect(geometry.board.overflowX).toBe('scroll');
+  for (const column of geometry.columns) {
+    expect(column.header.top).toBeGreaterThanOrEqual(0);
+    expect(column.list.top).toBeGreaterThanOrEqual(0);
+    expect(column.list.bottom).toBeLessThanOrEqual(
+      geometry.viewport.height + 1
+    );
+    // BL-40 drop-lane minimum stays available under the locked shell.
+    expect(column.list.height).toBeGreaterThanOrEqual(95);
+  }
+  // BL-40 property: columns still stretch to matching full height.
+  const heights = geometry.columns.map(column => column.column.height);
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(2);
+
+  // The empty column beside the tall one is fully on screen and still drops.
+  await pickUp(page, 't1');
+  const done = (await page.locator('[data-state-id="done"]').boundingBox())!;
+  await page.mouse.move(done.x + done.width / 2, done.y + done.height / 2, {
+    steps: 14,
+  });
+  await expect(
+    page.locator('[data-state-id="done"] [data-task-id="t1"]')
+  ).toHaveClass(/drag-placeholder/);
+  await expect(page.locator('[data-state-id="done"]')).toHaveClass(
+    /column-over/
+  );
+  const dragging = await boardGeometry(page);
+  const doneColumn = dragging.columns.find(
+    column => column.stateId === 'done'
+  )!;
+  expect(doneColumn.list.bottom).toBeLessThanOrEqual(
+    dragging.viewport.height + 1
+  );
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+  expect(moves).toEqual([]);
+});
+
+test('BL-41 keyboard drag keeps handle focus and scrolls the offscreen target into its column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  const { moves } = await workspace(page, false, false, false, {
+    customTasks: scrollGateTasks(),
+  });
+  const handle = page.getByRole('button', {
+    name: 'Drag Task T1',
+    exact: true,
+  });
+  await handle.focus();
+  await page.keyboard.press('Space');
+  for (let press = 0; press < 8; press++) {
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(handle).toBeFocused();
+  await expect(
+    page.locator('[data-state-id="todo"] .task-card').nth(8)
+  ).toHaveAttribute('data-task-id', 't1');
+  const afterDown = await dragPlaceholderReport(page);
+  // The driven card left the first visible lane, the column scrolled to keep
+  // it on screen, and the document never scrolled with it.
+  expect(afterDown.stateId).toBe('todo');
+  expect(afterDown.indexInColumn).toBe(8);
+  expect(afterDown.listScrollTop).toBeGreaterThan(0);
+  expect(afterDown.insideList).toBe(true);
+  expect(afterDown.scrollY).toBe(0);
+  expect(afterDown.documentScrollsVertically).toBe(false);
+
+  // Cross-column remount keeps the focus on the active handle and inside the
+  // destination column.
+  await page.keyboard.press('ArrowRight');
+  await expect(
+    page.locator('[data-state-id="doing"] [data-task-id="t1"]')
+  ).toHaveClass(/drag-placeholder/);
+  await expect(handle).toBeFocused();
+  const afterRight = await dragPlaceholderReport(page);
+  expect(afterRight.stateId).toBe('doing');
+  expect(afterRight.insideList).toBe(true);
+  expect(afterRight.scrollY).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(handle).toBeFocused();
+  await expect
+    .poll(() => moves)
+    .toEqual([{ id: 't1', stateId: 'doing', targetIndex: 0 }]);
+});
+
+for (const viewport of [
+  { name: 'phone', width: 390, height: 844, lockedShell: false },
+  { name: 'tablet', width: 768, height: 1024, lockedShell: true },
+] as const)
+  test(`BL-41 touch gate on the ${viewport.width}x${viewport.height} ${viewport.name}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      hasTouch: true,
+      viewport: { width: viewport.width, height: viewport.height },
+    });
+    try {
+      const page = await context.newPage();
+      const { moves } = await workspace(page, false, false, false, {
+        customTasks: scrollGateTasks(),
+      });
+      const cdp = await context.newCDPSession(page);
+      const todoList = page.locator('[data-state-id="todo"] .task-list');
+      const listBox = (await todoList.boundingBox())!;
+      const panStart = {
+        x: Math.round(listBox.x + listBox.width / 2),
+        y: Math.round(Math.min(listBox.y + 60, viewport.height - 80)),
+      };
+      const windowScrollBefore = await page.evaluate(() => window.scrollY);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [panStart],
+      });
+      for (let step = 1; step <= 10; step++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: panStart.x, y: panStart.y - step * 20 }],
+        });
+      }
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+      });
+      await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+      if (viewport.lockedShell) {
+        // Locked shell: the pan is absorbed by the column, not the document.
+        await expect
+          .poll(() => todoList.evaluate(element => element.scrollTop))
+          .toBeGreaterThan(50);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      } else {
+        // Phone posture keeps the BL-40 page-level scroll.
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeGreaterThan(windowScrollBefore + 50);
+      }
+      expect(moves).toEqual([]);
+
+      // Reset before the drag half of the gate.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await todoList.evaluate(element => {
+        element.scrollTop = 0;
+      });
+      const handle = page.getByRole('button', {
+        name: 'Drag Task T1',
+        exact: true,
+      });
+      const handleBox = (await handle.boundingBox())!;
+      const start = {
+        x: Math.round(handleBox.x + handleBox.width / 2),
+        y: Math.round(handleBox.y + handleBox.height / 2),
+      };
+      const doing = (await page
+        .locator('[data-state-id="doing"] .task-list')
+        .boundingBox())!;
+      const end = {
+        x: Math.round(Math.min(doing.x + doing.width / 2, viewport.width - 40)),
+        y: Math.round(doing.y + 60),
+      };
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [start],
+      });
+      // TouchSensor requires holding for 180ms before moving to distinguish
+      // drags from scrolling.
+      await page.waitForTimeout(220);
+      for (let step = 1; step <= 16; step++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [
+            {
+              x: Math.round(start.x + ((end.x - start.x) * step) / 16),
+              y: Math.round(start.y + ((end.y - start.y) * step) / 16),
+            },
+          ],
+        });
+      }
+      await expect(
+        page.locator('[data-state-id="doing"] [data-task-id="t1"]')
+      ).toHaveClass(/drag-placeholder/);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+      });
+      await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+      await expect
+        .poll(() => moves)
+        .toEqual([{ id: 't1', stateId: 'doing', targetIndex: 0 }]);
+    } finally {
+      await context.close();
+    }
+  });
+
+test('BL-41 20-frame drag stability: placeholder follows the projection and no container scrolls while the pointer holds still', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await workspace(page, false, false, false, {
+    customTasks: scrollGateTasks(),
+  });
+  await pickUp(page, 't1');
+  // Moving the pointer down inside the source column moves the projected slot
+  // down only: monotonic within a column, no jitter beyond 1px.
+  const todoList = page.locator('[data-state-id="todo"] .task-list');
+  const todoBox = (await todoList.boundingBox())!;
+  const todoX = Math.round(todoBox.x + todoBox.width / 2);
+  const tops: number[] = [];
+  // Descend through the lane but stop short of the 20% bottom edge band where
+  // dnd-kit's auto-scroll intentionally engages.
+  for (const fraction of [0.1, 0.25, 0.4, 0.55, 0.7, 0.775]) {
+    await page.mouse.move(
+      todoX,
+      Math.round(todoBox.y + todoBox.height * fraction),
+      {
+        steps: fraction === 0.1 ? 12 : 1,
+      }
+    );
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    tops.push(
+      await page.evaluate(() => {
+        const placeholder = document.querySelector<HTMLElement>(
+          '.drag-placeholder[data-task-id]'
+        )!;
+        return +placeholder.getBoundingClientRect().top.toFixed(1);
+      })
+    );
+  }
+  for (let index = 1; index < tops.length; index++) {
+    expect(tops[index] - tops[index - 1]).toBeGreaterThanOrEqual(-1);
+  }
+  // Crossing the next card's midpoint moves the slot by one whole card height,
+  // never by a partial or jittery amount.
+  expect(tops[tops.length - 1] - tops[0]).toBeGreaterThan(100);
+
+  // Then hold the pointer still in the middle of the neighbouring column.
+  const doingBox = (await page
+    .locator('[data-state-id="doing"] .task-list')
+    .boundingBox())!;
+  await page.mouse.move(
+    Math.round(doingBox.x + doingBox.width / 2),
+    Math.round(doingBox.y + doingBox.height / 2),
+    { steps: 14 }
+  );
+  await expect(
+    page.locator('[data-state-id="doing"] [data-task-id="t1"]')
+  ).toHaveClass(/drag-placeholder/);
+
+  const frames = await page.evaluate(async () => {
+    const samples: {
+      top: number;
+      left: number;
+      lists: number[];
+      boardScroll: string;
+      scrollY: number;
+    }[] = [];
+    for (let tick = 0; tick < 20; tick++) {
+      await new Promise(requestAnimationFrame);
+      const placeholder = document.querySelector<HTMLElement>(
+        '.drag-placeholder[data-task-id]'
+      )!;
+      const rect = placeholder.getBoundingClientRect();
+      const board = document.querySelector<HTMLElement>('.board')!;
+      samples.push({
+        top: +rect.top.toFixed(1),
+        left: +rect.left.toFixed(1),
+        lists: Array.from(
+          document.querySelectorAll<HTMLElement>('.task-list')
+        ).map(list => list.scrollTop),
+        boardScroll: `${board.scrollLeft}:${board.scrollTop}`,
+        scrollY: window.scrollY,
+      });
+    }
+    return samples;
+  });
+  const first = frames[0];
+  expect(
+    frames.every(
+      frame =>
+        Math.abs(frame.top - first.top) <= 1 &&
+        Math.abs(frame.left - first.left) <= 1
+    )
+  ).toBe(true);
+  expect(
+    frames.every(
+      frame => JSON.stringify(frame.lists) === JSON.stringify(first.lists)
+    )
+  ).toBe(true);
+  expect(frames.every(frame => frame.boardScroll === first.boardScroll)).toBe(
+    true
+  );
+  expect(frames.every(frame => frame.scrollY === 0)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+});
+
+test('BL-41 edge auto-scroll engages inside the dragged column only', async ({
+  page,
+}) => {
+  await workspace(page, false, false, false, {
+    customTasks: scrollGateTasks(15),
+  });
+  await pickUp(page, 't1');
+  const todoList = page.locator('[data-state-id="todo"] .task-list');
+  const box = (await todoList.boundingBox())!;
+  await page.mouse.move(
+    Math.round(box.x + box.width / 2),
+    Math.round(box.y + box.height - 12),
+    { steps: 14 }
+  );
+  await expect
+    .poll(() => todoList.evaluate(element => element.scrollTop))
+    .toBeGreaterThan(40);
+  const others = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    listScrollTops: Array.from(
+      document.querySelectorAll<HTMLElement>('.task-list')
+    ).map(list => list.scrollTop),
+  }));
+  expect(others.scrollY).toBe(0);
+  expect(others.listScrollTops.slice(1).every(top => top === 0)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.drag-overlay-card')).toHaveCount(0);
+});
