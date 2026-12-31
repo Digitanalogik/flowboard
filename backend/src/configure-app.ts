@@ -1,9 +1,16 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { requestIdMiddleware } from './common/request-id.middleware';
+import { RequestErrorCodeInterceptor } from './common/request-error-code.interceptor';
+import { REQUEST_ID_HEADER } from './common/structured-logger';
 
 export function configureApp(app: INestApplication) {
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  // BL-24: correlate and log every request before the rest of the middleware
+  // chain so even early failures share one X-Request-Id and access-log record.
+  app.use(requestIdMiddleware);
+  app.useGlobalInterceptors(new RequestErrorCodeInterceptor());
   app.setGlobalPrefix('api');
   app.use(helmet());
   // Mirror the Nginx edge bound (frontend/nginx.conf client_max_body_size
@@ -26,6 +33,8 @@ export function configureApp(app: INestApplication) {
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     credentials: false,
+    // BL-24: let cross-origin consumers correlate responses with server logs.
+    exposedHeaders: [REQUEST_ID_HEADER],
   });
 
   // BL-13 / AUD-13: keep the OpenAPI surface off in production unless an

@@ -45,7 +45,7 @@ Browser :3000 (or K8s LAN NodePort :30080)
 ```
 
 - **Frontend:** React 19.3, TypeScript 7.1, Vite 8.4.6, TanStack Query 5, `@dnd-kit`, React Router 7, and plain semantic CSS. Server state is cached centrally; drag moves project optimistically without double-displacement and roll back cleanly on failure.
-- **Backend:** NestJS REST API with strict `ValidationPipe` DTO whitelisting, OpenAPI/Swagger, Helmet, explicit `CORS_ORIGINS`, and transactional TypeORM persistence.
+- **Backend:** NestJS REST API with strict `ValidationPipe` DTO whitelisting, OpenAPI/Swagger, Helmet, explicit `CORS_ORIGINS`, correlated `X-Request-Id` single-line JSON request logs (`BL-24`), and transactional TypeORM persistence.
 - **Database:** PostgreSQL 19 UUID entities managed exclusively via committed migrations (`synchronize: false`). Active task and workflow column ordering uses contiguous `0`-based integers.
 - **Production UI:** Multi-stage Node 26 build into `nginx-unprivileged:1.29-alpine`, serving static SPA routes and proxying `/api/*` same-origin to `backend:8080`.
 
@@ -174,6 +174,8 @@ Back up and restore with the verified atomic scripts (see [`KUBERNETES.md`](KUBE
 - `GET|POST /api/tasks`, `GET|PATCH|DELETE /api/tasks/:id`
 - `PATCH /api/tasks/:id/move`
 - `POST /api/tasks/:id/archive`, `POST /api/tasks/:id/restore`
+
+Every response carries an `X-Request-Id` (an inbound value is reused when valid, otherwise a UUID is generated). Server logs emit one single-line JSON `http_request` record per request with `method`, query-free `path`, `status`, `durationMs`, `requestId`, a sanitized `errorCode`, and a reserved `actorId`; request bodies, query strings, and `Authorization`/cookie/secret headers are never logged (`BL-24`).
 
 ## Current scope & strategic roadmap
 
