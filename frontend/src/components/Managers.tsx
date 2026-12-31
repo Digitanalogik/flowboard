@@ -193,12 +193,13 @@ function StateRow({
   state: WorkflowState;
   index: number;
   total: number;
-  onSave: (name: string, color: string) => void;
+  onSave: (name: string, color: string, completion: boolean) => void;
   onMove: (delta: number) => void;
   onDelete: () => void;
 }) {
   const [name, setName] = useState(state.name);
   const [color, setColor] = useState(state.color);
+  const [completion, setCompletion] = useState(state.isCompletionState);
   return (
     <div className="manager-row state-row">
       <span className="position-number">{index + 1}</span>
@@ -230,13 +231,28 @@ function StateRow({
       >
         <ArrowRight size={17} />
       </button>
-      <button
-        className="button small"
-        onClick={() => onSave(name.trim(), color)}
-        disabled={!name.trim()}
-      >
-        Save
-      </button>
+      {/* styles.css belongs to BL-41, so the layout-only overrides below are
+          inline: the global `label { flex-direction: column }` and
+          `input { width: 100% }` rules would otherwise render this checkbox as
+          a full-width box stacked above its own text, growing the row 60->94px. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <label style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            style={{ width: 'auto' }}
+            checked={completion}
+            onChange={e => setCompletion(e.target.checked)}
+          />
+          Completion column
+        </label>
+        <button
+          className="button small"
+          onClick={() => onSave(name.trim(), color, completion)}
+          disabled={!name.trim()}
+        >
+          Save
+        </button>
+      </div>
       <button
         className="icon-button danger-icon"
         aria-label={`Delete ${state.name}`}
@@ -262,6 +278,7 @@ export function StateManager({
   });
   const [name, setName] = useState('');
   const [color, setColor] = useState('#f59e0b');
+  const [completion, setCompletion] = useState(false);
   const [deleting, setDeleting] = useState<WorkflowState | null>(null);
   const [destination, setDestination] = useState('');
   const [emptyDelete, setEmptyDelete] = useState<WorkflowState | null>(null);
@@ -275,6 +292,7 @@ export function StateManager({
     mutationFn: api.createState,
     onSuccess: async () => {
       setName('');
+      setCompletion(false);
       await refresh();
       notify('Workflow state created.');
     },
@@ -285,11 +303,13 @@ export function StateManager({
       id,
       name,
       color,
+      isCompletionState,
     }: {
       id: string;
       name: string;
       color: string;
-    }) => api.updateState(id, { name, color }),
+      isCompletionState: boolean;
+    }) => api.updateState(id, { name, color, isCompletionState }),
     onSuccess: async () => {
       await refresh();
       notify('Workflow state updated.');
@@ -346,7 +366,12 @@ export function StateManager({
         className="create-row"
         onSubmit={e => {
           e.preventDefault();
-          if (name.trim()) create.mutate({ name: name.trim(), color });
+          if (name.trim())
+            create.mutate({
+              name: name.trim(),
+              color,
+              isCompletionState: completion,
+            });
         }}
       >
         <input
@@ -363,6 +388,16 @@ export function StateManager({
           value={color}
           onChange={e => setColor(e.target.value)}
         />
+        {/* Same inline layout bridge as the state rows above. */}
+        <label style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            style={{ width: 'auto' }}
+            checked={completion}
+            onChange={e => setCompletion(e.target.checked)}
+          />
+          Mark as completion column
+        </label>
         <button className="button primary" disabled={create.isPending}>
           Add state
         </button>
@@ -374,8 +409,13 @@ export function StateManager({
             state={state}
             index={index}
             total={states.length}
-            onSave={(nextName, nextColor) =>
-              update.mutate({ id: state.id, name: nextName, color: nextColor })
+            onSave={(nextName, nextColor, nextCompletion) =>
+              update.mutate({
+                id: state.id,
+                name: nextName,
+                color: nextColor,
+                isCompletionState: nextCompletion,
+              })
             }
             onMove={delta => move(index, delta)}
             onDelete={() => askDelete(state)}

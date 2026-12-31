@@ -38,6 +38,7 @@ export interface Task {
 export interface StateInput {
   name: string;
   color: string;
+  isCompletionState?: boolean;
 }
 
 export interface ReorderStatesInput {

@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsHexColor,
   IsOptional,
   IsString,
@@ -24,6 +25,15 @@ export class CreateStateDto {
   @ApiProperty({ description: 'Hex color' })
   @IsHexColor()
   color: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Marks the column as terminal: tasks in it are never reported as overdue',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isCompletionState?: boolean;
 }
 
 @ApiSchema({ additionalProperties: false })
@@ -39,6 +49,14 @@ export class UpdateStateDto {
   @ValidateIf((_, value) => value !== undefined)
   @IsHexColor()
   color?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Marks the column as terminal; omitted leaves the stored value intact',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  isCompletionState?: boolean;
 }
 
 @ApiSchema({ additionalProperties: false })

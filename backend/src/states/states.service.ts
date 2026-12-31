@@ -57,9 +57,9 @@ export class StatesService {
 
         const inserted = (await manager.query(
           `INSERT INTO "workflow_states" ("name", "color", "position", "is_completion_state")
-           VALUES ($1, $2, $3, false)
+           VALUES ($1, $2, $3, $4)
            RETURNING "id"`,
-          [dto.name, dto.color, position]
+          [dto.name, dto.color, position, dto.isCompletionState ?? false]
         )) as Array<{ id: string }>;
         return inserted[0].id;
       });
@@ -102,6 +102,14 @@ export class StatesService {
           const placeholder = `$${params.length}`;
           setClauses.push(`"color" = ${placeholder}`);
           distinctClauses.push(`"color" IS DISTINCT FROM ${placeholder}`);
+        }
+        if (dto.isCompletionState !== undefined) {
+          params.push(dto.isCompletionState);
+          const placeholder = `$${params.length}`;
+          setClauses.push(`"is_completion_state" = ${placeholder}`);
+          distinctClauses.push(
+            `"is_completion_state" IS DISTINCT FROM ${placeholder}`
+          );
         }
 
         if (setClauses.length > 0) {

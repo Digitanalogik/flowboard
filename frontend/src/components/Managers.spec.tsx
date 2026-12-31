@@ -48,6 +48,14 @@ const emptyOne: WorkflowState = {
   isCompletionState: false,
   ...stamp,
 };
+const done: WorkflowState = {
+  id: 'done',
+  name: 'Done',
+  color: '#22c55e',
+  position: 2,
+  isCompletionState: true,
+  ...stamp,
+};
 const ada: Assignee = {
   id: 'p1',
   name: 'Ada',
@@ -268,6 +276,117 @@ describe('StateManager confirmations (BL-16)', () => {
     );
     await waitFor(() =>
       expect(apiMocks.deleteState).toHaveBeenCalledWith('todo', 'e1')
+    );
+  });
+});
+
+describe('StateManager completion states (BL-10)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.states.mockResolvedValue([todo, emptyOne, done]);
+  });
+
+  afterEach(cleanup);
+
+  function rowFor(name: string): HTMLElement {
+    const row = screen
+      .getByLabelText(`Name for ${name}`)
+      .closest<HTMLElement>('.state-row');
+    if (!row) throw new Error(`No state row rendered for ${name}`);
+    return row;
+  }
+
+  function rowCheckbox(name: string): HTMLElement {
+    return within(rowFor(name)).getByRole('checkbox', {
+      name: 'Completion column',
+    });
+  }
+
+  it('reflects the completion flag on each state row', async () => {
+    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for Done');
+
+    expect(rowCheckbox('Done')).toBeChecked();
+    expect(rowCheckbox('To do')).not.toBeChecked();
+    expect(rowCheckbox('Empty One')).not.toBeChecked();
+  });
+
+  it('sends the toggled completion flag in both directions when saving a row', async () => {
+    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for Done');
+
+    fireEvent.click(rowCheckbox('To do'));
+    fireEvent.click(
+      within(rowFor('To do')).getByRole('button', { name: 'Save' })
+    );
+    await waitFor(() =>
+      expect(apiMocks.updateState).toHaveBeenCalledWith('todo', {
+        name: 'To do',
+        color: '#2563eb',
+        isCompletionState: true,
+      })
+    );
+
+    fireEvent.click(rowCheckbox('Done'));
+    fireEvent.click(
+      within(rowFor('Done')).getByRole('button', { name: 'Save' })
+    );
+    await waitFor(() =>
+      expect(apiMocks.updateState).toHaveBeenCalledWith('done', {
+        name: 'Done',
+        color: '#22c55e',
+        isCompletionState: false,
+      })
+    );
+  });
+
+  it('creates a completion state and resets the checkbox afterwards', async () => {
+    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for To do');
+
+    const createCheckbox = screen.getByRole('checkbox', {
+      name: 'Mark as completion column',
+    });
+    expect(createCheckbox).not.toBeChecked();
+
+    fireEvent.change(screen.getByLabelText('New workflow state name'), {
+      target: { value: 'Review' },
+    });
+    fireEvent.click(createCheckbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Add state' }));
+
+    // TanStack Query passes a mutation context as the second argument.
+    await waitFor(() =>
+      expect(apiMocks.createState).toHaveBeenCalledWith(
+        {
+          name: 'Review',
+          color: '#f59e0b',
+          isCompletionState: true,
+        },
+        expect.anything()
+      )
+    );
+    await waitFor(() => expect(createCheckbox).not.toBeChecked());
+  });
+
+  it('sends isCompletionState false when the create checkbox stays unchecked', async () => {
+    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for To do');
+
+    fireEvent.change(screen.getByLabelText('New workflow state name'), {
+      target: { value: 'Backlog' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add state' }));
+
+    await waitFor(() =>
+      expect(apiMocks.createState).toHaveBeenCalledWith(
+        {
+          name: 'Backlog',
+          color: '#f59e0b',
+          isCompletionState: false,
+        },
+        expect.anything()
+      )
     );
   });
 });
