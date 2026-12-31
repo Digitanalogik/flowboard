@@ -98,8 +98,8 @@ const operations = [
   ['post', 'tasks', 201, 'TaskResponseDto', 'CreateTaskDto'],
   ['patch', 'tasks/{id}', 200, 'TaskResponseDto', 'UpdateTaskDto'],
   ['patch', 'tasks/{id}/move', 200, 'TaskResponseDto', 'MoveTaskDto'],
-  ['post', 'tasks/{id}/archive', 201, 'TaskResponseDto'],
-  ['post', 'tasks/{id}/restore', 201, 'TaskResponseDto'],
+  ['post', 'tasks/{id}/archive', 200, 'TaskResponseDto'],
+  ['post', 'tasks/{id}/restore', 200, 'TaskResponseDto'],
   ['delete', 'tasks/{id}', 204],
 ];
 
@@ -190,7 +190,7 @@ test('task filters, formats and constraints are preserved', () => {
     assigneeId: { type: 'string' },
     priority: ref('TaskPriority'),
     search: { type: 'string', maxLength: 200 },
-    archived: { type: 'boolean', default: false },
+    archived: { type: 'string', enum: ['true', 'false'], default: 'false' },
   });
   const schemas = document.components.schemas;
   for (const name of ['CreateTaskDto', 'UpdateTaskDto', 'TaskResponseDto']) {
