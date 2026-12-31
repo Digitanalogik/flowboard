@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
@@ -388,6 +389,17 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
     });
   }
 
+  // Archiving opens an accessible ConfirmDialog instead of the browser's
+  // blocking native confirm prompt (BL-16); this helper drives the same path a
+  // keyboard user takes.
+  function confirmArchive() {
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Archive task' });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Archive task' })
+    );
+  }
+
   // Vitest spies attach a settle handler to every returned promise (for
   // `settledResults`), which marks rejections as handled. Plain async handlers
   // mirror Board's real async wrappers so a discarded rejection actually
@@ -414,7 +426,7 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
       fireEvent.change(screen.getByLabelText(/Title/), {
         target: { value: 'Draft title survives archive failure' },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+      confirmArchive();
 
       await settleFormActions();
     } finally {
@@ -433,7 +445,6 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
   });
 
   it('surfaces one inline error with zero unhandled rejections when delete fails after confirmation, keeping the draft intact and the button re-clickable', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const deletion = failOnceThenSucceed(new ApiError('Delete failed', 500));
     const leaks: unknown[] = [];
     const onLeak = (reason: unknown) => leaks.push(reason);
@@ -447,16 +458,22 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Delete permanently' })
       );
-
-      await settleFormActions();
-      expect(confirmSpy).toHaveBeenCalledWith(
+      const dialog = screen.getByRole('alertdialog', {
+        name: 'Delete task permanently',
+      });
+      expect(dialog).toHaveTextContent(
         'Permanently delete this task? This cannot be undone.'
       );
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete permanently' })
+      );
+
+      await settleFormActions();
     } finally {
       rejectionEvents.off('unhandledRejection', onLeak);
-      confirmSpy.mockRestore();
     }
 
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(leaks).toEqual([]);
     expect(deletion.calls).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -477,14 +494,14 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
 
     try {
       renderTaskForm({ onArchive: archive.handler });
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+      confirmArchive();
 
       await settleFormActions();
       expect(leaks).toEqual([]);
       expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(screen.getByRole('alert')).toHaveTextContent('Archive failed');
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+      confirmArchive();
 
       await settleFormActions();
     } finally {
@@ -497,7 +514,6 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
   });
 
   it('skips delete without an error when the confirmation is cancelled', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onDelete = vi.fn().mockResolvedValue(undefined);
     const leaks: unknown[] = [];
     const onLeak = (reason: unknown) => leaks.push(reason);
@@ -508,16 +524,20 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Delete permanently' })
       );
-
-      await settleFormActions();
-      expect(confirmSpy).toHaveBeenCalledWith(
+      const dialog = screen.getByRole('alertdialog', {
+        name: 'Delete task permanently',
+      });
+      expect(dialog).toHaveTextContent(
         'Permanently delete this task? This cannot be undone.'
       );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await settleFormActions();
     } finally {
       rejectionEvents.off('unhandledRejection', onLeak);
-      confirmSpy.mockRestore();
     }
 
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(leaks).toEqual([]);

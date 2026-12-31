@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
+import { ConfirmDialog } from './ConfirmDialog';
 import type {
   Assignee,
   Priority,
@@ -197,6 +198,9 @@ export function TaskForm({
     message: string;
     latestTask: Task;
   } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState<
+    'archive' | 'delete' | null
+  >(null);
   const conflictBannerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => document.getElementById('task-title')?.focus(), []);
@@ -496,7 +500,7 @@ export function TaskForm({
               type="button"
               className="button subtle-danger"
               disabled={busy}
-              onClick={() => runFormAction(onArchive)}
+              onClick={() => setConfirmingAction('archive')}
             >
               Archive
             </button>
@@ -504,11 +508,7 @@ export function TaskForm({
               type="button"
               className="button danger"
               disabled={busy}
-              onClick={() =>
-                window.confirm(
-                  'Permanently delete this task? This cannot be undone.'
-                ) && runFormAction(onDelete)
-              }
+              onClick={() => setConfirmingAction('delete')}
             >
               Delete permanently
             </button>
@@ -527,6 +527,35 @@ export function TaskForm({
           {busy ? 'Saving…' : task ? 'Save changes' : 'Create task'}
         </button>
       </footer>
+      {task && (
+        <>
+          <ConfirmDialog
+            open={confirmingAction === 'archive'}
+            title="Archive task"
+            message="Archive this task? You can restore it later."
+            confirmLabel="Archive task"
+            cancelLabel="Cancel"
+            onConfirm={() => {
+              setConfirmingAction(null);
+              void runFormAction(onArchive);
+            }}
+            onCancel={() => setConfirmingAction(null)}
+          />
+          <ConfirmDialog
+            open={confirmingAction === 'delete'}
+            title="Delete task permanently"
+            message="Permanently delete this task? This cannot be undone."
+            confirmLabel="Delete permanently"
+            cancelLabel="Cancel"
+            danger
+            onConfirm={() => {
+              setConfirmingAction(null);
+              void runFormAction(onDelete);
+            }}
+            onCancel={() => setConfirmingAction(null)}
+          />
+        </>
+      )}
     </form>
   );
 }

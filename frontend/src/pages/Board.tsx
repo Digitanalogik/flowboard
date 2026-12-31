@@ -169,11 +169,7 @@ export function Board({
               onConflictDetected={mutations.handleConflictDetected}
               onArchive={async () => {
                 const taskId = editor.task?.id;
-                if (
-                  taskId &&
-                  window.confirm('Archive this task? You can restore it later.')
-                )
-                  await mutations.archiveTask(taskId);
+                if (taskId) await mutations.archiveTask(taskId);
               }}
               onDelete={async () => {
                 const taskId = editor.task?.id;
