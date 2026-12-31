@@ -117,10 +117,18 @@ describe('BL-42 request budgets', () => {
 
   it('gives the sign-in endpoints their own tighter budget apart from the board', async () => {
     await boot('false', '3');
+    const login = () => fetch(url + '/api/auth/login', { redirect: 'manual' });
     for (let i = 0; i < 3; i++) {
-      expect((await fetch(url + '/api/auth/session')).status).toBe(200);
+      expect((await login()).status).toBe(302);
     }
-    await expectLimited(await fetch(url + '/api/auth/session'));
+    await expectLimited(await login());
+    // Express routing is case-insensitive: another spelling shares the budget.
+    await expectLimited(
+      await fetch(url + '/api/AUTH/login', { redirect: 'manual' })
+    );
+    // The session probe the SPA calls on every page load is not a sign-in
+    // attempt and must not lock the office out of signing in.
+    expect((await fetch(url + '/api/auth/session')).status).toBe(200);
     // The workspace keeps its own read allowance: the auth tier is separate.
     expect((await fetch(url + '/api/states')).status).toBe(200);
   });

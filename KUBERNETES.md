@@ -8,7 +8,7 @@ http://10.15.10.4:30080
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary (`AUD-29`):** the shipped ConfigMap keeps `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`) and the default-deny `RequestPrincipal` guard (`BL-48`) are delivered in code, but Kubernetes sign-in is **not wired yet** — the backend NetworkPolicy allows only DNS and the database, and no manifest reads `OIDC_CLIENT_SECRET` from a Secret (tracked as the follow-up below). Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until that follow-up lands and Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
+> **Security boundary (`AUD-29`):** the shipped ConfigMap keeps `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`) and the default-deny `RequestPrincipal` guard (`BL-48`) are delivered in code, but `BL-27` is not closed and Kubernetes sign-in is **not wired yet** — the backend NetworkPolicy allows only DNS and the database, and no manifest reads `OIDC_CLIENT_SECRET` from a Secret (tracked as the follow-up below). Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until that follow-up lands and Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27`, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
 
 ## Runtime and trust-boundary contract
 
@@ -254,22 +254,26 @@ shared storage before scale-out.
 The sign-in endpoints carry a third, tighter budget (`THROTTLE_AUTH_LIMIT=30`
 per `THROTTLE_AUTH_TTL_SEC=60` by default) keyed on the same per-client IP, so
 a credential-stuffing burst cannot exhaust the board's read or write allowance
-for everyone behind one NAT address.
+for everyone behind one NAT address. The match is case-insensitive (Express
+routing is), and `GET /api/auth/session` is excluded because the SPA calls it
+on every page load — counting it would let 30 refreshes lock an office out of
+signing in.
 
 | Tier | Paths | Request limit | Window in seconds |
 | --- | --- | --- | --- |
-| Auth | `/api/auth/*` | `THROTTLE_AUTH_LIMIT=30` | `THROTTLE_AUTH_TTL_SEC=60` |
+| Auth | `/api/auth/*` except `GET /api/auth/session` | `THROTTLE_AUTH_LIMIT=30` | `THROTTLE_AUTH_TTL_SEC=60` |
 
-### Kubernetes sign-in is a follow-up
+### Kubernetes sign-in is a follow-up (`BL-53`)
 
 `AUTH_MODE=enforced` needs two things no manifest provides yet: backend egress
 to the OIDC provider (the NetworkPolicy currently allows only DNS and the
 database) and `OIDC_CLIENT_SECRET` delivered from a Secret — the ConfigMap
-deliberately carries only the non-secret provider identity. Until that slice
-lands, the cluster keeps `AUTH_MODE=disabled_trusted_lan` and relies on the
-NodePort firewall. The public-ingress overlay pins `AUTH_COOKIE_SECURE=true`
-so the session cookie can never be sent over plain HTTP once sign-in is
-enabled there.
+deliberately carries only the non-secret provider identity. `BL-53` also gates
+the Swagger/OpenAPI routes, which are still readable anonymously while
+`ENABLE_SWAGGER` is on. Until that slice lands, the cluster keeps
+`AUTH_MODE=disabled_trusted_lan` and relies on the NodePort firewall. The
+public-ingress overlay pins `AUTH_COOKIE_SECURE=true` so the session cookie can
+never be sent over plain HTTP once sign-in is enabled there.
 
 ### Controller prerequisites
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -159,11 +160,6 @@ export class AuthService {
     if (!pending) {
       throw this.loginFailure('state_invalid_or_replayed');
     }
-    // Signing in again revokes the session the browser arrived with, so an
-    // abandoned tab (or a second account on a shared machine) cannot keep an
-    // older session alive behind the new one.
-    const previousSessionId = cookies[sessionConfig.cookieName];
-    if (previousSessionId) this.sessions.deleteSession(previousSessionId);
     const config = this.oidcConfig();
     const client = this.client(config);
     try {
@@ -191,6 +187,15 @@ export class AuthService {
       });
       const session = this.sessions.getSession(sessionId);
       if (!session) throw this.loginFailure('session_not_persisted');
+      // Signing in again revokes the session the browser arrived with, so an
+      // abandoned tab (or a second account on a shared machine) cannot keep an
+      // older session alive behind the new one. This runs only after the new
+      // session exists: a failed re-login must not cost the user the session
+      // they already had.
+      const previousSessionId = cookies[sessionConfig.cookieName];
+      if (previousSessionId && previousSessionId !== sessionId) {
+        this.sessions.deleteSession(previousSessionId);
+      }
       const secure = isSecureRequest(params.request, sessionConfig.forceSecure);
       const base = {
         sameSite: 'Lax' as const,
@@ -263,8 +268,16 @@ export class AuthService {
     this.logger.warn(
       `auth.login_aborted reason=provider_error error=${sanitizeReason(params.error)}`
     );
+    // `access_denied` is the user pressing "No" at the provider; anything else
+    // (`invalid_request`, `server_error`, a misconfigured client, …) is a
+    // failure the user cannot fix by trying again later, and is not "cancelled".
+    const outcome =
+      params.error === 'access_denied' ? SIGN_IN_CANCELLED : SIGN_IN_FAILED;
     return {
-      location: appendSignInMarker(pending?.returnTo ?? DEFAULT_RETURN_TO),
+      location: signInMarkerLocation(
+        pending?.returnTo ?? DEFAULT_RETURN_TO,
+        outcome
+      ),
       setCookies: [
         clearCookie(sessionConfig.txCookieName, {
           httpOnly: true,
@@ -382,16 +395,25 @@ function toPrincipalDto(principal: RequestPrincipal): SessionPrincipalDto {
 /** Query parameter the SPA reads to explain an aborted sign-in. */
 export const SIGN_IN_MARKER = 'signin';
 export const SIGN_IN_CANCELLED = 'cancelled';
+export const SIGN_IN_FAILED = 'failed';
 
 /**
- * Adds the abort marker to a validated same-origin path. `returnTo` is already
- * restricted to `/…` by {@link validateReturnTo}, and the result is rebuilt
- * from a parsed URL so no other origin can be introduced here.
+ * Adds the abort marker to a validated same-origin path. The path is
+ * re-normalised here (never trusted as-is) so this helper cannot turn
+ * `/.//evil.example` into the protocol-relative `//evil.example`, and the
+ * marker value is a closed set of two literals.
  */
-function appendSignInMarker(returnTo: string): string {
-  const url = new URL(returnTo, 'http://flowboard.invalid');
-  url.searchParams.set(SIGN_IN_MARKER, SIGN_IN_CANCELLED);
-  return `${url.pathname}${url.search}`;
+function signInMarkerLocation(
+  returnTo: string,
+  reason: typeof SIGN_IN_CANCELLED | typeof SIGN_IN_FAILED
+): string {
+  const url = new URL(validateReturnTo(returnTo), 'http://flowboard.invalid');
+  url.searchParams.set(SIGN_IN_MARKER, reason);
+  const location = `${url.pathname}${url.search}`;
+  if (!location.startsWith('/') || location.startsWith('//')) {
+    throw new BadRequestException('Invalid returnTo');
+  }
+  return location;
 }
 
 /** `error` values come from the query string: keep them log-safe and short. */

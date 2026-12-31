@@ -10,7 +10,7 @@ Read the [evidence register](docs/AUDIT_REPORT.md) and [wave delivery plan](docs
 
 ## Quick start
 
-Use Docker Engine with Compose v2 or newer. Sign-in is opt-in: the default `AUTH_MODE=disabled_trusted_lan` serves the board to anyone who can reach the port, and the default frontend port is published on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN unless `AUTH_MODE=enforced` is configured against an OIDC provider **and** Wave 4's **Public-Internet Launch Gate** (`BL-42`) is completed.
+Use Docker Engine with Compose v2 or newer. Sign-in is opt-in: the default `AUTH_MODE=disabled_trusted_lan` serves the board to anyone who can reach the port, and the default frontend port is published on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN unless `AUTH_MODE=enforced` is configured against an OIDC provider **and** Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) is completed — the delivered sign-in slices (`BL-48`, `BL-49`) are not the whole gate.
 
 **Fresh installs only (`BL-33`):** no legacy `kanban`-era installation is supported — there are no `kanban-data` volumes, `kanban` / `kanban_app` databases, or PostgreSQL 17 data directories to upgrade. Wipe disposable state (`docker compose down -v`, or delete the StatefulSet PVCs) and let the committed migrations build a clean schema (`AUD-28`, `AUD-38`).
 

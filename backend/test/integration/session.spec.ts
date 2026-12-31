@@ -57,6 +57,8 @@ interface MockIdp {
     entry: Omit<IssuedCode, 'codeChallenge'> & { codeChallenge: string }
   ): string;
   jwks(): { keys: Record<string, unknown>[] };
+  /** Publishes a fresh signing key and signs subsequent tokens with it. */
+  rotateKey(): void;
   /** Makes the token endpoint answer 503 to simulate a provider outage. */
   setTokenOutage(on: boolean): void;
   requests: { token: URLSearchParams[] };
@@ -114,7 +116,10 @@ async function startMockIdp(): Promise<MockIdp> {
     string,
     unknown
   >;
-  const kid = 'integration-key-1';
+  let kid = 'integration-key-1';
+  let publishedJwk = { ...publicJwk, kid, alg: 'RS256', use: 'sig' };
+  let signingKey: KeyObject = privateKey;
+  let rotations = 1;
   const codes = new Map<string, IssuedCode>();
   const requests: { token: URLSearchParams[] } = { token: [] };
   let tokenOutage = false;
@@ -134,9 +139,7 @@ async function startMockIdp(): Promise<MockIdp> {
       });
     }
     if (url.pathname === '/jwks') {
-      return sendJson(response, 200, {
-        keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }],
-      });
+      return sendJson(response, 200, { keys: [publishedJwk] });
     }
     if (url.pathname === '/token' && request.method === 'POST') {
       if (tokenOutage) {
@@ -177,7 +180,7 @@ async function startMockIdp(): Promise<MockIdp> {
           nonce: issued.nonceOverride ?? issued.nonce,
           ...claims,
         },
-        issued.foreignSignature ? foreignPrivateKey : privateKey
+        issued.foreignSignature ? foreignPrivateKey : signingKey
       );
       return sendJson(response, 200, {
         token_type: 'Bearer',
@@ -204,7 +207,25 @@ async function startMockIdp(): Promise<MockIdp> {
       codes.set(code, entry);
       return code;
     },
-    jwks: () => ({ keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }] }),
+    jwks: () => ({ keys: [publishedJwk] }),
+    rotateKey: () => {
+      const pair = generateKeyPairSync('rsa', { modulusLength: 2048 }) as {
+        publicKey: KeyObject;
+        privateKey: KeyObject;
+      };
+      rotations += 1;
+      kid = `integration-key-${rotations}`;
+      signingKey = pair.privateKey;
+      publishedJwk = {
+        ...(pair.publicKey.export({ format: 'jwk' }) as Record<
+          string,
+          unknown
+        >),
+        kid,
+        alg: 'RS256',
+        use: 'sig',
+      };
+    },
     setTokenOutage: on => {
       tokenOutage = on;
     },
@@ -684,6 +705,76 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe('/archive?signin=cancelled');
     expect(response.headers.getSetCookie().join(';')).toContain('fb_auth_tx=');
+    // A provider-side error is reported as a failure, not as a cancellation.
+    const failed = await beginLogin('/archive');
+    const failedResponse = await call(
+      `/api/auth/callback?error=server_error&state=${encodeURIComponent(failed.state)}`,
+      { cookie: `fb_auth_tx=${failed.tx}` }
+    );
+    expect(failedResponse.status).toBe(302);
+    expect(failedResponse.headers.get('location')).toBe(
+      '/archive?signin=failed'
+    );
+  });
+
+  it('never turns a dot-segment returnTo into an off-site redirect', async () => {
+    // `/.//evil.example` passes the "starts with one slash" check but a browser
+    // normalises it to `//evil.example`, i.e. another host.
+    for (const target of ['/.//evil.example', '/..//evil.example']) {
+      const response = await call(
+        `/api/auth/login?returnTo=${encodeURIComponent(target)}`
+      );
+      expect(response.status).toBe(400);
+    }
+    // Non-Latin input is percent-encoded instead of poisoning the Location
+    // header (which used to answer 500 after the provider round trip).
+    const login = await beginLogin('/board?q=漢字');
+    expect(login.response.status).toBe(302);
+    const cancelled = await call(
+      `/api/auth/callback?error=access_denied&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}` }
+    );
+    expect(cancelled.status).toBe(302);
+    const location = cancelled.headers.get('location') ?? '';
+    expect(location.startsWith('/board?q=')).toBe(true);
+    expect(location.startsWith('//')).toBe(false);
+    expect([...location].every(char => char.charCodeAt(0) < 128)).toBe(true);
+  });
+
+  it('refreshes the JWKS once when the provider rotates its signing key', async () => {
+    // The first sign-in caches the JWKS; rotation then presents an unknown kid.
+    const before = await signIn({ sub: 'rotation-1', roles: ['member'] });
+    expect(before.sessionId).toBeTruthy();
+    idp.rotateKey();
+    const after = await signIn({ sub: 'rotation-2', roles: ['member'] });
+    expect(after.sessionId).toBeTruthy();
+  });
+
+  it('keeps the existing session when a repeat sign-in fails', async () => {
+    const first = await signIn({ sub: 'again-1', roles: ['member'] });
+    const login = await beginLogin();
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims: { sub: 'again-1', roles: ['member'] },
+    });
+    idp.setTokenOutage(true);
+    try {
+      const response = await call(
+        `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+        { cookie: `fb_auth_tx=${login.tx}; fb_session=${first.sessionId}` }
+      );
+      expect(response.status).toBe(503);
+    } finally {
+      idp.setTokenOutage(false);
+    }
+    const stillSignedIn = await call('/api/states', {
+      method: 'POST',
+      cookie: first.cookie,
+      csrf: first.csrf,
+      body: { name: `Repeat failure ${randomUUID()}`, color: '#123456' },
+    });
+    expect(stillSignedIn.status).toBe(201);
   });
 
   it('reports a provider outage during the code exchange as 503, not 401', async () => {
@@ -865,6 +956,49 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
       const plain = await call('/api/auth/login?returnTo=%2Fboard', {}, url);
       expect(plain.status).toBe(302);
       expect(plain.headers.getSetCookie().join('\n')).not.toContain('Secure');
+
+      // The session cookie minted at the callback is the one that matters:
+      // it is long-lived, so it must carry Secure over HTTPS and must not
+      // carry it on a plain-HTTP trusted-LAN deployment.
+      const secureLogin = await beginLogin('/board', url);
+      const secureCode = idp.issue({
+        codeChallenge: secureLogin.codeChallenge,
+        nonce: secureLogin.nonce,
+        claims: { sub: 'secure-1', roles: ['member'] },
+      });
+      const secureCallback = await call(
+        `/api/auth/callback?code=${encodeURIComponent(secureCode)}&state=${encodeURIComponent(secureLogin.state)}`,
+        {
+          cookie: `fb_auth_tx=${secureLogin.tx}`,
+          headers: { 'x-forwarded-proto': 'https' },
+        },
+        url
+      );
+      expect(secureCallback.status).toBe(302);
+      const secureSession = secureCallback.headers
+        .getSetCookie()
+        .find(header => header.startsWith('fb_session='));
+      expect(secureSession).toBeDefined();
+      expect(secureSession).toContain('Secure');
+      expect(secureSession).toContain('HttpOnly');
+
+      const plainLogin = await beginLogin('/board', url);
+      const plainCode = idp.issue({
+        codeChallenge: plainLogin.codeChallenge,
+        nonce: plainLogin.nonce,
+        claims: { sub: 'secure-2', roles: ['member'] },
+      });
+      const plainCallback = await call(
+        `/api/auth/callback?code=${encodeURIComponent(plainCode)}&state=${encodeURIComponent(plainLogin.state)}`,
+        { cookie: `fb_auth_tx=${plainLogin.tx}` },
+        url
+      );
+      expect(plainCallback.status).toBe(302);
+      const plainSession = plainCallback.headers
+        .getSetCookie()
+        .find(header => header.startsWith('fb_session='));
+      expect(plainSession).toBeDefined();
+      expect(plainSession).not.toContain('Secure');
     } finally {
       await httpsApp.close();
       if (previous === undefined) delete process.env.TRUST_PROXY;
@@ -973,9 +1107,19 @@ describe('BL-49 auth primitives (unit)', () => {
       'board',
       `/board${'a'.repeat(600)}`,
       '/board\nX-Injected: 1',
+      // Dot-segments that only become protocol-relative after a browser
+      // normalises them (open redirect found in review).
+      '/.//evil.example',
+      '/..//evil.example',
+      '/board/..//evil.example',
     ]) {
       expect(() => validateReturnTo(invalid)).toThrow(/Invalid returnTo/);
     }
+    // Normalisation is what makes those safe; ordinary paths round-trip.
+    expect(validateReturnTo('/board?q=漢字')).toBe(
+      '/board?q=%E6%BC%A2%E5%AD%97'
+    );
+    expect(validateReturnTo('/board/./x')).toBe('/board/x');
   });
 
   it('maps claims to roles with viewer as the default', () => {
@@ -1094,6 +1238,60 @@ describe('BL-49 auth primitives (unit)', () => {
       expect(store.getSession(sessionId)?.actorId).toBe('ttl-1');
       nowSpy.mockReturnValue(start + 61_000);
       expect(store.getSession(sessionId)).toBeUndefined();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('expires a pending login transaction and keeps only digests', () => {
+    const store = new InMemorySessionStore();
+    const start = Date.now();
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const browserToken = store.startAuthorization({
+        state: 'state-in-time',
+        nonce: 'nonce-in-time',
+        codeVerifier: 'verifier-in-time',
+        redirectUri: 'http://127.0.0.1/api/auth/callback',
+        returnTo: '/board',
+      });
+      const staleBrowser = store.startAuthorization({
+        state: 'state-stale',
+        nonce: 'nonce-stale',
+        codeVerifier: 'verifier-stale',
+        redirectUri: 'http://127.0.0.1/api/auth/callback',
+        returnTo: '/board',
+      });
+      // Ten-minute window: redeemable inside it, dead after it.
+      nowSpy.mockReturnValue(start + 9 * 60 * 1000);
+      expect(
+        store.consumeAuthorization('state-in-time', browserToken)?.nonce
+      ).toBe('nonce-in-time');
+      nowSpy.mockReturnValue(start + 11 * 60 * 1000);
+      expect(
+        store.consumeAuthorization('state-stale', staleBrowser)
+      ).toBeUndefined();
+
+      // Neither session ids, state values nor the browser token are stored in
+      // the clear: every map key is a SHA-256 hex digest.
+      const sessionId = store.createSession({
+        actorId: 'digest-1',
+        actorType: 'human',
+        roles: ['member'],
+        scopes: [],
+        workspaceId: 'default',
+        ttlSeconds: 60,
+      });
+      const internals = store as unknown as {
+        sessions: Map<string, unknown>;
+        pending: Map<string, unknown>;
+      };
+      const sessionKeys = [...internals.sessions.keys()];
+      expect(sessionKeys).not.toContain(sessionId);
+      expect(sessionKeys.every(key => /^[0-9a-f]{64}$/.test(key))).toBe(true);
+      const pendingKeys = [...internals.pending.keys()];
+      expect(pendingKeys.every(key => /^[0-9a-f]{64}$/.test(key))).toBe(true);
+      expect(pendingKeys).not.toContain('state-stale');
     } finally {
       nowSpy.mockRestore();
     }

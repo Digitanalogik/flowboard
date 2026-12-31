@@ -9,6 +9,7 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { ApiError } from './api';
 import type { SessionInfo } from './types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -21,10 +22,10 @@ const apiMocks = vi.hoisted(() => ({
   assignees: vi.fn(),
 }));
 
-vi.mock('./api', () => ({
-  api: apiMocks,
-  UNAUTHORIZED_EVENT: 'flowboard:unauthorized',
-}));
+vi.mock('./api', async importOriginal => {
+  const actual = await importOriginal<typeof import('./api')>();
+  return { ...actual, api: apiMocks };
+});
 
 vi.mock('./pages/Board', () => ({
   Board: () => <div data-testid="board-stub">Board</div>,
@@ -192,6 +193,34 @@ describe('App session UI (BL-49)', () => {
     renderApp(makeClient());
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Sign-in was cancelled/i
+    );
+    expect(window.location.search).toBe('');
+  });
+
+  it('signs out quietly when the session has already expired', async () => {
+    apiMocks.session.mockResolvedValue(signedInSession);
+    apiMocks.logout.mockRejectedValue(
+      new ApiError('Authentication required', 401)
+    );
+    renderApp(makeClient());
+    const signOut = await screen.findByRole('button', {
+      name: 'Sign out ada@example.test',
+    });
+
+    fireEvent.click(signOut);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Flowboard' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reports a failed sign-in distinctly from a cancellation', async () => {
+    apiMocks.session.mockResolvedValue(signedOutSession);
+    window.history.replaceState({}, '', '/board?signin=failed');
+    renderApp(makeClient());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Sign-in failed/i
     );
     expect(window.location.search).toBe('');
   });
