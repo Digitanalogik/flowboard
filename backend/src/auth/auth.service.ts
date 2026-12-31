@@ -214,6 +214,14 @@ export class AuthService {
       ) {
         throw error;
       }
+      if (error instanceof OidcProviderError) {
+        // A 4xx from the token endpoint (replayed, expired or PKCE-mismatched
+        // code) is a failed sign-in; an unreachable or broken provider is an
+        // outage, not the user's fault.
+        throw error.kind === 'rejected'
+          ? new UnauthorizedException('Sign-in failed')
+          : new ServiceUnavailableException('Sign-in is not available');
+      }
       throw new UnauthorizedException('Sign-in failed');
     }
   }

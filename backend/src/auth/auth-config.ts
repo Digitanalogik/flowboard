@@ -19,6 +19,10 @@ export function validateAuthConfig(env: NodeJS.ProcessEnv = process.env): void {
       'PUBLIC_INTERNET_MODE=true requires AUTH_MODE=enforced; refusing to start with disabled auth on a public edge'
     );
   }
+  // The guard parses session settings per request, so a bad TTL or cookie name
+  // is validated here to refuse the boot instead of answering 500 on every
+  // protected route once traffic arrives.
+  parseSessionConfig(env);
 }
 
 export interface OidcConfig {
@@ -27,6 +31,7 @@ export interface OidcConfig {
   clientId: string;
   clientSecret?: string;
   redirectUri: string;
+  /** Reserved for RP-initiated logout; validated at boot, not consumed yet. */
   postLogoutRedirectUri?: string;
   scopes: string;
   roleClaim: string;

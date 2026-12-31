@@ -20,7 +20,10 @@ import {
   redactHeaders,
   setStructuredLogSink,
 } from '../../src/common/structured-logger';
-import { parseSessionConfig } from '../../src/auth/auth-config';
+import {
+  parseSessionConfig,
+  validateAuthConfig,
+} from '../../src/auth/auth-config';
 import { isSecureRequest } from '../../src/auth/cookies';
 import { createPkcePair } from '../../src/auth/pkce';
 import { validateReturnTo } from '../../src/auth/return-to';
@@ -51,6 +54,8 @@ interface MockIdp {
     entry: Omit<IssuedCode, 'codeChallenge'> & { codeChallenge: string }
   ): string;
   jwks(): { keys: Record<string, unknown>[] };
+  /** Makes the token endpoint answer 503 to simulate a provider outage. */
+  setTokenOutage(on: boolean): void;
   requests: { token: URLSearchParams[] };
 }
 
@@ -104,6 +109,7 @@ async function startMockIdp(): Promise<MockIdp> {
   const kid = 'integration-key-1';
   const codes = new Map<string, IssuedCode>();
   const requests: { token: URLSearchParams[] } = { token: [] };
+  let tokenOutage = false;
   let issuer = '';
 
   const server: Server = createServer(async (request, response) => {
@@ -125,6 +131,9 @@ async function startMockIdp(): Promise<MockIdp> {
       });
     }
     if (url.pathname === '/token' && request.method === 'POST') {
+      if (tokenOutage) {
+        return sendJson(response, 503, { error: 'temporarily_unavailable' });
+      }
       const params = new URLSearchParams(await readBody(request));
       requests.token.push(params);
       const code = params.get('code') ?? '';
@@ -188,6 +197,9 @@ async function startMockIdp(): Promise<MockIdp> {
       return code;
     },
     jwks: () => ({ keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }] }),
+    setTokenOutage: on => {
+      tokenOutage = on;
+    },
     requests,
   };
 }
@@ -530,6 +542,27 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     expect(
       (await call(callbackPath, { cookie: `fb_auth_tx=${replay.tx}` })).status
     ).toBe(401);
+  });
+
+  it('reports a provider outage during the code exchange as 503, not 401', async () => {
+    const login = await beginLogin();
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims: { sub: 'user-outage', roles: ['member'] },
+    });
+    idp.setTokenOutage(true);
+    try {
+      const response = await call(
+        `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+        { cookie: `fb_auth_tx=${login.tx}` }
+      );
+      expect(response.status).toBe(503);
+      const body = (await response.json()) as { message?: string };
+      expect(body.message).toBe('Sign-in is not available');
+    } finally {
+      idp.setTokenOutage(false);
+    }
   });
 
   it('requires the session-bound CSRF token on mutating requests', async () => {
@@ -897,6 +930,22 @@ describe('BL-49 auth primitives (unit)', () => {
     );
     expect(() =>
       parseSessionConfig({ SESSION_COOKIE_NAME: 'bad name; path=/' })
+    ).toThrow(/Invalid SESSION_COOKIE_NAME/);
+  });
+
+  it('refuses to boot when the session configuration is invalid', () => {
+    expect(() => validateAuthConfig({})).not.toThrow();
+    expect(() =>
+      validateAuthConfig({
+        AUTH_MODE: 'disabled_trusted_lan',
+        PUBLIC_INTERNET_MODE: 'true',
+      })
+    ).toThrow(/PUBLIC_INTERNET_MODE=true requires AUTH_MODE=enforced/);
+    expect(() =>
+      validateAuthConfig({ AUTH_MODE: 'enforced', SESSION_TTL_SEC: 'soon' })
+    ).toThrow(/Invalid SESSION_TTL_SEC/);
+    expect(() =>
+      validateAuthConfig({ SESSION_COOKIE_NAME: 'bad name; path=/' })
     ).toThrow(/Invalid SESSION_COOKIE_NAME/);
   });
 });

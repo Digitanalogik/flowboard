@@ -78,6 +78,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:3000/api/auth/callback}
+      # Reserved for a future RP-initiated logout; validated at boot, unused.
       OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI:-}
       OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
       OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-roles}

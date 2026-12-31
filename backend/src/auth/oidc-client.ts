@@ -1,7 +1,22 @@
 import type { OidcConfig } from './auth-config';
 import type { JwkKey } from './jwt';
 
-export class OidcProviderError extends Error {}
+/**
+ * `rejected` means the provider answered the token exchange with a 4xx (for
+ * example `invalid_grant` for a replayed, expired or PKCE-mismatched code):
+ * a failed sign-in. `provider` covers outages, transport failures and metadata
+ * problems, which surface as `503` because the user did nothing wrong.
+ */
+export type OidcProviderErrorKind = 'provider' | 'rejected';
+
+export class OidcProviderError extends Error {
+  constructor(
+    message: string,
+    readonly kind: OidcProviderErrorKind = 'provider'
+  ) {
+    super(message);
+  }
+}
 
 export interface OidcDiscovery {
   issuer: string;
@@ -96,7 +111,12 @@ export class OidcClient {
       throw new OidcProviderError('Token endpoint request failed');
     }
     if (!response.ok) {
-      throw new OidcProviderError('Token endpoint rejected the exchange');
+      throw new OidcProviderError(
+        'Token endpoint rejected the exchange',
+        response.status >= 400 && response.status < 500
+          ? 'rejected'
+          : 'provider'
+      );
     }
     const body: unknown = await response.json().catch(() => null);
     const idToken =
