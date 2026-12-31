@@ -1,22 +1,52 @@
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
   IsUUID,
   Length,
+  Matches,
   MaxLength,
   Min,
+  Validate,
   ValidateIf,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
 } from 'class-validator';
 import { AssigneeResponseDto } from '../assignees/assignees.dto';
 import { Task, TaskPriority } from '../database/entities';
 import { ErrorResponseDto, ResourceDto } from '../responses.dto';
 import { WorkflowStateResponseDto } from '../states/states.dto';
+
+const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+function isCalendarDate(value: string): boolean {
+  const [y, m, d] = value.split('-').map(Number);
+  // PostgreSQL has no year zero, and Date.UTC() maps 0-99 to 1900-1999, so
+  // set the full year explicitly instead.
+  if (y === 0) return false;
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, m - 1, d);
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+@ValidatorConstraint({ name: 'isCalendarDate', async: false })
+class IsCalendarDateConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return typeof value === 'string' && isCalendarDate(value);
+  }
+
+  defaultMessage(): string {
+    return '$property must be a valid calendar date (YYYY-MM-DD)';
+  }
+}
 
 @ApiSchema({ additionalProperties: false })
 export class CreateTaskDto {
@@ -33,12 +63,12 @@ export class CreateTaskDto {
   description?: string;
 
   @ApiProperty({ format: 'uuid' })
-  @IsUUID('4')
+  @IsUUID()
   stateId: string;
 
   @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID()
   assigneeId?: string | null;
 
   @ApiProperty({ enum: TaskPriority, enumName: 'TaskPriority' })
@@ -47,43 +77,45 @@ export class CreateTaskDto {
 
   @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @Matches(ISO_DATE)
+  @Validate(IsCalendarDateConstraint)
   dueDate?: string | null;
 }
 
 @ApiSchema({ additionalProperties: false })
 export class UpdateTaskDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 200 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Length(1, 200)
   title?: string;
 
   @ApiPropertyOptional({ maxLength: 20_000 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MaxLength(20_000)
   description?: string;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @ValidateIf((_, value) => value !== undefined)
-  @IsUUID('4')
+  @IsUUID()
   stateId?: string;
 
   @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID()
   assigneeId?: string | null;
 
   @ApiPropertyOptional({ enum: TaskPriority, enumName: 'TaskPriority' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(TaskPriority)
   priority?: TaskPriority;
 
   @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @Matches(ISO_DATE)
+  @Validate(IsCalendarDateConstraint)
   dueDate?: string | null;
 
   @ApiPropertyOptional({ type: 'integer', minimum: 1 })
@@ -96,11 +128,17 @@ export class UpdateTaskDto {
 @ApiSchema({ additionalProperties: false })
 export class MoveTaskDto {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID('4')
+  @IsUUID()
   stateId: string;
 
   @ApiProperty({ type: 'integer', minimum: 0 })
-  @Type(() => Number)
+  @Transform(({ value }) =>
+    typeof value === 'string' &&
+    value.trim() !== '' &&
+    /^\d+$/.test(value.trim())
+      ? Number(value.trim())
+      : value
+  )
   @IsInt()
   @Min(0)
   targetIndex: number;
@@ -109,7 +147,7 @@ export class MoveTaskDto {
 export class TaskQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID()
   stateId?: string;
 
   @ApiPropertyOptional({ description: 'Assignee UUID or unassigned' })

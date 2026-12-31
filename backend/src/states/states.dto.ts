@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   Length,
+  ValidateIf,
 } from 'class-validator';
 import { WorkflowState } from '../database/entities';
 import { ResourceDto } from '../responses.dto';
@@ -28,14 +29,14 @@ export class CreateStateDto {
 @ApiSchema({ additionalProperties: false })
 export class UpdateStateDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 100 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Length(1, 100)
   name?: string;
 
   @ApiPropertyOptional({ description: 'Hex color' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsHexColor()
   color?: string;
 }
@@ -50,7 +51,7 @@ export class ReorderStatesDto {
   })
   @IsArray()
   @ArrayNotEmpty()
-  @IsUUID('4', { each: true })
+  @IsUUID(undefined, { each: true })
   stateIds: string[];
 }
 
@@ -58,7 +59,7 @@ export class ReorderStatesDto {
 export class DeleteStateDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID()
   moveTasksToStateId?: string;
 }
 

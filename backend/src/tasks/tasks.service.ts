@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { Brackets, DataSource, EntityManager, Repository } from 'typeorm';
 import {
   lockAllWorkflowStates,
@@ -52,12 +53,11 @@ export class TasksService {
       qb.andWhere('task.state_id = :stateId', { stateId: query.stateId });
     if (query.assigneeId === 'unassigned')
       qb.andWhere('task.assignee_id IS NULL');
-    else if (query.assigneeId) {
-      if (
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-          query.assigneeId
-        )
-      ) {
+    else if (query.assigneeId !== undefined) {
+      // class-validator's isUUID() is the same predicate behind @IsUUID() and
+      // shares ParseUUIDPipe's default "all" acceptance, so an empty filter
+      // value is rejected rather than silently skipping the filter.
+      if (!isUUID(query.assigneeId)) {
         throw new BadRequestException(
           'assigneeId must be a UUID or unassigned'
         );
@@ -165,6 +165,9 @@ export class TasksService {
         extraStateIds,
         dtoAssigneeId ?? undefined
       );
+      if (task.archived_at !== null) {
+        throw new BadRequestException('Archived tasks cannot be updated');
+      }
       const targetStateId = dtoStateId ?? task.state_id;
       if (!lockedStateIds.has(targetStateId)) {
         throw new BadRequestException('Workflow state does not exist');

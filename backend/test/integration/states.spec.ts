@@ -17,6 +17,15 @@ import type {
 
 const SEEDED_NAMES = ['ToDo', 'In Progress', 'Testing', 'Done'];
 
+interface RawStateRow {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+  is_completion_state: boolean;
+  updated_at: Date;
+}
+
 describe('States endpoints (BL-37 HTTP resource matrix)', () => {
   let harness: ResourceHarness;
   let app: INestApplication;
@@ -219,6 +228,34 @@ describe('States endpoints (BL-37 HTTP resource matrix)', () => {
     );
     expect(unknownField.status).toBe(400);
     expect(JSON.stringify(unknownField.body.message)).toContain('nope');
+  });
+
+  it('PATCH /api/states/:id rejects explicit null name and color with 400 and leaves the row unchanged (BL-30 / AUD-25)', async () => {
+    const state = await seedState(app, {
+      name: uniqueName('NullGuard'),
+      color: '#123456',
+    });
+    const before = await harness.query<RawStateRow>(
+      'SELECT id, name, color, position, is_completion_state, updated_at FROM workflow_states WHERE id = $1',
+      [state.id]
+    );
+    expect(before).toHaveLength(1);
+
+    for (const payload of [{ name: null }, { color: null }]) {
+      const response = await requestJson<ApiErrorBody>(
+        app,
+        'PATCH',
+        `/api/states/${state.id}`,
+        payload
+      );
+      expect(response.status).toBe(400);
+      expect(response.body.statusCode).toBe(400);
+      const after = await harness.query<RawStateRow>(
+        'SELECT id, name, color, position, is_completion_state, updated_at FROM workflow_states WHERE id = $1',
+        [state.id]
+      );
+      expect(after).toEqual(before);
+    }
   });
 
   it('DELETE /api/states/:id removes an empty state and renumbers the remainder', async () => {
