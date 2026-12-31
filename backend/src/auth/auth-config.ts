@@ -22,7 +22,19 @@ export function validateAuthConfig(env: NodeJS.ProcessEnv = process.env): void {
   // The guard parses session settings per request, so a bad TTL or cookie name
   // is validated here to refuse the boot instead of answering 500 on every
   // protected route once traffic arrives.
-  parseSessionConfig(env);
+  const session = parseSessionConfig(env);
+  // A malformed OIDC URL would otherwise surface as a 500 on the first sign-in
+  // attempt, long after the pod reported ready: the provider configuration is
+  // parsed (and its URLs validated) at boot for that reason.
+  parseOidcConfig(env);
+  // A session cookie minted on a public edge must never be readable over plain
+  // HTTP, and no proxy hop is trusted to signal TLS reliably enough to rely on
+  // the request scheme alone (the shipped Nginx sits behind an Ingress).
+  if (publicInternet && !session.forceSecure) {
+    throw new Error(
+      'PUBLIC_INTERNET_MODE=true requires AUTH_COOKIE_SECURE=true so the session cookie is never sent over plain HTTP'
+    );
+  }
 }
 
 export interface OidcConfig {
@@ -61,8 +73,8 @@ function csv(raw: string | undefined, fallback: string[]): string[] {
     .filter(Boolean);
 }
 
-function csvLower(raw: string | undefined): string[] {
-  return csv(raw, []).map(value => value.toLowerCase());
+function csvLower(raw: string | undefined, fallback: string[] = []): string[] {
+  return csv(raw, fallback).map(value => value.toLowerCase());
 }
 
 /**
@@ -74,16 +86,18 @@ function csvLower(raw: string | undefined): string[] {
 export function parseOidcConfig(
   env: NodeJS.ProcessEnv = process.env
 ): OidcConfig | null {
+  const postLogoutRedirectUri = env.OIDC_POST_LOGOUT_REDIRECT_URI?.trim();
+  if (postLogoutRedirectUri) {
+    // Validated even while sign-in is unconfigured: the key is documented as
+    // "validated at boot", so a typo must fail the boot either way.
+    assertAbsoluteUrl('OIDC_POST_LOGOUT_REDIRECT_URI', postLogoutRedirectUri);
+  }
   const issuer = env.OIDC_ISSUER?.trim();
   const clientId = env.OIDC_CLIENT_ID?.trim();
   const redirectUri = env.OIDC_REDIRECT_URI?.trim();
   if (!issuer || !clientId || !redirectUri) return null;
   assertAbsoluteUrl('OIDC_ISSUER', issuer);
   assertAbsoluteUrl('OIDC_REDIRECT_URI', redirectUri);
-  const postLogoutRedirectUri = env.OIDC_POST_LOGOUT_REDIRECT_URI?.trim();
-  if (postLogoutRedirectUri) {
-    assertAbsoluteUrl('OIDC_POST_LOGOUT_REDIRECT_URI', postLogoutRedirectUri);
-  }
   return {
     issuer: issuer.replace(/\/+$/, ''),
     clientId,
@@ -92,8 +106,14 @@ export function parseOidcConfig(
     postLogoutRedirectUri,
     scopes: env.OIDC_SCOPES?.trim() || 'openid profile email',
     roleClaim: env.OIDC_ROLE_CLAIM?.trim() || 'roles',
-    adminRoles: csv(env.OIDC_ADMIN_ROLES, ['admin', 'flowboard-admin']),
-    memberRoles: csv(env.OIDC_MEMBER_ROLES, ['member', 'flowboard-member']),
+    // Role names are compared against lower-cased claim values, so the
+    // configured names are lower-cased too: `OIDC_ADMIN_ROLES=Flowboard-Admins`
+    // otherwise silently matched nothing and demoted real admins to viewers.
+    adminRoles: csvLower(env.OIDC_ADMIN_ROLES, ['admin', 'flowboard-admin']),
+    memberRoles: csvLower(env.OIDC_MEMBER_ROLES, [
+      'member',
+      'flowboard-member',
+    ]),
     adminEmails: csvLower(env.OIDC_ADMIN_EMAILS),
     memberEmails: csvLower(env.OIDC_MEMBER_EMAILS),
   };

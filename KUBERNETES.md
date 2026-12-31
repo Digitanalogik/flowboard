@@ -8,7 +8,7 @@ http://10.15.10.4:30080
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary (`AUD-29`):** Flowboard currently has no authentication or authorization. Every client that can reach the NodePort can create, change, archive, and permanently delete data. Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27` OIDC/session AuthN & default-deny RBAC guard, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
+> **Security boundary (`AUD-29`):** the shipped ConfigMap keeps `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`) and the default-deny `RequestPrincipal` guard (`BL-48`) are delivered in code, but Kubernetes sign-in is **not wired yet** — the backend NetworkPolicy allows only DNS and the database, and no manifest reads `OIDC_CLIENT_SECRET` from a Secret (tracked as the follow-up below). Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until that follow-up lands and Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
 
 ## Runtime and trust-boundary contract
 
@@ -249,8 +249,27 @@ those requests and static assets. Only `/api/health/live` and
 `/api/health/ready` bypass the guard. `/api/health` consumes reads. An app
 429 carries `Retry-After` and `X-Request-Id`. In-memory counters reset on
 restart and require the single backend replica with `Recreate`. Provision
-shared storage before scale-out. BL-27 adds a separate budget when it
-introduces authentication endpoints.
+shared storage before scale-out.
+
+The sign-in endpoints carry a third, tighter budget (`THROTTLE_AUTH_LIMIT=30`
+per `THROTTLE_AUTH_TTL_SEC=60` by default) keyed on the same per-client IP, so
+a credential-stuffing burst cannot exhaust the board's read or write allowance
+for everyone behind one NAT address.
+
+| Tier | Paths | Request limit | Window in seconds |
+| --- | --- | --- | --- |
+| Auth | `/api/auth/*` | `THROTTLE_AUTH_LIMIT=30` | `THROTTLE_AUTH_TTL_SEC=60` |
+
+### Kubernetes sign-in is a follow-up
+
+`AUTH_MODE=enforced` needs two things no manifest provides yet: backend egress
+to the OIDC provider (the NetworkPolicy currently allows only DNS and the
+database) and `OIDC_CLIENT_SECRET` delivered from a Secret — the ConfigMap
+deliberately carries only the non-secret provider identity. Until that slice
+lands, the cluster keeps `AUTH_MODE=disabled_trusted_lan` and relies on the
+NodePort firewall. The public-ingress overlay pins `AUTH_COOKIE_SECURE=true`
+so the session cookie can never be sent over plain HTTP once sign-in is
+enabled there.
 
 ### Controller prerequisites
 
@@ -271,8 +290,12 @@ Require NetworkPolicy enforcement and no additional frontend allow policies.
 - Preserve the original source address at the listener. Replace inbound XFF with
   the observed client address (`use-forwarded-headers: "false"`, no untrusted
   real-IP or PROXY protocol input). Frontend Nginx appends the ingress Pod IP.
-  Redirect and terminate TLS at ingress. Nginx forwards its internal HTTP scheme,
-  so the app must not infer the browser scheme from it.
+  Redirect and terminate TLS at ingress. The frontend Nginx forwards the
+  ingress `X-Forwarded-Proto` when it is present and falls back to its own
+  scheme, and this overlay forces `AUTH_COOKIE_SECURE=true`, so the session
+  cookie is `Secure` without relying on that hop alone. With
+  `PUBLIC_INTERNET_MODE=true` the backend refuses to boot unless
+  `AUTH_COOKIE_SECURE=true`.
 - The edge forwards at most `256k` bodies. It uses `limit-rpm: "600"` per
   client per controller replica. Community [rate limiting](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/#rate-limiting)
   computes burst from `limit-burst-multiplier: "1"`, regardless of the

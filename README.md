@@ -6,11 +6,11 @@ Flowboard is a compact, production-shaped Kanban work-management application. It
 
 Read the [evidence register](docs/AUDIT_REPORT.md) and [wave delivery plan](docs/ROADMAP_BACKLOG.md) before selecting work. The [worktree workflow](docs/WORKTREE_WORKFLOW.md) defines the 4 concurrent tracks (`WS-1`–`WS-4`), two-tier review lifecycle, isolated runtime slots, and mandatory independent review. [AGENTS.md](AGENTS.md) lists non-negotiable architectural invariants.
 
-**State of this snapshot.** Waves 0–1 are delivered — see the `Delivered` table in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) — so partial `PATCH` edits, ordering and locking, keyboard drag, drop-lane geometry, and mobile control labels now behave as the product rules below describe. What is still open sits in that file's Wave 2–4 tables and includes: no server-side archive pagination, no live multi-client sync, and **no authentication** (`AUD-29`). Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md).
+**State of this snapshot.** Waves 0–1 are delivered — see the `Delivered` table in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) — so partial `PATCH` edits, ordering and locking, keyboard drag, drop-lane geometry, and mobile control labels now behave as the product rules below describe. What is still open sits in that file's Wave 2–4 tables and includes: no server-side archive pagination, no live multi-client sync, and no scoped M2M API tokens or multi-workspace isolation — human OIDC session sign-in (`BL-49`, `AUD-29`) is delivered but opt-in through `AUTH_MODE=enforced`. Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md).
 
 ## Quick start
 
-Use Docker Engine with Compose v2 or newer. **Flowboard currently has no authentication (`AUD-29`)** and publishes the default frontend port on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) is completed.
+Use Docker Engine with Compose v2 or newer. Sign-in is opt-in: the default `AUTH_MODE=disabled_trusted_lan` serves the board to anyone who can reach the port, and the default frontend port is published on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN unless `AUTH_MODE=enforced` is configured against an OIDC provider **and** Wave 4's **Public-Internet Launch Gate** (`BL-42`) is completed.
 
 **Fresh installs only (`BL-33`):** no legacy `kanban`-era installation is supported — there are no `kanban-data` volumes, `kanban` / `kanban_app` databases, or PostgreSQL 17 data directories to upgrade. Wipe disposable state (`docker compose down -v`, or delete the StatefulSet PVCs) and let the committed migrations build a clean schema (`AUD-28`, `AUD-38`).
 
@@ -198,7 +198,7 @@ Every response carries an `X-Request-Id` (an inbound value is reused when valid,
 
 ## Current scope & strategic roadmap
 
-Today (`1.0.5`), Flowboard operates as a **single trusted-LAN workspace** without authentication, server-paginated archives, or live multi-client push. Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md); the [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages what is left:
+Today (`1.0.5`), Flowboard operates as a **single trusted-LAN workspace** by default — OIDC session sign-in is opt-in via `AUTH_MODE=enforced` — without server-paginated archives or live multi-client push. Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md); the [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages what is left:
 
 1. **Waves 0–1 (delivered):** verification harnesses (`BL-35`, `BL-38`, `BL-09`, `BL-39`), PostgreSQL partial-`PATCH` and ordering integrity (`BL-29`, `BL-07`), keyboard/drop-lane stability (`BL-31`, `BL-40`), and the fresh-install clean slate (`BL-33`).
 2. **Waves 2–3 (open):** modal focus trapping and confirm dialogs (`BL-16`), configurable completion columns (`BL-10`), the lazy manager query and deletion-impact counts (`BL-17`), the manager RTL/E2E suite (`BL-19`), scale benchmarks and cardinality limits (`BL-22`), paginated archives and 500+ task DOM optimization (`BL-21`, still waiting on a split), and viewport-locked columns (`BL-41`).

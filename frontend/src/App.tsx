@@ -96,6 +96,22 @@ function AppContent() {
     localStorage.setItem('flowboard-theme', theme);
   }, [theme]);
 
+  // BL-49: a sign-in the user cancelled at the provider returns here with a
+  // marker instead of a dead-end JSON error page. Explain it once and remove
+  // the marker so a reload does not repeat the message.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('signin') !== 'cancelled') return;
+    url.searchParams.delete('signin');
+    window.history.replaceState(
+      {},
+      '',
+      `${url.pathname}${url.search}${url.hash}`
+    );
+    push('error', 'Sign-in was cancelled.');
+  }, [push]);
+
   // 401 from any request (board poll, mutation, refetch) clears cached board
   // data immediately and drops the UI back to the sign-in screen.
   useEffect(() => {
@@ -121,18 +137,22 @@ function AppContent() {
     try {
       await api.logout();
     } catch {
-      // The session may already be revoked; local state is cleared either way.
-    } finally {
-      queryClient.setQueryData<SessionInfo>(['session'], {
-        authenticated: false,
-        mode: 'enforced',
-        principal: null,
-      });
-      queryClient.removeQueries({
-        predicate: query => query.queryKey[0] !== 'session',
-      });
+      // A failed sign-out is not a sign-out: the session is still valid on the
+      // server, so a reload would find the user signed in again. Keep the UI
+      // signed in and say so instead of pretending the session ended.
+      push('error', 'Sign out failed. Check your connection and try again.');
       setSigningOut(false);
+      return;
     }
+    queryClient.setQueryData<SessionInfo>(['session'], {
+      authenticated: false,
+      mode: 'enforced',
+      principal: null,
+    });
+    queryClient.removeQueries({
+      predicate: query => query.queryKey[0] !== 'session',
+    });
+    setSigningOut(false);
   };
 
   const notify = (message: string, error = false) =>
@@ -142,7 +162,10 @@ function AppContent() {
     return <SignInScreen />;
   }
 
-  const principal = session?.authenticated ? session.principal : null;
+  const principal =
+    session?.mode === 'enforced' && session.authenticated
+      ? session.principal
+      : null;
   const signedInLabel = principal
     ? (principal.email ?? principal.actorId)
     : undefined;
@@ -188,7 +211,7 @@ function AppContent() {
           </button>
           {signedInLabel !== undefined && (
             <>
-              <span className="muted" title={signedInLabel}>
+              <span className="muted session-identity" title={signedInLabel}>
                 {signedInLabel.length > 18
                   ? `${signedInLabel.slice(0, 17)}…`
                   : signedInLabel}

@@ -142,6 +142,60 @@ describe('App session UI (BL-49)', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('hides the identity and Sign out button in trusted-LAN mode', async () => {
+    apiMocks.session.mockResolvedValue({
+      authenticated: true,
+      mode: 'disabled_trusted_lan',
+      principal: {
+        actorId: 'local-trusted-lan',
+        actorType: 'human',
+        roles: ['viewer', 'member', 'admin'],
+        scopes: [],
+        workspaceId: 'default',
+      },
+    });
+    renderApp(makeClient());
+    expect(await screen.findByTestId('board-stub')).toBeInTheDocument();
+    // Auth is off: there is nobody to sign out, and the synthetic LAN actor id
+    // is not a user name to show in the header.
+    expect(
+      screen.queryByRole('button', { name: /sign out/i })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('local-trusted-lan')).not.toBeInTheDocument();
+  });
+
+  it('keeps the user signed in and reports the failure when sign-out fails', async () => {
+    apiMocks.session.mockResolvedValue(signedInSession);
+    apiMocks.logout.mockRejectedValue(new Error('Request failed (503)'));
+    const client = makeClient();
+    renderApp(client);
+    const signOut = await screen.findByRole('button', {
+      name: 'Sign out ada@example.test',
+    });
+
+    fireEvent.click(signOut);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Sign out failed/i
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Sign in to Flowboard' })
+    ).not.toBeInTheDocument();
+    expect(client.getQueryData<SessionInfo>(['session'])).toEqual(
+      signedInSession
+    );
+  });
+
+  it('explains a cancelled sign-in and strips the marker from the URL', async () => {
+    apiMocks.session.mockResolvedValue(signedOutSession);
+    window.history.replaceState({}, '', '/board?signin=cancelled');
+    renderApp(makeClient());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Sign-in was cancelled/i
+    );
+    expect(window.location.search).toBe('');
+  });
+
   it('drops to the sign-in screen and clears the cache on a 401 event', async () => {
     apiMocks.session.mockResolvedValue(signedInSession);
     const client = makeClient();

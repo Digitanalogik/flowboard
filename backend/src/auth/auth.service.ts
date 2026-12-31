@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -33,7 +34,7 @@ import {
   TRUSTED_LAN_PRINCIPAL,
   type RequestPrincipal,
 } from './request-principal';
-import { validateReturnTo } from './return-to';
+import { DEFAULT_RETURN_TO, validateReturnTo } from './return-to';
 import { mapRoles } from './roles';
 import { InMemorySessionStore } from './session-store';
 
@@ -54,6 +55,7 @@ const TX_COOKIE_MAX_AGE_SECONDS = 10 * 60;
 @Injectable()
 export class AuthService {
   private readonly clients = new Map<string, OidcClient>();
+  private readonly logger = new Logger(AuthService.name);
 
   constructor(private readonly sessions: InMemorySessionStore) {}
 
@@ -142,8 +144,11 @@ export class AuthService {
     state?: string;
     error?: string;
   }): Promise<RedirectResult> {
-    if (params.error !== undefined || !params.code || !params.state) {
-      throw new UnauthorizedException('Sign-in failed');
+    if (params.error !== undefined) {
+      return this.abortLogin(params);
+    }
+    if (!params.code || !params.state) {
+      throw this.loginFailure('callback_parameters_missing');
     }
     const sessionConfig = parseSessionConfig();
     const cookies = parseCookies(params.request.headers?.cookie);
@@ -152,8 +157,13 @@ export class AuthService {
       cookies[sessionConfig.txCookieName]
     );
     if (!pending) {
-      throw new UnauthorizedException('Sign-in failed');
+      throw this.loginFailure('state_invalid_or_replayed');
     }
+    // Signing in again revokes the session the browser arrived with, so an
+    // abandoned tab (or a second account on a shared machine) cannot keep an
+    // older session alive behind the new one.
+    const previousSessionId = cookies[sessionConfig.cookieName];
+    if (previousSessionId) this.sessions.deleteSession(previousSessionId);
     const config = this.oidcConfig();
     const client = this.client(config);
     try {
@@ -180,7 +190,7 @@ export class AuthService {
         ttlSeconds: sessionConfig.ttlSeconds,
       });
       const session = this.sessions.getSession(sessionId);
-      if (!session) throw new UnauthorizedException('Sign-in failed');
+      if (!session) throw this.loginFailure('session_not_persisted');
       const secure = isSecureRequest(params.request, sessionConfig.forceSecure);
       const base = {
         sameSite: 'Lax' as const,
@@ -214,16 +224,77 @@ export class AuthService {
       ) {
         throw error;
       }
+      if (error instanceof IdTokenError) {
+        throw this.loginFailure(`id_token_rejected: ${error.message}`);
+      }
       if (error instanceof OidcProviderError) {
         // A 4xx from the token endpoint (replayed, expired or PKCE-mismatched
-        // code) is a failed sign-in; an unreachable or broken provider is an
-        // outage, not the user's fault.
-        throw error.kind === 'rejected'
-          ? new UnauthorizedException('Sign-in failed')
-          : new ServiceUnavailableException('Sign-in is not available');
+        // code, or a wrong client secret) is a failed sign-in; an unreachable
+        // or broken provider is an outage, not the user's fault.
+        const status =
+          error.status === undefined ? '' : ` status=${error.status}`;
+        return error.kind === 'rejected'
+          ? this.rejectLoginFailure(`provider_rejected${status}`)
+          : this.rejectLoginServiceUnavailable(`provider_outage${status}`);
       }
-      throw new UnauthorizedException('Sign-in failed');
+      throw this.loginFailure('unexpected_error');
     }
+  }
+
+  /**
+   * The provider sent the browser back with `error` (the user pressed Cancel,
+   * consent was refused, …). Returning a JSON 401 page to a person is a dead
+   * end, so the browser goes back to the SPA with a marker the UI turns into a
+   * message, and the exhausted login transaction is cleared.
+   */
+  private abortLogin(params: {
+    request: AuthRequestLike;
+    state?: string;
+    error?: string;
+  }): RedirectResult {
+    const sessionConfig = parseSessionConfig();
+    const cookies = parseCookies(params.request.headers?.cookie);
+    const pending = params.state
+      ? this.sessions.consumeAuthorization(
+          params.state,
+          cookies[sessionConfig.txCookieName]
+        )
+      : undefined;
+    this.logger.warn(
+      `auth.login_aborted reason=provider_error error=${sanitizeReason(params.error)}`
+    );
+    return {
+      location: appendSignInMarker(pending?.returnTo ?? DEFAULT_RETURN_TO),
+      setCookies: [
+        clearCookie(sessionConfig.txCookieName, {
+          httpOnly: true,
+          path: '/api/auth',
+          sameSite: 'Lax',
+          secure: isSecureRequest(params.request, sessionConfig.forceSecure),
+        }),
+      ],
+    };
+  }
+
+  /**
+   * Logs a sanitized reason before answering `401`. Ops need to tell a wrong
+   * client secret or an unreachable JWKS apart from a user error, while the
+   * response body stays a generic message that never reveals which check
+   * failed. Tokens, codes and secrets are never logged.
+   */
+  private loginFailure(reason: string): UnauthorizedException {
+    this.logger.warn(`auth.login_failed reason=${reason}`);
+    return new UnauthorizedException('Sign-in failed');
+  }
+
+  private rejectLoginFailure(reason: string): never {
+    this.logger.warn(`auth.login_failed reason=${reason}`);
+    throw new UnauthorizedException('Sign-in failed');
+  }
+
+  private rejectLoginServiceUnavailable(reason: string): never {
+    this.logger.warn(`auth.login_unavailable reason=${reason}`);
+    throw new ServiceUnavailableException('Sign-in is not available');
   }
 
   /** Invalidates the session and clears the session and CSRF cookies. */
@@ -306,4 +377,26 @@ function toPrincipalDto(principal: RequestPrincipal): SessionPrincipalDto {
     workspaceId: principal.workspaceId,
     ...(principal.email === undefined ? {} : { email: principal.email }),
   };
+}
+
+/** Query parameter the SPA reads to explain an aborted sign-in. */
+export const SIGN_IN_MARKER = 'signin';
+export const SIGN_IN_CANCELLED = 'cancelled';
+
+/**
+ * Adds the abort marker to a validated same-origin path. `returnTo` is already
+ * restricted to `/…` by {@link validateReturnTo}, and the result is rebuilt
+ * from a parsed URL so no other origin can be introduced here.
+ */
+function appendSignInMarker(returnTo: string): string {
+  const url = new URL(returnTo, 'http://flowboard.invalid');
+  url.searchParams.set(SIGN_IN_MARKER, SIGN_IN_CANCELLED);
+  return `${url.pathname}${url.search}`;
+}
+
+/** `error` values come from the query string: keep them log-safe and short. */
+function sanitizeReason(value: string | undefined): string {
+  if (value === undefined) return 'unknown';
+  const cleaned = value.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64);
+  return cleaned === '' ? 'unknown' : cleaned;
 }

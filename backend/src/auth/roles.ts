@@ -27,6 +27,11 @@ export interface RoleMappingInput {
  * string or an array; `email`-based lists cover providers such as Google that
  * do not emit group claims in an ID token. Unknown identities default to the
  * read-only `viewer` role — never to a mutating role.
+ *
+ * Email lists are only honoured when the ID token asserts `email_verified`.
+ * An unverified address is attacker-controlled at self-service providers, so
+ * honouring it would let anyone who types an admin's address grant themselves
+ * `admin` (review finding on `BL-49`).
  */
 export function mapRoles({ claims, config }: RoleMappingInput): Role[] {
   const granted = claimValues(claims[config.roleClaim]).map(value =>
@@ -39,7 +44,9 @@ export function mapRoles({ claims, config }: RoleMappingInput): Role[] {
     return [...MEMBER_ROLES];
   }
   const email =
-    typeof claims.email === 'string' ? claims.email.toLowerCase() : undefined;
+    claims.email_verified === true && typeof claims.email === 'string'
+      ? claims.email.toLowerCase()
+      : undefined;
   if (email) {
     if (config.adminEmails.includes(email)) return [...ADMIN_ROLES];
     if (config.memberEmails.includes(email)) return [...MEMBER_ROLES];

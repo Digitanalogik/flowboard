@@ -12,7 +12,9 @@ export type OidcProviderErrorKind = 'provider' | 'rejected';
 export class OidcProviderError extends Error {
   constructor(
     message: string,
-    readonly kind: OidcProviderErrorKind = 'provider'
+    readonly kind: OidcProviderErrorKind = 'provider',
+    /** HTTP status from the provider, for sanitized operator logs only. */
+    readonly status?: number
   ) {
     super(message);
   }
@@ -58,6 +60,17 @@ export class OidcClient {
       `${this.config.issuer}/.well-known/openid-configuration`
     );
     const discovery = parseDiscovery(document);
+    // OIDC Discovery 1.0 §4.3: the document must describe the issuer it was
+    // fetched from. A mismatch means the metadata came from somewhere else, so
+    // the endpoints are not trusted for this provider.
+    if (
+      discovery.issuer.replace(/\/+$/, '') !==
+      this.config.issuer.replace(/\/+$/, '')
+    ) {
+      throw new OidcProviderError(
+        'OIDC discovery issuer does not match the configured issuer'
+      );
+    }
     this.discoveryCache = {
       value: discovery,
       expiresAt: this.clock.now() + DISCOVERY_TTL_MS,
@@ -115,7 +128,8 @@ export class OidcClient {
         'Token endpoint rejected the exchange',
         response.status >= 400 && response.status < 500
           ? 'rejected'
-          : 'provider'
+          : 'provider',
+        response.status
       );
     }
     const body: unknown = await response.json().catch(() => null);

@@ -1110,6 +1110,12 @@ label {
   .header-actions .button span {
     display: none;
   }
+  /* The signed-in identity is long (an email) and the Sign out button keeps its
+     accessible name through aria-label, so the label text leaves the row
+     instead of pushing the header wider than a 390px phone. */
+  .header-actions .session-identity {
+    display: none;
+  }
   .app-header nav a {
     padding: 0 9px;
   }

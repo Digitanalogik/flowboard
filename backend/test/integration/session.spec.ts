@@ -25,6 +25,7 @@ import {
   validateAuthConfig,
 } from '../../src/auth/auth-config';
 import { isSecureRequest } from '../../src/auth/cookies';
+import { OidcClient } from '../../src/auth/oidc-client';
 import { createPkcePair } from '../../src/auth/pkce';
 import { validateReturnTo } from '../../src/auth/return-to';
 import { mapRoles } from '../../src/auth/roles';
@@ -44,6 +45,8 @@ interface IssuedCode {
   claims: Record<string, unknown>;
   nonceOverride?: string;
   corruptSignature?: boolean;
+  /** Signs with a key the JWKS does not publish, under the published `kid`. */
+  foreignSignature?: boolean;
 }
 
 interface MockIdp {
@@ -102,6 +105,11 @@ async function startMockIdp(): Promise<MockIdp> {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
   }) as { publicKey: KeyObject; privateKey: KeyObject };
+  // A second keypair the JWKS never publishes: a token signed with it carries
+  // the published `kid`, so only the real cryptographic check can reject it.
+  const { privateKey: foreignPrivateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  }) as { privateKey: KeyObject };
   const publicJwk = publicKey.export({ format: 'jwk' }) as Record<
     string,
     unknown
@@ -169,7 +177,7 @@ async function startMockIdp(): Promise<MockIdp> {
           nonce: issued.nonceOverride ?? issued.nonce,
           ...claims,
         },
-        privateKey
+        issued.foreignSignature ? foreignPrivateKey : privateKey
       );
       return sendJson(response, 200, {
         token_type: 'Bearer',
@@ -218,10 +226,14 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     'OIDC_ROLE_CLAIM',
     'OIDC_ADMIN_ROLES',
     'OIDC_MEMBER_ROLES',
+    'THROTTLE_AUTH_LIMIT',
   ];
 
   beforeAll(async () => {
     idp = await startMockIdp();
+    // This suite signs in dozens of times from one address; the dedicated
+    // auth budget is asserted in throttler.integration.spec.ts instead.
+    process.env.THROTTLE_AUTH_LIMIT = '100000';
     process.env.AUTH_MODE = 'enforced';
     process.env.OIDC_ISSUER = idp.issuer;
     process.env.OIDC_CLIENT_ID = CLIENT_ID;
@@ -544,6 +556,136 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     ).toBe(401);
   });
 
+  /**
+   * Runs one callback with an ID token shaped by `entry` and returns the HTTP
+   * status. Every forgery the claim and signature checks exist for goes through
+   * here: a behaviour that is not refused below would ship untested.
+   */
+  async function callbackStatus(
+    entry: Partial<Omit<IssuedCode, 'codeChallenge' | 'nonce'>> & {
+      claims: Record<string, unknown>;
+    }
+  ): Promise<number> {
+    const login = await beginLogin();
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      ...entry,
+    });
+    const response = await call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}` }
+    );
+    return response.status;
+  }
+
+  it('rejects ID tokens with a bad signature, wrong issuer, wrong audience or wrong timing', async () => {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    // Signed by a key the JWKS does not publish, under the published `kid`:
+    // only the cryptographic check can tell this apart from a valid token.
+    expect(
+      await callbackStatus({
+        claims: { sub: 'forged-1', roles: ['admin'] },
+        foreignSignature: true,
+      })
+    ).toBe(401);
+    for (const [label, claims] of [
+      ['issuer', { iss: 'http://127.0.0.1:1/other-realm' }],
+      ['audience', { aud: 'some-other-client' }],
+      ['authorized party', { azp: 'some-other-client' }],
+      ['expired', { exp: nowSeconds - 3600 }],
+      ['issued in the future', { iat: nowSeconds + 3600 }],
+      ['missing subject', { sub: '' }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      expect([
+        label,
+        await callbackStatus({
+          claims: { sub: 'subject-1', roles: ['member'], ...claims },
+        }),
+      ]).toEqual([label, 401]);
+    }
+  });
+
+  it('revokes the previous session when the browser signs in again', async () => {
+    const first = await signIn({ sub: 'switch-1', roles: ['member'] });
+    const login = await beginLogin();
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims: { sub: 'switch-1', roles: ['member'] },
+    });
+    const second = await call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}; fb_session=${first.sessionId}` }
+    );
+    expect(second.status).toBe(302);
+    expect(cookieValues(second).fb_session).not.toBe(first.sessionId);
+    const staleSession = (await (
+      await call('/api/auth/session', { cookie: first.cookie })
+    ).json()) as { authenticated: boolean };
+    expect(staleSession.authenticated).toBe(false);
+    const stale = await call('/api/states', {
+      method: 'POST',
+      cookie: first.cookie,
+      csrf: first.csrf,
+      body: { name: 'Stale session write', color: '#123456' },
+    });
+    expect(stale.status).toBe(401);
+  });
+
+  it('ignores an unverified email for role mapping and accepts mixed-case role names', async () => {
+    const previousEmails = process.env.OIDC_ADMIN_EMAILS;
+    const previousRoles = process.env.OIDC_ADMIN_ROLES;
+    process.env.OIDC_ADMIN_EMAILS = 'admin@example.com';
+    process.env.OIDC_ADMIN_ROLES = 'Flowboard-Admins';
+    try {
+      const unverified = await signIn({
+        sub: 'email-1',
+        email: 'admin@example.com',
+        email_verified: false,
+      });
+      const unverifiedSession = (await (
+        await call('/api/auth/session', { cookie: unverified.cookie })
+      ).json()) as { principal: { roles: string[] } };
+      expect(unverifiedSession.principal.roles).toEqual(['viewer']);
+
+      const verified = await signIn({
+        sub: 'email-2',
+        email: 'admin@example.com',
+        email_verified: true,
+      });
+      const verifiedSession = (await (
+        await call('/api/auth/session', { cookie: verified.cookie })
+      ).json()) as { principal: { roles: string[] } };
+      expect(verifiedSession.principal.roles).toContain('admin');
+
+      const groupAdmin = await signIn({
+        sub: 'group-1',
+        roles: ['Flowboard-Admins'],
+      });
+      const groupSession = (await (
+        await call('/api/auth/session', { cookie: groupAdmin.cookie })
+      ).json()) as { principal: { roles: string[] } };
+      expect(groupSession.principal.roles).toContain('admin');
+    } finally {
+      if (previousEmails === undefined) delete process.env.OIDC_ADMIN_EMAILS;
+      else process.env.OIDC_ADMIN_EMAILS = previousEmails;
+      if (previousRoles === undefined) delete process.env.OIDC_ADMIN_ROLES;
+      else process.env.OIDC_ADMIN_ROLES = previousRoles;
+    }
+  });
+
+  it('sends a cancelled sign-in back to the SPA instead of a JSON error page', async () => {
+    const login = await beginLogin('/archive');
+    const response = await call(
+      `/api/auth/callback?error=access_denied&state=${encodeURIComponent(login.state)}`,
+      { cookie: `fb_auth_tx=${login.tx}` }
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/archive?signin=cancelled');
+    expect(response.headers.getSetCookie().join(';')).toContain('fb_auth_tx=');
+  });
+
   it('reports a provider outage during the code exchange as 503, not 401', async () => {
     const login = await beginLogin();
     const code = idp.issue({
@@ -854,11 +996,27 @@ describe('BL-49 auth primitives (unit)', () => {
       mapRoles({ claims: { roles: ['viewer', 'member'] }, config })
     ).toEqual(['viewer', 'member']);
     expect(
-      mapRoles({ claims: { email: 'STAFF@example.test' }, config })
+      mapRoles({
+        claims: { email: 'STAFF@example.test', email_verified: true },
+        config,
+      })
     ).toEqual(['viewer', 'member']);
     expect(
-      mapRoles({ claims: { email: 'boss@example.test' }, config })
+      mapRoles({
+        claims: { email: 'boss@example.test', email_verified: true },
+        config,
+      })
     ).toEqual(['viewer', 'member', 'admin']);
+    // An unverified address grants nothing, however it is spelled.
+    expect(
+      mapRoles({ claims: { email: 'boss@example.test' }, config })
+    ).toEqual(['viewer']);
+    expect(
+      mapRoles({
+        claims: { email: 'boss@example.test', email_verified: 'true' },
+        config,
+      })
+    ).toEqual(['viewer']);
   });
 
   it('rejects unsigned and symmetric ID token algorithms', () => {
@@ -919,6 +1077,57 @@ describe('BL-49 auth primitives (unit)', () => {
     expect(isSecureRequest({ secure: false }, true)).toBe(true);
   });
 
+  it('expires a session after its TTL', () => {
+    const store = new InMemorySessionStore();
+    const start = Date.now();
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const sessionId = store.createSession({
+        actorId: 'ttl-1',
+        actorType: 'human',
+        roles: ['member'],
+        scopes: [],
+        workspaceId: 'default',
+        ttlSeconds: 60,
+      });
+      nowSpy.mockReturnValue(start + 59_000);
+      expect(store.getSession(sessionId)?.actorId).toBe('ttl-1');
+      nowSpy.mockReturnValue(start + 61_000);
+      expect(store.getSession(sessionId)).toBeUndefined();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('rejects a discovery document whose issuer differs from the configured one', async () => {
+    const client = new OidcClient(
+      {
+        issuer: 'http://issuer.test',
+        clientId: 'flowboard',
+        redirectUri: 'http://app.test/api/auth/callback',
+        scopes: 'openid',
+        roleClaim: 'roles',
+        adminRoles: [],
+        memberRoles: [],
+        adminEmails: [],
+        memberEmails: [],
+      },
+      async () =>
+        new Response(
+          JSON.stringify({
+            issuer: 'http://somewhere-else.test',
+            authorization_endpoint: 'http://somewhere-else.test/authorize',
+            token_endpoint: 'http://somewhere-else.test/token',
+            jwks_uri: 'http://somewhere-else.test/jwks',
+          }),
+          { status: 200 }
+        )
+    );
+    await expect(client.discovery()).rejects.toThrow(
+      /discovery issuer does not match/
+    );
+  });
+
   it('validates session cookie names and TTL bounds', () => {
     expect(parseSessionConfig({}).ttlSeconds).toBe(8 * 60 * 60);
     expect(parseSessionConfig({ SESSION_TTL_SEC: '120' }).ttlSeconds).toBe(120);
@@ -947,5 +1156,50 @@ describe('BL-49 auth primitives (unit)', () => {
     expect(() =>
       validateAuthConfig({ SESSION_COOKIE_NAME: 'bad name; path=/' })
     ).toThrow(/Invalid SESSION_COOKIE_NAME/);
+    // A public edge must force Secure session cookies.
+    expect(() =>
+      validateAuthConfig({
+        AUTH_MODE: 'enforced',
+        PUBLIC_INTERNET_MODE: 'true',
+        AUTH_COOKIE_SECURE: 'false',
+      })
+    ).toThrow(/AUTH_COOKIE_SECURE=true/);
+    expect(() =>
+      validateAuthConfig({
+        AUTH_MODE: 'enforced',
+        PUBLIC_INTERNET_MODE: 'true',
+        AUTH_COOKIE_SECURE: 'true',
+      })
+    ).not.toThrow();
+  });
+
+  it('refuses to boot on a malformed OIDC URL instead of failing at the first sign-in', () => {
+    const valid = {
+      AUTH_MODE: 'enforced',
+      OIDC_ISSUER: 'https://issuer.example',
+      OIDC_CLIENT_ID: 'flowboard',
+      OIDC_REDIRECT_URI: 'https://flowboard.example/api/auth/callback',
+    };
+    expect(() => validateAuthConfig(valid)).not.toThrow();
+    for (const [key, value] of [
+      ['OIDC_ISSUER', 'not-a-url'],
+      ['OIDC_REDIRECT_URI', 'ftp://flowboard.example/callback'],
+    ] as Array<[string, string]>) {
+      let message = 'did not throw';
+      try {
+        validateAuthConfig({ ...valid, [key]: value });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect([key, message]).toEqual([
+        key,
+        expect.stringContaining(`Invalid ${key}`),
+      ]);
+    }
+    // The reserved post-logout target is documented as validated at boot, even
+    // while sign-in itself is not configured.
+    expect(() =>
+      validateAuthConfig({ OIDC_POST_LOGOUT_REDIRECT_URI: 'not-a-url' })
+    ).toThrow(/Invalid OIDC_POST_LOGOUT_REDIRECT_URI/);
   });
 });
