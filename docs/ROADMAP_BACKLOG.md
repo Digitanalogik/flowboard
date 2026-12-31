@@ -2,7 +2,7 @@
 
 **Register state · 2026-12-31 · rolled up through `be7331b` (packages at `1.0.5`).** The original plan was written at baseline `75ca639`.
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). The next trusted-LAN release is gated by the Wave 2 items still open (`BL-10`, `BL-16`, `BL-17`, `BL-19`) and the Wave 3 operations items. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices `BL-48`/`BL-49` remain open, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). The next trusted-LAN release is gated by the Wave 2 items still open (`BL-10`, `BL-17`, `BL-19`) and the Wave 3 operations items. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices `BL-48`/`BL-49` remain open, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -71,7 +71,6 @@ make verify                        # baseline must be green before the first edi
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-46 | P2 M            | WS-2   | BL-45 | -        | Reshape the roadmap register into a concise index with per-item playbooks under `docs/backlog/<BL-id>.md` and validator-enforced write-path reservations. |
 | BL-52 | P3 L            | WS-2   | BL-46 | -        | Local EC2-style dashboard to see worktrees and start, open, and retire agent sessions. **Split:** pending — design note and maintainer decision come first |
 
 ---
@@ -92,7 +91,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After               | Evidence       | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-16 | P1 M            | WS-3   | BL-08, BL-40        | AUD-15         | Trap and restore modal keyboard focus, size modals for `600px`-tall palmbooks, and replace blocking `window.confirm` calls with `ConfirmDialog`. |
 | BL-10 | P1 M            | WS-3   | BL-07, BL-16, BL-39 | AUD-09         | Allow teams to configure zero, one, or multiple completion workflow states via `isCompletionState` across state DTOs, OpenAPI, and `StateManager`. |
 | BL-17 | P2 M            | WS-3   | BL-10, BL-16        | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
 | BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
@@ -103,7 +101,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
-| BL-22 | P2 M            | WS-1   | BL-07, BL-23, BL-30, BL-37 | AUD-17, AUD-37         | Benchmark 1k–10k task boards on PostgreSQL 19 and enforce evidence-backed cardinality bounds symmetrically across state/task creation and reorder. |
+| BL-22 | P2 M            | WS-1   | BL-07, BL-10, BL-23, BL-30, BL-37 | AUD-17, AUD-37         | Benchmark 1k–10k task boards on PostgreSQL 19 and enforce evidence-backed cardinality bounds symmetrically across state/task creation and reorder. |
 | BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Paginate 10k+ archived tasks server-side and eliminate active-board assignee `<option>` DOM multiplication. **Split:** pending — split into archive pagination and board render optimization before coding |
 | BL-41 | P2 M            | WS-3   | BL-14, BL-16, BL-40        | AUD-41                 | Prototype and gate `100dvh` viewport-locked columns with sticky headers and per-column scrollbars against touch, keyboard, and palmbook DnD stability. |
 
@@ -158,6 +156,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-13 | DONE | Core | - | AUD-13 | `6e8ce22` merged: Sanitized `503` health/readiness responses and Swagger gated off in production unless `ENABLE_SWAGGER=true`. |
 | BL-14 | DONE | Core | - | AUD-11 | `541782c` merged: Responsive filter bar with zero document-level horizontal overflow on phone, palmbook, tablet, and desktop viewports. |
 | BL-15 | DONE | Core | - | AUD-12 | `c4cafec` merged: Overdue badges computed on viewer-local calendar dates via pure `isTaskOverdue`. |
+| BL-16 | DONE | Core | - | AUD-15 | `d20611a` merged: Modal keyboard focus trap and restoration, palmbook-sized dialogs, and an accessible `ConfirmDialog` (`role="alertdialog"`) replacing every blocking `window.confirm` call. |
 | BL-18 | DONE | Core | - | AUD-20 | `d1887d8` merged: `Board.tsx` decomposed into `useBoardFilters`, `useTaskMutations`, `useBoardDrag`, and `FilterBar`. |
 | BL-20 | DONE            | Core   | -     | AUD-21         | `4a642cb` added the root `Makefile` (`--env-file .env.example` decoupling tracked in `BL-35`).                                    |
 | BL-23 | DONE | Core | - | AUD-18 | `84c00dc` merged: `DELETE /api/states/:id` also accepts `moveTasksToStateId` as a query parameter for clients and proxies that strip `DELETE` bodies; conflicting query and body destinations or a malformed UUID return `400`.                |
@@ -176,4 +175,5 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-40 | DONE | Core | - | AUD-41, AUD-43, AUD-48 | `651f993` merged: Full-height drop lanes, accessible labels at all breakpoints, 24px targets, luminance-aware avatar contrast, `role="alert"` toasts, per-task pending locks. |
 | BL-42 | DONE | Core | - | AUD-29, AUD-37, AUD-39 | `567037f` merged the staging ingress overlay, explicit proxy trust and per-IP read/write limits. **Public access remains blocked** pending [live staging evidence and human security approval](https://github.com/Digitanalogik/flowboard/issues/24), BL-27 and adversarial 401/403/429 verification. |
 | BL-45 | DONE | Core | - | - | `21cc7f8` merged (branch `ws/document-distillation`): generated `docs/FACTS.md`, `scripts/check-doc-facts.mjs` and `make docs-check` wired into `make verify` and CI, present-tense living docs, and self-service `S`/`M` `Delivered` rollups. Follow-up `4fb8e70` (branch `ws/roadmap-sync-refinement`) split the `L` rows and made `make check-roadmap` fail on overlapping ready rows. |
+| BL-46 | DONE | Core | - | - | `9d55581` merged: Backlog playbooks moved to `docs/backlog/<BL-id>.md` with validator-enforced write-path reservations and a hardened `check-roadmap`. |
 | BL-47 | DONE | Core | - | AUD-14 | `be7331b` merged: entity metadata matches the migrated schema and `1710000001000-ActivePositionMetadata` registers the `tasks.active_position` expression, so the integration suite requires an empty schema diff after migration and after a full revert and reapply. |
