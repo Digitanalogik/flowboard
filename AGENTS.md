@@ -6,14 +6,14 @@ For deeper context, see:
 
 - **System & code map:** [`docs/KNOWLEDGE_MAP.md`](docs/KNOWLEDGE_MAP.md)
 - **Current state & known issues:** [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md)
-- **Prioritized waves, tracks & backlog:** [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)
+- **Prioritized waves, tracks & backlog index:** [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) (open item specs in [`docs/backlog/`](docs/backlog/))
 - **Parallel Git worktree & review workflow:** [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md)
 - **Product & local setup guide:** [`README.md`](README.md)
 - **Kubernetes deployment guide:** [`KUBERNETES.md`](KUBERNETES.md)
 - **Generated facts:** [`docs/FACTS.md`](docs/FACTS.md) (source size, test counts, routes, runtime, release tags)
 - **Documentation model:** [`docs/DOC_DISTILLATION.md`](docs/DOC_DISTILLATION.md) (layers, facts checker, rollout)
 
-**Read budget.** Start with this file and `docs/FACTS.md`. Open `docs/KNOWLEDGE_MAP.md` for the code you are about to touch, and open the registers (`docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md`) for the IDs you are working on — they are historical evidence and plan records, not a description of `main`.
+**Read budget.** Start with this file and `docs/FACTS.md`. Open `docs/KNOWLEDGE_MAP.md` for the code you are about to touch, open `docs/backlog/<BL-id>.md` for the slice you are implementing, and open the registers (`docs/AUDIT_REPORT.md`, `docs/ROADMAP_BACKLOG.md`) for the IDs you are working on — they are historical evidence and plan records, not a description of `main`.
 
 ---
 
@@ -53,7 +53,8 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 ├── docs/
 │   ├── KNOWLEDGE_MAP.md         # Architecture, DB schema, API, DnD, infra & Wave 4 seams
 │   ├── AUDIT_REPORT.md          # 48 findings (AUD-01..AUD-48) & empirical reproductions
-│   ├── ROADMAP_BACKLOG.md       # Wave 0..4 plan, 4 tracks (WS-1..WS-4) & ticket playbooks
+│   ├── ROADMAP_BACKLOG.md       # Wave 0..4 index, 4 tracks (WS-1..WS-4) & Delivered archive
+│   ├── backlog/                 # Per-item specs & write-path reservations for open BL-* IDs
 │   └── WORKTREE_WORKFLOW.md     # Git worktree playbook, two-tier lifecycle & review rules
 ├── backend/                     # [WS-1: src/** | WS-2: test/** & contract checks]
 │   ├── src/
@@ -202,10 +203,10 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 
 ## 6. Agent Workflow Guidelines
 
-1. **Before coding:** Inspect [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md), [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md), and [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md). Check open issues and PRs. Confirm the assigned track (`WS-1`–`WS-4`), owner, independent reviewer, base SHA, exact write set, lifecycle tier, and host port slot in the [workstream issue](.github/ISSUE_TEMPLATE/workstream.md).
+1. **Before coding:** Inspect [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md), [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md), `docs/backlog/<BL-id>.md`, and [`docs/WORKTREE_WORKFLOW.md`](docs/WORKTREE_WORKFLOW.md). Check open issues and PRs. Confirm the assigned track (`WS-1`–`WS-4`), owner, independent reviewer, base SHA, exact write set, lifecycle tier, and host port slot in the [workstream issue](.github/ISSUE_TEMPLATE/workstream.md).
 2. **Use isolated Git worktrees & isolated `node_modules`:** Never develop concurrently in the primary `main` checkout. Create `../Kanban-worktrees/<slug>` on branch `ws/<slug>`, run `make install` (`npm ci`, never symlinking `node_modules` across worktrees) and `make verify`, and follow the **Two-Tier Lifecycle** (Fast-Track combined Stage 1–3 note for eligible single-track `S` fixes; Full 8-Stage Lifecycle for `M`/`L`, migrations, OpenAPI contracts, DnD, Auth, and K8s).
 3. **Mandatory independent review on 100% of PRs:** Every slice—including trivial Fast-Track fixes—MUST be reviewed in a detached checkout by a human or fresh AI session other than the implementer. Attach the [PR review handoff](.github/pull_request_template.md) and renew review after any change or rebase.
-4. **Status bookkeeping (updated 2026-12-31):** Stay strictly inside your reserved write paths; only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`) in the **present tense**, without hand-typed counts (link [`docs/FACTS.md`](docs/FACTS.md) instead). A merging `S`/`M` slice moves **its own** row into the `Delivered` table of `docs/ROADMAP_BACKLOG.md` with the merge SHA and a one-line outcome; `AUDIT_REPORT.md` and `CHANGELOG.md` stay batched for wave/release checkpoints, as do wave-level rollups and `L` items. Run `make docs-check` after any documentation edit.
+4. **Status bookkeeping (updated 2026-12-31):** Stay strictly inside your reserved write paths (`## Write paths` in `docs/backlog/<BL-id>.md`); only one worktree may author a TypeORM migration at a time. Feature PRs update code, tests, and directly affected technical docs (`KNOWLEDGE_MAP.md`, `KUBERNETES.md`, `README.md`) in the **present tense**, without hand-typed counts (link [`docs/FACTS.md`](docs/FACTS.md) instead). A merging `S`/`M` slice moves **its own** row into the `Delivered` table of `docs/ROADMAP_BACKLOG.md` (in numeric `BL-*` ID order) with the merge SHA and a one-line outcome and **deletes its `docs/backlog/<BL-id>.md` spec file**; `AUDIT_REPORT.md` and `CHANGELOG.md` stay batched for wave/release checkpoints, as do wave-level rollups and `L` items. Run `make docs-check` after any documentation edit.
 5. **Test honestly:** Use `CI=1` plus the assigned `PLAYWRIGHT_PORT` (for example, `3100`) for Playwright, unique `COMPOSE_PROJECT_NAME` + `IMAGE_TAG` per worktree, and clearly distinguish mocked unit tests, stubbed-HTTP browser tests, real PostgreSQL 19 integration tests, and live container/K8s smoke checks.
 6. **`GO!` shortcut (commit & push):** Whenever the user says `GO!`, verify affected technical documentation reflects the current branch state, run `make check-roadmap` (and `make verify` when dependencies are available), stage only intended tracked/new files (never secrets or `.dump`/`.env` files), commit with a concise message, and push the current branch to `origin`. `GO!` never authorizes merging to `main` without independent review.
 7. **Antigravity (`agy`) terminal sandbox fallback:** Antigravity's OS sandbox blocks writes outside the active workspace plus `~/.ssh`, `.env`, external network (`git fetch`/`push`, `npm ci`), and `docker` sockets. Prefer running `agy` inside an already-bootstrapped worktree (`cd ../Kanban-worktrees/<slug> && agy`) or delegating via `Workspace: "share"` / `"branch"`. If **any** `git`, `worktree`, `.env`, `npm`, or `docker` command is blocked, **stop immediately** (never attempt workarounds), output the exact pre-filled host shell commands, and reference [`.agents/skills/worktree-ops/SKILL.md`](.agents/skills/worktree-ops/SKILL.md).

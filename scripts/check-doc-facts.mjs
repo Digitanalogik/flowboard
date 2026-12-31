@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkedDocs } from './check-roadmap.mjs';
+import { backlogSpecDocs, checkedDocs } from './check-roadmap.mjs';
 
 export const FACTS_FILE = 'docs/FACTS.md';
 export const FACTS_START = '<!-- facts:start -->';
@@ -259,7 +259,10 @@ function stripFencedCode(text) {
     .join('\n');
 }
 
-export function brokenLinks(root, docs = checkedDocs) {
+export function brokenLinks(
+  root,
+  docs = [...checkedDocs, ...backlogSpecDocs(root)]
+) {
   const issues = [];
   for (const doc of docs) {
     const lines = stripFencedCode(read(join(root, doc))).split('\n');
@@ -434,7 +437,7 @@ export function unmappedMergedBranches(root) {
 
 // Root markdown or tools/*.html that no checked document mentions.
 export function strayRootArtifacts(root) {
-  const corpus = [...checkedDocs, FACTS_FILE]
+  const corpus = [...checkedDocs, ...backlogSpecDocs(root), FACTS_FILE]
     .filter(doc => existsSync(join(root, doc)))
     .map(doc => read(join(root, doc)))
     .join('\n');
@@ -486,7 +489,10 @@ export function checkDocs(root, { strict = false } = {}) {
 
   errors.push(...releaseTagClaims(root, facts));
   errors.push(...inventoryClaims(root, facts));
-  for (const issue of brokenLinks(root, checkedDocs)) {
+  for (const issue of brokenLinks(root, [
+    ...checkedDocs,
+    ...backlogSpecDocs(root),
+  ])) {
     errors.push(`${issue.doc}:${issue.line} links to missing ${issue.target}`);
   }
 

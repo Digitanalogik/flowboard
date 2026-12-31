@@ -17,7 +17,7 @@ title: "[WS-][BL-] "
 - Coordinator confirmation, accountable owner, and implementing person/AI session
 - Independent reviewer (must differ from implementer) and any required human sign-off
 - Branch (`ws/<slug>`), worktree path, base SHA, host Compose/Playwright port slot, and shared locks (e.g. migration lock)
-- Exact exclusive write paths (source, tests, configs, and directly affected technical doc sections; this issue's own `Delivered` row in `docs/ROADMAP_BACKLOG.md` is in scope for `S`/`M`, while `AUDIT_REPORT.md` and `CHANGELOG.md` stay for batched wave rollups)
+- Exact exclusive write paths (mirroring `## Write paths` in `docs/backlog/<BL-id>.md`: source, tests, configs, and directly affected technical doc sections; moving this issue's own row to `Delivered` in `docs/ROADMAP_BACKLOG.md` in numeric `BL-*` ID order and deleting `docs/backlog/<BL-id>.md` are in scope for `S`/`M`, while `AUDIT_REPORT.md` and `CHANGELOG.md` stay for batched wave rollups)
 
 ## Handoff & status
 

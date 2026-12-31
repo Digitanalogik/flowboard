@@ -60,6 +60,16 @@ test('reports only relative links to missing files', t => {
   assert.deepEqual(brokenLinks(root, ['AGENTS.md']), [
     { doc: 'AGENTS.md', line: 2, target: 'docs/missing.md' },
   ]);
+
+  writeInto(
+    root,
+    'docs/backlog/BL-01.md',
+    ['See [ok](../exists.md).', 'See [gone](../nope.md).'].join('\n')
+  );
+  assert.deepEqual(brokenLinks(root, ['AGENTS.md', 'docs/backlog/BL-01.md']), [
+    { doc: 'AGENTS.md', line: 2, target: 'docs/missing.md' },
+    { doc: 'docs/backlog/BL-01.md', line: 2, target: '../nope.md' },
+  ]);
 });
 
 const sampleFacts = {
@@ -247,5 +257,15 @@ test('derives facts, writes the block, and detects drift', t => {
   assert.match(
     checkDocs(root).errors.join('\n'),
     /release tag mismatch: kustomize image tag is 1.0.5/
+  );
+
+  writeInto(
+    root,
+    'docs/backlog/BL-01.md',
+    'See [missing spec link](../nonexistent.md).\n'
+  );
+  assert.match(
+    checkDocs(root).errors.join('\n'),
+    /docs\/backlog\/BL-01\.md:1 links to missing \.\.\/nonexistent\.md/
   );
 });
