@@ -285,13 +285,22 @@ export function frontier(roadmap, root = defaultRoot) {
       blocked.push({ id: item.id, needs });
     }
   }
+  // Every open row that could be claimed on its own reserves its write paths,
+  // not only the ready ones: a collision found after a sibling slice merges
+  // costs an extra bookkeeping round, so it must fail while the spec is being
+  // written. Overlap is legal only when one row already serializes itself
+  // behind the other through `After`.
+  const reserving = open.filter(item => !isLarge(item.rank));
   const writes = new Map(
-    ready.map(item => [item.id, readItemWritePaths(root, item.id)])
+    reserving.map(item => [item.id, readItemWritePaths(root, item.id)])
   );
   const collisions = [];
   const ids = [...writes.keys()];
+  const serialized = (left, right) =>
+    depsOf(left).includes(right.id) || depsOf(right).includes(left.id);
   for (let i = 0; i < ids.length; i += 1) {
     for (let j = i + 1; j < ids.length; j += 1) {
+      if (serialized(items.get(ids[i]), items.get(ids[j]))) continue;
       for (const a of writes.get(ids[i])) {
         for (const b of writes.get(ids[j])) {
           if (overlaps(a, b)) {
@@ -381,7 +390,7 @@ export function validateRepo(root = defaultRoot) {
       assert.match(
         outcome,
         /`[0-9a-f]{7,40}`/,
-        `Missing merge SHA in DONE item ${id}`
+        `Missing commit SHA in DONE item ${id} (cite the merged branch head or the merge commit)`
       );
     } else {
       assert.match(
@@ -491,13 +500,15 @@ export function validateRepo(root = defaultRoot) {
       assert(rows.has(id), `Unknown reference ${id} in ${docPath}`);
     }
   }
-  // Ready rows must be file-disjoint: that is what lets several agents claim
-  // work from the frontier without stepping on each other.
+  // Open rows that could be claimed on their own must be file-disjoint: that
+  // is what lets several agents claim work from the frontier without stepping
+  // on each other, and it surfaces the conflict while the spec is written
+  // instead of after a sibling slice merges.
   const { collisions } = frontier(roadmap, root);
   assert.equal(
     collisions.length,
     0,
-    'Ready rows share write paths; serialize one behind the other with After: ' +
+    'Open rows share write paths; serialize one behind the other with After: ' +
       collisions.map(c => `${c.a} ~ ${c.b} (${c.path})`).join('; ')
   );
   return {

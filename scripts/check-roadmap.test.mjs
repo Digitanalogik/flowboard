@@ -343,7 +343,46 @@ test('rejects claimable rows that share a write path', t => {
   };
   assert.throws(
     () => runValidator(makeFixture(t, { roadmap, audit, specs })),
-    /Ready rows share write paths.*BL-01 ~ BL-02/
+    /Open rows share write paths.*BL-01 ~ BL-02/
+  );
+});
+
+test('reserves write paths for every open row, not only the ready ones', t => {
+  const audit = `${validAudit}| AUD-02 | Observed | second |\n| AUD-03 | Observed | third |\n`;
+  const roadmap = [
+    '| BL-01 | P0 M | WS-1 | - | AUD-01 | Ready task service change. |',
+    '| BL-02 | P0 M | WS-1 | BL-03 | AUD-02 | Blocked task service change. |',
+    '| BL-03 | P0 S | WS-1 | - | AUD-03 | Open prerequisite. |',
+  ].join('\n');
+  const specs = {
+    'BL-01': buildSpec({ writePaths: '`backend/src/tasks/tasks.service.ts`' }),
+    'BL-02': buildSpec({
+      dependsOn: '`BL-03`',
+      writePaths: '`backend/src/tasks/tasks.service.ts`',
+    }),
+    'BL-03': buildSpec({ writePaths: 'None.' }),
+  };
+  assert.throws(
+    () => runValidator(makeFixture(t, { roadmap, audit, specs })),
+    /Open rows share write paths.*BL-01 ~ BL-02/
+  );
+
+  const serialized = [
+    '| BL-01 | P0 M | WS-1 | - | AUD-01 | Ready task service change. |',
+    '| BL-02 | P0 M | WS-1 | BL-01, BL-03 | AUD-02 | Blocked task service change. |',
+    '| BL-03 | P0 S | WS-1 | - | AUD-03 | Open prerequisite. |',
+  ].join('\n');
+  const serializedSpecs = {
+    ...specs,
+    'BL-02': buildSpec({
+      dependsOn: '`BL-01`, `BL-03`',
+      writePaths: '`backend/src/tasks/tasks.service.ts`',
+    }),
+  };
+  assert.doesNotThrow(() =>
+    runValidator(
+      makeFixture(t, { roadmap: serialized, audit, specs: serializedSpecs })
+    )
   );
 });
 
@@ -376,12 +415,12 @@ test('requires L rows to declare a split and children to name their parent', t =
   );
 });
 
-test('requires DONE rows to carry a merge SHA and no dependencies', t => {
+test('requires DONE rows to carry a commit SHA and no dependencies', t => {
   const missingSha = String.raw`| BL-01 | DONE | Core | - | AUD-01 | merged without a commit |
 `;
   assert.throws(
     () => runValidator(makeFixture(t, { roadmap: missingSha })),
-    /Missing merge SHA in DONE item BL-01/
+    /Missing commit SHA in DONE item BL-01/
   );
 
   const withSha =
@@ -437,7 +476,7 @@ test('reads write paths from spec files rather than table cells', t => {
   });
   assert.throws(
     () => runValidator(collidingSpecs),
-    /Ready rows share write paths.*BL-01 ~ BL-02/
+    /Open rows share write paths.*BL-01 ~ BL-02/
   );
 });
 
