@@ -105,6 +105,47 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: backend-to-oidc
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: flowboard-backend
+      app.kubernetes.io/component: backend
+  policyTypes: ["Egress"]
+  egress:
+    # BL-53: OIDC discovery, JWKS and token exchange call the issuer over
+    # HTTPS. NetworkPolicy matches addresses, not hostnames, so this allows
+    # TCP/443 to public addresses only: cluster, private LAN, loopback,
+    # link-local and carrier-NAT ranges stay denied, and DNS to kube-dns is
+    # granted separately by allow-dns-egress. An issuer reachable only on a
+    # private address needs its ipBlock added in an overlay copy.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: "::/0"
+            except:
+              - fc00::/7
+              - fe80::/10
+              - "::1/128"
+      ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: database-from-backend
 spec:
   podSelector:

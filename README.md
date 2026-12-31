@@ -22,7 +22,7 @@ export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, with health at <http://localhost:8080/api/health>. The Compose stack runs the backend in production mode, so the OpenAPI 3.1 document (<http://localhost:8080/api/docs-json>) and Swagger UI (<http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets) return `404` by default (`BL-13`); export `ENABLE_SWAGGER=true` before `docker compose up --build` to serve both through the same-origin Nginx proxy (`BL-06`), and the backend URL also works directly.
+Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, with health at <http://localhost:8080/api/health>. The Compose stack runs the backend in production mode, so the OpenAPI 3.1 document (<http://localhost:8080/api/docs-json>) and Swagger UI (<http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets) return `404` by default (`BL-13`); export `ENABLE_SWAGGER=true` before `docker compose up --build` to serve both through the same-origin Nginx proxy (`BL-06`), and the backend URL also works directly. When `AUTH_MODE=enforced`, those documentation routes require a signed-in session and answer `401` to anonymous clients (`BL-53`).
 
 The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 
@@ -30,7 +30,7 @@ Stop the stack with `docker compose down`. The named `flowboard-data` volume pre
 
 ## Kubernetes / local LAN
 
-A security-hardened Kustomize deployment (`pod-security.kubernetes.io/enforce: restricted` + default-deny `NetworkPolicies`) is provided for the local kubeadm cluster. Its LAN overlay exposes only the Nginx frontend at `http://10.15.10.4:30080`, keeping NestJS and PostgreSQL internal.
+A security-hardened Kustomize deployment (`pod-security.kubernetes.io/enforce: restricted` + default-deny `NetworkPolicies`) is provided for the local kubeadm cluster. Its LAN overlay exposes only the Nginx frontend at `http://10.15.10.4:30080`, keeping NestJS and PostgreSQL internal. The base and LAN overlays keep `AUTH_MODE=disabled_trusted_lan`; the public-ingress overlay enforces OIDC sessions with `AUTH_MODE=enforced`, `PUBLIC_INTERNET_MODE=true` and `AUTH_COOKIE_SECURE=true`, reads `OIDC_CLIENT_SECRET` from the optional external `flowboard-oidc` Secret, and limits backend egress to DNS plus TCP/443 to the OIDC issuer (`BL-53`).
 
 See [`KUBERNETES.md`](KUBERNETES.md) for image building/import, Secret creation, dry-run validation, firewall rules, external smoke testing, and atomic backup/restore instructions.
 

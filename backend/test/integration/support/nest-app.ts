@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../../src/app.module';
+import { configureApp } from '../../../src/configure-app';
 
 export interface IntegrationHttpResponse<T> {
   status: number;
@@ -9,27 +10,21 @@ export interface IntegrationHttpResponse<T> {
 }
 
 /**
- * Boots the real `AppModule` with the same global prefix and validation
- * behavior as `src/main.ts`, bound to an ephemeral loopback port. Schema and
- * migrations remain the harness's responsibility; the app never synchronizes
- * or migrates (`synchronize: false`, `migrationsRun: false`).
- * `abortOnError: false` keeps initialization failures as thrown errors so
- * jest can run the spec's `afterAll` cleanup instead of Nest terminating the
- * worker process (which would leak the disposable database).
+ * Boots the real `AppModule` through `configureApp` — the same global prefix,
+ * validation pipe, security headers, request IDs and Swagger wiring as
+ * `src/main.ts` — bound to an ephemeral loopback port. Schema and migrations
+ * remain the harness's responsibility; the app never synchronizes or migrates
+ * (`synchronize: false`, `migrationsRun: false`). `abortOnError: false` keeps
+ * initialization failures as thrown errors so jest can run the spec's
+ * `afterAll` cleanup instead of Nest terminating the worker process (which
+ * would leak the disposable database).
  */
 export async function createIntegrationApp(): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule, {
     logger: false,
     abortOnError: false,
   });
-  app.setGlobalPrefix('api');
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    })
-  );
+  configureApp(app);
   await app.listen(0, '127.0.0.1');
   return app;
 }

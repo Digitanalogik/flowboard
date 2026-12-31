@@ -1,10 +1,46 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
-import { requestJson } from './support/nest-app';
+import { integrationAppUrl, requestJson } from './support/nest-app';
 import { startResourceHarness } from './support/harness';
 import type { ResourceHarness } from './support/harness';
-import { parseAuthMode, validateAuthConfig } from '../../src/auth/auth-config';
+import {
+  parseAuthMode,
+  parseSessionConfig,
+  validateAuthConfig,
+} from '../../src/auth/auth-config';
+import { InMemorySessionStore } from '../../src/auth/session-store';
+
+function restoreEnv(
+  key: 'NODE_ENV' | 'ENABLE_SWAGGER',
+  value: string | undefined
+): void {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+function authenticatedCookie(app: INestApplication): string {
+  const sessionId = app.get(InMemorySessionStore).createSession({
+    actorId: 'integration-user',
+    actorType: 'human',
+    roles: ['viewer', 'member'],
+    scopes: [],
+    workspaceId: 'default',
+    ttlSeconds: 3600,
+  });
+  const { cookieName } = parseSessionConfig();
+  return `${cookieName}=${encodeURIComponent(sessionId)}`;
+}
+
+function requestWithCookie(
+  app: INestApplication,
+  path: string,
+  cookie?: string
+): Promise<Response> {
+  return fetch(`${integrationAppUrl(app)}${path}`, {
+    headers: cookie === undefined ? undefined : { cookie },
+  });
+}
 
 // The integration suite runs with `--runInBand` (files sequential), so
 // mutating `process.env.AUTH_MODE` per describe is safe iff each describe
@@ -73,6 +109,110 @@ describe('BL-48 trusted-LAN escape hatch (AUTH_MODE=disabled_trusted_lan)', () =
   it('preserves trusted-LAN behavior without credentials (D1)', async () => {
     const response = await requestJson<void>(app, 'GET', '/api/states');
     expect(response.status).toBe(200);
+  });
+});
+
+describe('BL-53 authenticated API docs (AUTH_MODE=enforced, ENABLE_SWAGGER=true)', () => {
+  let harness: ResourceHarness;
+  let app: INestApplication;
+  let savedNodeEnv: string | undefined;
+  let savedEnableSwagger: string | undefined;
+
+  beforeAll(async () => {
+    savedNodeEnv = process.env.NODE_ENV;
+    savedEnableSwagger = process.env.ENABLE_SWAGGER;
+    process.env.AUTH_MODE = 'enforced';
+    process.env.NODE_ENV = 'production';
+    process.env.ENABLE_SWAGGER = 'true';
+    harness = await startResourceHarness();
+    app = harness.app;
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+    delete process.env.AUTH_MODE;
+    restoreEnv('NODE_ENV', savedNodeEnv);
+    restoreEnv('ENABLE_SWAGGER', savedEnableSwagger);
+  });
+
+  it('returns 401 to anonymous clients on /api/docs, docs assets and /api/docs-json', async () => {
+    for (const path of [
+      '/api/docs',
+      '/api/docs/',
+      '/api/docs/swagger-ui-init.js',
+      '/api/docs-json',
+    ]) {
+      const response = await requestWithCookie(app, path);
+      expect({ path, status: response.status }).toEqual({ path, status: 401 });
+    }
+    const unknown = await requestWithCookie(
+      app,
+      '/api/docs',
+      'fb_session=not-a-real-session'
+    );
+    expect(unknown.status).toBe(401);
+  });
+
+  it('keeps /api/health/live and /api/health/ready public at 200', async () => {
+    for (const path of ['/api/health/live', '/api/health/ready']) {
+      const response = await requestWithCookie(app, path);
+      expect({ path, status: response.status }).toEqual({ path, status: 200 });
+    }
+  });
+
+  it('serves /api/docs and /api/docs-json to an authenticated session', async () => {
+    const cookie = authenticatedCookie(app);
+    const ui = await requestWithCookie(app, '/api/docs', cookie);
+    expect(ui.status).toBe(200);
+
+    const documentResponse = await requestWithCookie(
+      app,
+      '/api/docs-json',
+      cookie
+    );
+    expect(documentResponse.status).toBe(200);
+    const document = (await documentResponse.json()) as { openapi: string };
+    expect(document.openapi).toMatch(/^3\.1\./);
+  });
+});
+
+describe('BL-53 docs stay hidden in production without ENABLE_SWAGGER', () => {
+  let harness: ResourceHarness;
+  let app: INestApplication;
+  let savedNodeEnv: string | undefined;
+  let savedEnableSwagger: string | undefined;
+
+  beforeAll(async () => {
+    savedNodeEnv = process.env.NODE_ENV;
+    savedEnableSwagger = process.env.ENABLE_SWAGGER;
+    process.env.AUTH_MODE = 'enforced';
+    process.env.NODE_ENV = 'production';
+    delete process.env.ENABLE_SWAGGER;
+    harness = await startResourceHarness();
+    app = harness.app;
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+    delete process.env.AUTH_MODE;
+    restoreEnv('NODE_ENV', savedNodeEnv);
+    restoreEnv('ENABLE_SWAGGER', savedEnableSwagger);
+  });
+
+  it('returns 404 for /api/docs and /api/docs-json with or without a session', async () => {
+    const cookie = authenticatedCookie(app);
+    for (const path of ['/api/docs', '/api/docs-json']) {
+      const anonymous = await requestWithCookie(app, path);
+      expect({ path, status: anonymous.status }).toEqual({
+        path,
+        status: 404,
+      });
+      const authenticated = await requestWithCookie(app, path, cookie);
+      expect({ path, status: authenticated.status }).toEqual({
+        path,
+        status: 404,
+      });
+    }
   });
 });
 

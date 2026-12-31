@@ -2,8 +2,16 @@ import { isIP } from 'node:net';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { parseAuthMode, parseSessionConfig } from './auth/auth-config';
+import { parseCookies } from './auth/cookies';
+import {
+  attachPrincipal,
+  type RequestPrincipal,
+} from './auth/request-principal';
+import { InMemorySessionStore } from './auth/session-store';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { RequestErrorCodeInterceptor } from './common/request-error-code.interceptor';
+import { setRequestActorId } from './common/request-context';
 import { REQUEST_ID_HEADER } from './common/structured-logger';
 
 export function parseTrustProxy(raw?: string): false | number | string[] {
@@ -32,6 +40,83 @@ export function parseTrustProxy(raw?: string): false | number | string[] {
     }
   }
   return proxies;
+}
+
+/** UI root plus the raw OpenAPI document routes `SwaggerModule.setup` mounts. */
+const SWAGGER_DOCUMENT_PATHS = new Set([
+  '/api/docs',
+  '/api/docs-json',
+  '/api/docs-yaml',
+]);
+
+/**
+ * Matches every route `SwaggerModule.setup('api/docs', ...)` registers: the UI
+ * (`/api/docs`, `/api/docs/`), its assets (`/api/docs/*`) and the raw documents
+ * (`/api/docs-json`, `/api/docs-yaml`). Express routing is case-insensitive, so
+ * the comparison is too.
+ */
+export function isSwaggerDocsPath(rawPath: string | undefined): boolean {
+  const path = (rawPath ?? '').toLowerCase();
+  const trimmed = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  return (
+    SWAGGER_DOCUMENT_PATHS.has(trimmed) || trimmed.startsWith('/api/docs/')
+  );
+}
+
+interface DocsGateRequest {
+  path?: string;
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+interface DocsGateResponse {
+  status(code: number): DocsGateResponse;
+  json(body: unknown): void;
+}
+
+type DocsGateNext = (error?: unknown) => void;
+
+/**
+ * BL-53: `SwaggerModule.setup` registers its routes directly on the HTTP
+ * adapter, so the Nest `AuthGuard` never sees them. Under `AUTH_MODE=enforced`
+ * this middleware requires the same session cookie the guard accepts before
+ * serving the Swagger UI, its assets or the raw OpenAPI documents, and attaches
+ * the resolved principal to the request for logging consistency. The
+ * `disabled_trusted_lan` mode keeps documentation anonymous for local use.
+ */
+function createSwaggerDocsGate(sessions: InMemorySessionStore) {
+  return (
+    request: DocsGateRequest,
+    response: DocsGateResponse,
+    next: DocsGateNext
+  ): void => {
+    if (!isSwaggerDocsPath(request.path)) {
+      next();
+      return;
+    }
+    const sessionConfig = parseSessionConfig();
+    const cookies = parseCookies(request.headers?.cookie as string | undefined);
+    const sessionId = cookies[sessionConfig.cookieName];
+    const session = sessionId ? sessions.getSession(sessionId) : undefined;
+    if (!session) {
+      response.status(401).json({
+        statusCode: 401,
+        message: 'Authentication required',
+        error: 'Unauthorized',
+      });
+      return;
+    }
+    const principal: RequestPrincipal = {
+      actorId: session.actorId,
+      actorType: session.actorType,
+      roles: session.roles,
+      scopes: session.scopes,
+      workspaceId: session.workspaceId,
+      ...(session.email === undefined ? {} : { email: session.email }),
+    };
+    attachPrincipal(request, principal);
+    setRequestActorId(principal.actorId);
+    next();
+  };
 }
 
 export function configureApp(app: INestApplication) {
@@ -86,6 +171,14 @@ export function configureApp(app: INestApplication) {
         .setOpenAPIVersion('3.1.0')
         .build()
     );
+    // BL-53: the Swagger routes bypass the Nest router, so gate them in front
+    // of the routes whenever enforced auth is active. The InMemorySessionStore
+    // is resolved eagerly so a missing provider fails the boot closed.
+    if (parseAuthMode(process.env.AUTH_MODE) === 'enforced') {
+      app.use(
+        createSwaggerDocsGate(app.get(InMemorySessionStore, { strict: false }))
+      );
+    }
     SwaggerModule.setup('api/docs', app, document);
   }
 }
