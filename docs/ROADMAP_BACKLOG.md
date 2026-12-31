@@ -1,6 +1,6 @@
 # Flowboard delivery plan
 
-**Register state · 2026-12-31 · rolled up through `10bcbe8` (packages at `1.0.4`).** The original plan was written at baseline `75ca639`.
+**Register state · 2026-12-31 · rolled up through `10bcbe8` (packages at `1.0.5`).** The original plan was written at baseline `75ca639`.
 
 **Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). The next trusted-LAN release is gated by the Wave 2 items still open (`BL-10`, `BL-16`, `BL-17`, `BL-19`) and the Wave 3 operations items. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices `BL-48`/`BL-49` remain open, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 

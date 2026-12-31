@@ -422,6 +422,8 @@ export function unmappedMergedBranches(root) {
     for (const match of line.matchAll(MERGED_WS_BRANCH)) {
       const branch = match[0].replace(/[.,;:)]+$/, '');
       if (/^ws\/bl-?\d/i.test(branch)) continue;
+      // Release branches are cut from main, not from a backlog row.
+      if (/^ws\/release-/i.test(branch)) continue;
       if (legacyMergedBranches.has(branch)) continue;
       if (delivered.includes(branch)) continue;
       found.add(branch);

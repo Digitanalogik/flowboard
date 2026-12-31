@@ -14,9 +14,9 @@ kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
 | Fact | Value |
 | --- | --- |
 | Runtime | Node `26` (.nvmrc); engines.node `>=26.0.0` backend, `>=26.0.0` frontend |
-| Package versions | `flowboard-backend` 1.0.4; `flowboard-frontend` 1.0.4 |
-| Compose image tag default | `1.0.4` |
-| Kustomize image tags | `1.0.4` |
+| Package versions | `flowboard-backend` 1.0.5; `flowboard-frontend` 1.0.5 |
+| Compose image tag default | `1.0.5` |
+| Kustomize image tags | `1.0.5` |
 | Production source | 49 files; 7,406 LOC |
 | Backend unit tests | 9 suites; 116 cases |
 | Backend integration tests | 7 suites; 76 cases |

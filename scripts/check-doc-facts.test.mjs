@@ -176,7 +176,11 @@ function makeMergedRepo(t, roadmap) {
   git(root, ['config', 'user.name', 'Test']);
   git(root, ['add', 'docs']);
   git(root, ['commit', '-q', '-m', 'base']);
-  for (const branch of ['ws/bl11-api-fix', 'ws/document-distillation']) {
+  for (const branch of [
+    'ws/bl11-api-fix',
+    'ws/document-distillation',
+    'ws/release-105',
+  ]) {
     git(root, ['checkout', '-q', '-b', branch]);
     writeInto(root, `${branch.split('/')[1]}.txt`, `${branch}\n`);
     git(root, ['add', '.']);

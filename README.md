@@ -76,7 +76,7 @@ Copy `.env.example` to `.env` (never commit `.env`). Compose recognizes:
 | `FRONTEND_PORT`    | `3000`                         | Host frontend port (use `127.0.0.1:3000` or slot ports locally)         |
 | `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated exact allowed browser origins                           |
 | `IMAGE_PREFIX`     | `localhost/digitanalogik`      | Application container image prefix                                      |
-| `IMAGE_TAG`        | `1.0.4`                        | Immutable release tag (override with `dev-*` for local builds)          |
+| `IMAGE_TAG`        | `1.0.5`                        | Immutable release tag (override with `dev-*` for local builds)          |
 
 On a fresh `flowboard-data` volume, Compose runs `kubernetes/base/scripts/init-database-roles.sh` once to create `DB_USER` (`flowboard_app`) with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` and grant it only `CONNECT` plus `USAGE, CREATE` on schema `public`. Existing volumes keep their current role and password (`DB_USER`/`DB_PASSWORD` remain compatible); see the credential transition and rollback procedure in [`KUBERNETES.md`](KUBERNETES.md#credential-transition-for-existing-installations).
 
@@ -198,7 +198,7 @@ Every response carries an `X-Request-Id` (an inbound value is reused when valid,
 
 ## Current scope & strategic roadmap
 
-Today (`1.0.4`), Flowboard operates as a **single trusted-LAN workspace** without authentication, server-paginated archives, or live multi-client push. Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md); the [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages what is left:
+Today (`1.0.5`), Flowboard operates as a **single trusted-LAN workspace** without authentication, server-paginated archives, or live multi-client push. Current size, test and release facts are generated in [`docs/FACTS.md`](docs/FACTS.md); the [delivery roadmap](docs/ROADMAP_BACKLOG.md) stages what is left:
 
 1. **Waves 0–1 (delivered):** verification harnesses (`BL-35`, `BL-38`, `BL-09`, `BL-39`), PostgreSQL partial-`PATCH` and ordering integrity (`BL-29`, `BL-07`), keyboard/drop-lane stability (`BL-31`, `BL-40`), and the fresh-install clean slate (`BL-33`).
 2. **Waves 2–3 (open):** modal focus trapping and confirm dialogs (`BL-16`), configurable completion columns (`BL-10`), the lazy manager query and deletion-impact counts (`BL-17`), the manager RTL/E2E suite (`BL-19`), paginated archives and 500+ task DOM optimization (`BL-21`, `BL-22`, both still waiting on a split), DELETE body fallback (`BL-23`), viewport-locked columns (`BL-41`), and schema-diff parity (`BL-47`).

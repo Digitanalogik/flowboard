@@ -1,7 +1,7 @@
 # Flowboard Knowledge Map
 
 > Living technical and architectural reference for the Flowboard Kanban repository. Generated size, test, route, and release-tag facts live in [`FACTS.md`](FACTS.md).
-> Last mapped: **2026-12-31** at `d1887d8` (packages `1.0.4`). This file describes `main`; the [evidence register](AUDIT_REPORT.md) and [delivery plan](ROADMAP_BACKLOG.md) are historical registers, not a description of the current tree.
+> Last mapped: **2026-12-31** for release `v1.0.5` (packages `1.0.5`). This file describes `main`; the [evidence register](AUDIT_REPORT.md) and [delivery plan](ROADMAP_BACKLOG.md) are historical registers, not a description of the current tree.
 
 ---
 
@@ -50,7 +50,7 @@ Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
 | `DB_SSL_REJECT_UNAUTHORIZED`                        | Backend            | `true`                                   | Only the literal `false` disables certificate verification — a local self-signed testing opt-out that is ignored unless `DB_SSL=true` (`BL-12`)           |
 | `DB_LOGGING`                                        | Backend            | `false`                                  | When `'true'`, enables TypeORM SQL query logging                                                                                                         |
 | `CORS_ORIGINS`                                      | Backend            | `http://localhost:3000`                  | Comma-separated exact allowed browser origins                                                                                                            |
-| `IMAGE_PREFIX` / `IMAGE_TAG`                        | Compose            | `localhost/digitanalogik` / `1.0.4`      | Container image prefix and immutable release tag (override `IMAGE_TAG=dev-*` locally)                                                                    |
+| `IMAGE_PREFIX` / `IMAGE_TAG`                        | Compose            | `localhost/digitanalogik` / `1.0.5`      | Container image prefix and immutable release tag (override `IMAGE_TAG=dev-*` locally)                                                                    |
 | `DB_EXPOSE_PORT` / `BACKEND_PORT` / `FRONTEND_PORT` | Compose            | `5432` / `8080` / `3000`                 | Host port mappings (bind `FRONTEND_PORT=127.0.0.1:3<N>00` per worktree slot)                                                                             |
 
 ---
