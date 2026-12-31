@@ -443,7 +443,7 @@ describe('Tasks endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${archivedTask.id}/archive`
     );
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     const archivedMove = await requestJson<ApiErrorBody>(
       app,
       'PATCH',
@@ -512,7 +512,7 @@ describe('Tasks endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${task.id}/archive`
     );
-    expect(archived.status).toBe(201);
+    expect(archived.status).toBe(200);
     expect(archived.body.archivedAt).not.toBeNull();
     expect(archived.body.version).toBe(2);
     expect((await tasksIn(state.id)).map(t => t.id)).not.toContain(task.id);
@@ -530,14 +530,14 @@ describe('Tasks endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${task.id}/archive`
     );
-    expect(archiveAgain.status).toBe(201);
+    expect(archiveAgain.status).toBe(200);
     expect(archiveAgain.body.version).toBe(2);
     const restored = await requestJson<TaskBody>(
       app,
       'POST',
       `/api/tasks/${task.id}/restore`
     );
-    expect(restored.status).toBe(201);
+    expect(restored.status).toBe(200);
     expect(restored.body.archivedAt).toBeNull();
     expect(restored.body.version).toBe(3);
     expect(restored.body.position).toBe(1);
@@ -546,7 +546,7 @@ describe('Tasks endpoints (BL-37 HTTP resource matrix)', () => {
       'POST',
       `/api/tasks/${task.id}/restore`
     );
-    expect(restoreAgain.status).toBe(201);
+    expect(restoreAgain.status).toBe(200);
     expect(restoreAgain.body.version).toBe(3);
     const missingArchive = await requestJson<ApiErrorBody>(
       app,
@@ -718,21 +718,121 @@ describe('Tasks endpoints (BL-37 HTTP resource matrix)', () => {
       '/api/tasks?priority=urgent'
     );
     expect(badPriority.status).toBe(400);
-    // Current contract coerces loosely (strict 'true'/'false' validation is BL-11).
-    const looseArchived = await requestJson<TaskBody[]>(
-      app,
-      'GET',
-      '/api/tasks?archived=maybe'
-    );
-    expect(looseArchived.status).toBe(200);
-    expect(looseArchived.body.every(task => task.archivedAt === null)).toBe(
-      true
-    );
     const unknownField = await requestJson<ApiErrorBody>(
       app,
       'GET',
       '/api/tasks?nope=1'
     );
     expect(unknownField.status).toBe(400);
+  });
+
+  it('GET /api/tasks?search= matches %, _, and \\ literally (BL-11)', async () => {
+    const state = await seedState(app, {
+      name: uniqueName('SearchState'),
+      color: '#111111',
+    });
+    const seed = (title: string, description?: string) =>
+      seedTask(app, {
+        title,
+        stateId: state.id,
+        priority: 'MEDIUM',
+        description,
+      });
+    const percent = await seed('100% discount');
+    const underscore = await seed('snake_case_name');
+    const backslash = await seed('back\\slash');
+    const plain = await seed('plain');
+    // Decoys that the unescaped wildcard semantics would also match.
+    const percentDecoy = await seed('1000 discount');
+    const underscoreDecoy = await seed('snakeXcase');
+    const descriptionHit = await seed('described', 'ratio 50%_done\\ok');
+
+    async function search(term: string): Promise<string[]> {
+      const response = await requestJson<TaskBody[]>(
+        app,
+        'GET',
+        `/api/tasks?stateId=${state.id}&search=${encodeURIComponent(term)}`
+      );
+      expect(response.status).toBe(200);
+      return response.body.map(task => task.id).sort();
+    }
+
+    expect(await search('100%')).toEqual([percent.id]);
+    expect(await search('snake_')).toEqual([underscore.id]);
+    expect(await search('back\\')).toEqual([backslash.id]);
+    expect(await search('50%_done\\ok')).toEqual([descriptionHit.id]);
+    expect(await search('%')).toEqual([percent.id, descriptionHit.id].sort());
+    expect(await search('_')).toEqual(
+      [underscore.id, descriptionHit.id].sort()
+    );
+    expect(await search('discount')).toEqual(
+      [percent.id, percentDecoy.id].sort()
+    );
+    expect(await search('PLAIN')).toEqual([plain.id]);
+    expect(await search('snakeX')).toEqual([underscoreDecoy.id]);
+  });
+
+  it('GET /api/tasks?archived= accepts only "true" or "false" (BL-11)', async () => {
+    const state = await seedState(app, {
+      name: uniqueName('ArchivedQuery'),
+      color: '#111111',
+    });
+    const active = await seedTask(app, {
+      title: uniqueName('Active'),
+      stateId: state.id,
+      priority: 'MEDIUM',
+    });
+    const toArchive = await seedTask(app, {
+      title: uniqueName('Archived'),
+      stateId: state.id,
+      priority: 'MEDIUM',
+    });
+    const archive = await requestJson<TaskBody>(
+      app,
+      'POST',
+      `/api/tasks/${toArchive.id}/archive`
+    );
+    expect(archive.status).toBe(200);
+    expect(archive.body.id).toBe(toArchive.id);
+    expect(archive.body.archivedAt).not.toBeNull();
+
+    const base = `/api/tasks?stateId=${state.id}`;
+    const invalid = [
+      'archived=wrong',
+      'archived=',
+      'archived=TRUE',
+      'archived=1',
+      'archived=true&archived=false',
+      'archived=true&archived=true',
+    ];
+    for (const query of invalid) {
+      const response = await requestJson<ApiErrorBody>(
+        app,
+        'GET',
+        `${base}&${query}`
+      );
+      expect({ query, status: response.status }).toEqual({
+        query,
+        status: 400,
+      });
+    }
+
+    const archivedOnly = await requestJson<TaskBody[]>(
+      app,
+      'GET',
+      `${base}&archived=true`
+    );
+    expect(archivedOnly.status).toBe(200);
+    expect(archivedOnly.body.map(task => task.id)).toEqual([toArchive.id]);
+    const activeExplicit = await requestJson<TaskBody[]>(
+      app,
+      'GET',
+      `${base}&archived=false`
+    );
+    expect(activeExplicit.status).toBe(200);
+    expect(activeExplicit.body.map(task => task.id)).toEqual([active.id]);
+    const omitted = await requestJson<TaskBody[]>(app, 'GET', base);
+    expect(omitted.status).toBe(200);
+    expect(omitted.body.map(task => task.id)).toEqual([active.id]);
   });
 });
