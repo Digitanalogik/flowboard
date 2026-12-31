@@ -394,6 +394,54 @@ label {
   color: var(--muted);
   font-size: 12px;
 }
+/* BL-41 adopted shell: from tablet width upward, and whenever the viewport is
+   at least 480px tall, the board is bounded by the 100dvh app shell, so every
+   column keeps a visible drop lane and each .task-list owns its own vertical
+   scrollbar. Phones and short landscape viewports keep the BL-40 page-scroll
+   posture. */
+@media (min-width: 768px) and (min-height: 480px) {
+  .app-shell:has(.board) {
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .route-content:has(> .board) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .board {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-x: scroll;
+    overscroll-behavior: contain;
+  }
+  .kanban-column {
+    max-height: 100%;
+    min-height: 0;
+  }
+  .column-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: 0 0 auto;
+    background: var(--surface-2);
+  }
+  .task-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  /* Cards keep their natural height inside the new scroll container instead
+     of shrinking to fit it. */
+  .task-list > * {
+    flex: 0 0 auto;
+  }
+}
 
 .task-card {
   background: var(--surface);
