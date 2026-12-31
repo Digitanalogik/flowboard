@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
@@ -13,6 +14,16 @@ import {
 } from 'class-validator';
 import { WorkflowState } from '../database/entities';
 import { ResourceDto } from '../responses.dto';
+
+/**
+ * BL-22 · Workspace column ceiling (`AUD-37`).
+ *
+ * Enforced on `POST /api/states` (`409`) and mirrored by `@ArrayMaxSize` on
+ * `ReorderStatesDto` (`400`), so a board that was created inside the limit can
+ * never become un-reorderable. The value is the widest board measured by the
+ * `scale-benchmark` integration spec; widen it only with fresh measurements.
+ */
+export const MAX_WORKFLOW_STATES = 50;
 
 @ApiSchema({ additionalProperties: false })
 export class CreateStateDto {
@@ -65,10 +76,12 @@ export class ReorderStatesDto {
     type: 'array',
     items: { type: 'string', format: 'uuid' },
     minItems: 1,
+    maxItems: MAX_WORKFLOW_STATES,
     uniqueItems: true,
   })
   @IsArray()
   @ArrayNotEmpty()
+  @ArrayMaxSize(MAX_WORKFLOW_STATES)
   @IsUUID(undefined, { each: true })
   stateIds: string[];
 }

@@ -175,6 +175,23 @@ function setup(seed: Task[] = []) {
 
       if (
         normalized.startsWith(
+          'SELECT count(*)::integer AS "count", COALESCE(MAX("position") + 1, 0)::integer AS "next_position" FROM "tasks"'
+        )
+      ) {
+        const stateId = String(params?.[0] ?? '').toLowerCase();
+        const active = rows.filter(
+          item =>
+            item.stateId.toLowerCase() === stateId && item.archivedAt === null
+        );
+        const next =
+          active.length === 0
+            ? 0
+            : Math.max(...active.map(item => item.position)) + 1;
+        return [{ count: active.length, next_position: next }];
+      }
+
+      if (
+        normalized.startsWith(
           'SELECT COALESCE(MAX("position") + 1, 0)::integer AS "next_position" FROM "tasks"'
         )
       ) {

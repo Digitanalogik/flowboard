@@ -32,6 +32,18 @@ interface LockedTaskRow {
 
 const MAX_STATE_LOCK_RETRIES = 5;
 
+/**
+ * BL-22 · Active-task ceiling per column (`AUD-17`, `AUD-37`).
+ *
+ * The bound is only enforceable race-free against the lock every task write
+ * already takes on its target `workflow_states` row (`FOR NO KEY UPDATE`), so
+ * it is scoped per column rather than per workspace: a workspace-wide total
+ * would need `lockAllWorkflowStates` on every create. `MAX_ACTIVE_TASKS_PER_COLUMN`
+ * times the `MAX_WORKFLOW_STATES` column ceiling caps a workspace at 50,000
+ * active tasks, which covers the widest board the scale benchmark measures.
+ */
+export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
+
 @Injectable()
 export class TasksService {
   constructor(
@@ -117,7 +129,15 @@ export class TasksService {
       if (assigneeId) {
         await this.lockAssigneeExists(manager, assigneeId);
       }
-      const position = await this.nextActivePosition(manager, stateId);
+      const { activeCount, nextPosition: position } = await this.columnCapacity(
+        manager,
+        stateId
+      );
+      if (activeCount >= MAX_ACTIVE_TASKS_PER_COLUMN) {
+        throw new ConflictException(
+          `A workflow state cannot hold more than ${MAX_ACTIVE_TASKS_PER_COLUMN} active tasks`
+        );
+      }
       const inserted = (await manager.query(
         `INSERT INTO "tasks" (
            "title",
@@ -225,6 +245,7 @@ export class TasksService {
       }
 
       if (stateChanged) {
+        await this.assertColumnCapacity(manager, targetStateId);
         const position = await this.nextActivePosition(manager, targetStateId);
         params.push(position);
         setClauses.push(`"position" = $${params.length}`);
@@ -276,6 +297,9 @@ export class TasksService {
       }
 
       const sourceStateId = task.state_id;
+      if (sourceStateId !== destinationStateId) {
+        await this.assertColumnCapacity(manager, destinationStateId);
+      }
       const destinationNeighbors = (await manager.query(
         `SELECT "id", "position"
          FROM "tasks"
@@ -407,6 +431,7 @@ export class TasksService {
           : orderedStates[0].id;
       }
 
+      await this.assertColumnCapacity(manager, targetStateId);
       const position = await this.nextActivePosition(manager, targetStateId);
       await manager.query(
         `UPDATE "tasks"
@@ -534,6 +559,39 @@ export class TasksService {
       [stateId]
     )) as Array<{ next_position: number }>;
     return Number(rows[0]?.next_position ?? 0);
+  }
+
+  /**
+   * BL-22: reads the active-task count and the next position of a column in a
+   * single statement, inside the caller's existing `workflow_states` row lock.
+   */
+  private async columnCapacity(
+    manager: EntityManager,
+    stateId: string
+  ): Promise<{ activeCount: number; nextPosition: number }> {
+    const rows = (await manager.query(
+      `SELECT count(*)::integer AS "count",
+              COALESCE(MAX("position") + 1, 0)::integer AS "next_position"
+       FROM "tasks"
+       WHERE "state_id" = $1 AND "archived_at" IS NULL`,
+      [stateId]
+    )) as Array<{ count: number; next_position: number }>;
+    return {
+      activeCount: Number(rows[0]?.count ?? 0),
+      nextPosition: Number(rows[0]?.next_position ?? 0),
+    };
+  }
+
+  private async assertColumnCapacity(
+    manager: EntityManager,
+    stateId: string
+  ): Promise<void> {
+    const { activeCount } = await this.columnCapacity(manager, stateId);
+    if (activeCount >= MAX_ACTIVE_TASKS_PER_COLUMN) {
+      throw new ConflictException(
+        `A workflow state cannot hold more than ${MAX_ACTIVE_TASKS_PER_COLUMN} active tasks`
+      );
+    }
   }
 
   private async renumber(
