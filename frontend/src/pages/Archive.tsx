@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, Search, Trash2 } from 'lucide-react';
 import { api } from '../api';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import type { Task } from '../types';
 
 export function ArchivePage({
   notify,
@@ -13,6 +15,7 @@ export function ArchivePage({
   const [pendingTaskIds, setPendingTaskIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const markPending = (id: string, pending: boolean) => {
     setPendingTaskIds(current => {
       const next = new Set(current);
@@ -141,13 +144,9 @@ export function ArchivePage({
               </button>
               <button
                 className="button danger"
-                onClick={() =>
-                  !pendingTaskIds.has(task.id) &&
-                  window.confirm(
-                    `Permanently delete “${task.title}”? This cannot be undone.`
-                  ) &&
-                  remove.mutate(task.id)
-                }
+                onClick={() => {
+                  if (!pendingTaskIds.has(task.id)) setDeleteTarget(task);
+                }}
                 disabled={pendingTaskIds.has(task.id)}
               >
                 <Trash2 size={17} />
@@ -157,6 +156,25 @@ export function ArchivePage({
           </article>
         ))}
       </div>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete archived task"
+        message={
+          deleteTarget
+            ? `Permanently delete “${deleteTarget.title}”? This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete forever"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (!pendingTaskIds.has(target.id)) remove.mutate(target.id);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </main>
   );
 }

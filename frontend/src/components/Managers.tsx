@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import type { Assignee, Task, WorkflowState } from '../types';
+import { ConfirmDialog } from './ConfirmDialog';
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Operation failed';
@@ -65,6 +66,10 @@ export function AssigneeManager({
   });
   const [name, setName] = useState('');
   const [color, setColor] = useState('#6366f1');
+  const [pendingDelete, setPendingDelete] = useState<{
+    person: Assignee;
+    count: number;
+  } | null>(null);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['assignees'] }),
@@ -146,12 +151,7 @@ export function AssigneeManager({
               const count = tasks.filter(
                 task => task.assigneeId === person.id
               ).length;
-              if (
-                window.confirm(
-                  `Delete ${person.name}? ${count} assigned task${count === 1 ? '' : 's'} will become Unassigned.`
-                )
-              )
-                remove.mutate(person.id);
+              setPendingDelete({ person, count });
             }}
           />
         ))}
@@ -159,6 +159,25 @@ export function AssigneeManager({
           <div className="empty-state compact">No assignees yet.</div>
         )}
       </div>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete assignee"
+        message={
+          pendingDelete
+            ? `Delete ${pendingDelete.person.name}? ${pendingDelete.count} assigned task${pendingDelete.count === 1 ? '' : 's'} will become Unassigned.`
+            : ''
+        }
+        confirmLabel="Delete assignee"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const target = pendingDelete;
+          setPendingDelete(null);
+          remove.mutate(target.person.id);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
@@ -245,6 +264,7 @@ export function StateManager({
   const [color, setColor] = useState('#f59e0b');
   const [deleting, setDeleting] = useState<WorkflowState | null>(null);
   const [destination, setDestination] = useState('');
+  const [emptyDelete, setEmptyDelete] = useState<WorkflowState | null>(null);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['states'] }),
@@ -307,8 +327,9 @@ export function StateManager({
     if (activeCount > 0) {
       setDeleting(state);
       setDestination(states.find(item => item.id !== state.id)?.id ?? '');
-    } else if (window.confirm(`Delete the empty “${state.name}” state?`))
-      remove.mutate({ id: state.id });
+    } else {
+      setEmptyDelete(state);
+    }
   }
   function move(index: number, delta: number) {
     const ids = states.map(state => state.id);
@@ -402,6 +423,23 @@ export function StateManager({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={emptyDelete !== null}
+        title="Delete workflow state"
+        message={
+          emptyDelete ? `Delete the empty “${emptyDelete.name}” state?` : ''
+        }
+        confirmLabel="Delete state"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          if (!emptyDelete) return;
+          const target = emptyDelete;
+          setEmptyDelete(null);
+          remove.mutate({ id: target.id });
+        }}
+        onCancel={() => setEmptyDelete(null)}
+      />
     </div>
   );
 }

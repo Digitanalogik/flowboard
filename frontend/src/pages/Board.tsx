@@ -120,6 +120,7 @@ export function Board({
           className="board"
           aria-label="Kanban board"
           aria-busy={drag.busy}
+          tabIndex={-1}
         >
           {shownStates.map(state => (
             <KanbanColumn
@@ -153,6 +154,10 @@ export function Board({
           title={editor.task ? 'Edit task' : 'Create task'}
           onClose={closeEditor}
           wide
+          // Archiving a task removes its card and moving it to another column
+          // mounts a new card, so the trigger can be gone on close. Fall back to
+          // the board region instead of losing focus to <body>.
+          restoreFocusFallbackRef={drag.boardRef}
         >
           {editor.task ? (
             <TaskForm
@@ -169,11 +174,7 @@ export function Board({
               onConflictDetected={mutations.handleConflictDetected}
               onArchive={async () => {
                 const taskId = editor.task?.id;
-                if (
-                  taskId &&
-                  window.confirm('Archive this task? You can restore it later.')
-                )
-                  await mutations.archiveTask(taskId);
+                if (taskId) await mutations.archiveTask(taskId);
               }}
               onDelete={async () => {
                 const taskId = editor.task?.id;
