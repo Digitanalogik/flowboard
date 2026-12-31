@@ -17,6 +17,13 @@ import type {
 } from './support/harness';
 
 describe('Assignees endpoints (BL-37 HTTP resource matrix)', () => {
+  interface RawAssigneeRow {
+    id: string;
+    name: string;
+    avatar_color: string;
+    updated_at: Date;
+  }
+
   let harness: ResourceHarness;
   let app: INestApplication;
 
@@ -157,6 +164,34 @@ describe('Assignees endpoints (BL-37 HTTP resource matrix)', () => {
       { avatarColor: 'not-a-color' }
     );
     expect(badColor.status).toBe(400);
+  });
+
+  it('PATCH /api/assignees/:id rejects explicit null name and avatarColor with 400 and leaves the row unchanged (BL-30 / AUD-25)', async () => {
+    const assignee = await seedAssignee(app, {
+      name: uniqueName('NullGuard'),
+      avatarColor: '#123456',
+    });
+    const before = await harness.query<RawAssigneeRow>(
+      'SELECT id, name, avatar_color, updated_at FROM assignees WHERE id = $1',
+      [assignee.id]
+    );
+    expect(before).toHaveLength(1);
+
+    for (const payload of [{ name: null }, { avatarColor: null }]) {
+      const response = await requestJson<ApiErrorBody>(
+        app,
+        'PATCH',
+        `/api/assignees/${assignee.id}`,
+        payload
+      );
+      expect(response.status).toBe(400);
+      expect(response.body.statusCode).toBe(400);
+      const after = await harness.query<RawAssigneeRow>(
+        'SELECT id, name, avatar_color, updated_at FROM assignees WHERE id = $1',
+        [assignee.id]
+      );
+      expect(after).toEqual(before);
+    }
   });
 
   it('DELETE /api/assignees/:id nulls task assignees and bumps versions', async () => {

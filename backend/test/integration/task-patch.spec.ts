@@ -9,6 +9,7 @@ import {
   DisposableDatabase,
 } from './support/database';
 import { createIntegrationApp, requestJson } from './support/nest-app';
+import { uniqueName } from './support/harness';
 
 interface WorkflowStateBody {
   id: string;
@@ -1031,6 +1032,530 @@ describe('Targeted partial PATCH & relation persistence (BL-29 / AUD-24, AUD-31)
     expect(sessionBRetry.body.description).toBe('Session B Description');
     expect(sessionBRetry.body.version).toBe(3);
 
+    await assertActiveTaskContiguity(integrationDataSource);
+  });
+
+  it('rejects explicit null on non-nullable task PATCH fields and leaves the row byte-identical (BL-30 / AUD-25)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Null rejection task',
+        description: 'Must survive rejected PATCHes',
+        stateId: stateA.id,
+        priority: 'MEDIUM',
+        dueDate: '2026-11-05',
+      }
+    );
+    expect(created.status).toBe(201);
+    const before = await readRawTask(created.body.id);
+
+    const cases: Array<{ payload: Record<string, unknown>; field: string }> = [
+      { payload: { title: null }, field: 'title' },
+      { payload: { description: null }, field: 'description' },
+      { payload: { priority: null }, field: 'priority' },
+      { payload: { stateId: null }, field: 'stateId' },
+    ];
+    for (const { payload, field } of cases) {
+      const response = await requestJson<{
+        statusCode: number;
+        message: unknown;
+      }>(runningApp, 'PATCH', `/api/tasks/${created.body.id}`, payload);
+      expect(response.status).toBe(400);
+      expect(response.body.statusCode).toBe(400);
+      expect(JSON.stringify(response.body.message)).toContain(field);
+      expect(await readRawTask(created.body.id)).toEqual(before);
+    }
+  });
+
+  it('rejects PATCH on archived tasks with 400 without mutating the row (BL-30 / AUD-35)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Archived PATCH guard',
+        description: 'Immutable while archived',
+        stateId: stateA.id,
+        priority: 'LOW',
+      }
+    );
+    expect(created.status).toBe(201);
+    const archived = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      `/api/tasks/${created.body.id}/archive`
+    );
+    expect(archived.status).toBe(201);
+    expect(archived.body.archivedAt).not.toBeNull();
+    const before = await readRawTask(created.body.id);
+
+    const response = await requestJson<{ message?: unknown }>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { title: 'x' }
+    );
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Archived tasks cannot be updated');
+    expect(await readRawTask(created.body.id)).toEqual(before);
+  });
+
+  it('keeps explicit assigneeId null clearing working (BL-30 regression lock)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const assignee = await requestJson<AssigneeBody>(
+      runningApp,
+      'POST',
+      '/api/assignees',
+      { name: uniqueName('Clearable'), avatarColor: '#0f766e' }
+    );
+    expect(assignee.status).toBe(201);
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Clear assignee',
+        stateId: stateA.id,
+        priority: 'HIGH',
+        assigneeId: assignee.body.id,
+      }
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.assigneeId).toBe(assignee.body.id);
+
+    const cleared = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { assigneeId: null }
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.assigneeId).toBeNull();
+    expect(cleared.body.assignee).toBeNull();
+    expect(cleared.body.version).toBe(2);
+    const raw = await readRawTask(created.body.id);
+    expect(raw.assignee_id).toBeNull();
+    expect(raw.version).toBe(2);
+  });
+
+  it('validates dueDate as a strict calendar date on create and PATCH (BL-30 / AUD-25)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Calendar due date',
+        stateId: stateA.id,
+        priority: 'MEDIUM',
+        dueDate: '2026-12-31',
+      }
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.dueDate).toBe('2026-12-31');
+
+    const invalidDates = [
+      '2026-13-01',
+      '2026-02-30',
+      '2026-12-31T00:00:00Z',
+      '1767225600',
+      'tomorrow',
+    ];
+    for (const dueDate of invalidDates) {
+      const createResponse = await requestJson(
+        runningApp,
+        'POST',
+        '/api/tasks',
+        {
+          title: `Rejected due date ${dueDate}`,
+          stateId: stateA.id,
+          priority: 'MEDIUM',
+          dueDate,
+        }
+      );
+      expect(createResponse.status).toBe(400);
+    }
+
+    const before = await readRawTask(created.body.id);
+    for (const dueDate of invalidDates) {
+      const response = await requestJson(
+        runningApp,
+        'PATCH',
+        `/api/tasks/${created.body.id}`,
+        { dueDate }
+      );
+      expect(response.status).toBe(400);
+      expect(await readRawTask(created.body.id)).toEqual(before);
+    }
+
+    const accepted = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { dueDate: '2027-02-28' }
+    );
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.dueDate).toBe('2027-02-28');
+    expect((await readRawTask(created.body.id)).due_date).toBe('2027-02-28');
+
+    const cleared = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { dueDate: null }
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.dueDate).toBeNull();
+    expect((await readRawTask(created.body.id)).due_date).toBeNull();
+  });
+
+  it('accepts four-digit calendar boundary years and leap days while rejecting year zero and non-leap days (BL-30 / AUD-25)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Calendar boundary task',
+        stateId: stateA.id,
+        priority: 'MEDIUM',
+      }
+    );
+    expect(created.status).toBe(201);
+
+    for (const dueDate of [
+      '0001-01-01',
+      '0099-12-31',
+      '0100-01-01',
+      '2024-02-29',
+      '2000-02-29',
+    ]) {
+      const response = await requestJson<TaskBody>(
+        runningApp,
+        'PATCH',
+        `/api/tasks/${created.body.id}`,
+        { dueDate }
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.dueDate).toBe(dueDate);
+      expect((await readRawTask(created.body.id)).due_date).toBe(dueDate);
+    }
+
+    for (const dueDate of [
+      '0000-01-01',
+      '0100-02-29',
+      '1900-02-29',
+      '2026-02-29',
+      '2026-04-31',
+    ]) {
+      const before = await readRawTask(created.body.id);
+      const response = await requestJson(
+        runningApp,
+        'PATCH',
+        `/api/tasks/${created.body.id}`,
+        { dueDate }
+      );
+      expect(response.status).toBe(400);
+      expect(await readRawTask(created.body.id)).toEqual(before);
+    }
+
+    const boundaryCreate = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Calendar boundary create',
+        stateId: stateA.id,
+        priority: 'MEDIUM',
+        dueDate: '0001-01-01',
+      }
+    );
+    expect(boundaryCreate.status).toBe(201);
+    expect(boundaryCreate.body.dueDate).toBe('0001-01-01');
+    const yearZeroCreate = await requestJson(runningApp, 'POST', '/api/tasks', {
+      title: 'Year zero create',
+      stateId: stateA.id,
+      priority: 'MEDIUM',
+      dueDate: '0000-01-01',
+    });
+    expect(yearZeroCreate.status).toBe(400);
+  });
+
+  it('rejects blank and non-integer targetIndex while keeping numeric move indexes valid (BL-30 / AUD-25)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const stateResponse = await requestJson<WorkflowStateBody>(
+      runningApp,
+      'POST',
+      '/api/states',
+      { name: uniqueName('MoveValidation'), color: '#336699' }
+    );
+    expect(stateResponse.status).toBe(201);
+    const moveState = stateResponse.body;
+    const first = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Move first',
+        stateId: moveState.id,
+        priority: 'MEDIUM',
+      }
+    );
+    const second = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Move second',
+        stateId: moveState.id,
+        priority: 'MEDIUM',
+      }
+    );
+    const third = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Move third',
+        stateId: moveState.id,
+        priority: 'MEDIUM',
+      }
+    );
+    expect([first.status, second.status, third.status]).toEqual([
+      201, 201, 201,
+    ]);
+
+    const before = await readRawTask(second.body.id);
+    for (const targetIndex of ['', '   ', '1.5', 'abc']) {
+      const response = await requestJson<{ message?: unknown }>(
+        runningApp,
+        'PATCH',
+        `/api/tasks/${second.body.id}/move`,
+        { stateId: moveState.id, targetIndex }
+      );
+      expect(response.status).toBe(400);
+      expect(await readRawTask(second.body.id)).toEqual(before);
+    }
+
+    const numericMove = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${second.body.id}/move`,
+      { stateId: moveState.id, targetIndex: 2 }
+    );
+    expect(numericMove.status).toBe(200);
+    expect(numericMove.body.position).toBe(2);
+
+    const stringIndexMove = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${second.body.id}/move`,
+      { stateId: moveState.id, targetIndex: '0' }
+    );
+    expect(stringIndexMove.status).toBe(200);
+    expect(stringIndexMove.body.position).toBe(0);
+
+    const ordered = await requestJson<TaskBody[]>(
+      runningApp,
+      'GET',
+      `/api/tasks?stateId=${moveState.id}`
+    );
+    expect(ordered.status).toBe(200);
+    expect(ordered.body.map(task => task.id)).toEqual([
+      second.body.id,
+      first.body.id,
+      third.body.id,
+    ]);
+    await assertActiveTaskContiguity(integrationDataSource);
+  });
+
+  it('accepts the same RFC UUID versions as ParseUUIDPipe in params, bodies, and filters (BL-30 / AUD-35)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const target = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'UUID consistency task',
+        stateId: stateA.id,
+        priority: 'MEDIUM',
+      }
+    );
+    expect(target.status).toBe(201);
+    const before = await readRawTask(target.body.id);
+
+    // ParseUUIDPipe default ("all"), @IsUUID() and findAll's isUUID() check
+    // accept RFC 9562 versions 1-8 (plus the nil/max UUIDs).
+    const acceptedIds = [
+      '6ba7b810-9dad-11d1-80b4-00c04fd430c8', // v1
+      '1ec9414c-232a-6b00-b3c8-9f6bdeced846', // v6
+      '017f22e2-79b0-7cc3-98c4-dc0c0c07398f', // v7
+    ];
+    for (const uuid of acceptedIds) {
+      const param = await requestJson(runningApp, 'GET', `/api/tasks/${uuid}`);
+      expect(param.status).toBe(404);
+
+      const body = await requestJson<{
+        statusCode: number;
+        message: unknown;
+      }>(runningApp, 'PATCH', `/api/tasks/${target.body.id}`, {
+        stateId: uuid,
+      });
+      expect(body.status).toBe(400);
+      expect(body.body.message).toBe('Workflow state does not exist');
+
+      const filter = await requestJson<TaskBody[]>(
+        runningApp,
+        'GET',
+        `/api/tasks?assigneeId=${uuid}`
+      );
+      expect(filter.status).toBe(200);
+      expect(filter.body).toEqual([]);
+    }
+    expect(await readRawTask(target.body.id)).toEqual(before);
+
+    const malformed = 'not-a-uuid';
+    const malformedParam = await requestJson(
+      runningApp,
+      'GET',
+      `/api/tasks/${malformed}`
+    );
+    expect(malformedParam.status).toBe(400);
+    const malformedBody = await requestJson<{ message?: unknown }>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${target.body.id}`,
+      { stateId: malformed }
+    );
+    expect(malformedBody.status).toBe(400);
+    expect(JSON.stringify(malformedBody.body.message)).toContain('stateId');
+    const malformedFilter = await requestJson<{ message?: unknown }>(
+      runningApp,
+      'GET',
+      `/api/tasks?assigneeId=${malformed}`
+    );
+    expect(malformedFilter.status).toBe(400);
+    expect(malformedFilter.body.message).toBe(
+      'assigneeId must be a UUID or unassigned'
+    );
+
+    const emptyAssigneeFilter = await requestJson<{ message?: unknown }>(
+      runningApp,
+      'GET',
+      '/api/tasks?assigneeId='
+    );
+    expect(emptyAssigneeFilter.status).toBe(400);
+    expect(emptyAssigneeFilter.body.message).toBe(
+      'assigneeId must be a UUID or unassigned'
+    );
+    const emptyStateFilter = await requestJson(
+      runningApp,
+      'GET',
+      '/api/tasks?stateId='
+    );
+    expect(emptyStateFilter.status).toBe(400);
+  });
+
+  it('keeps valid partial PATCH, expectedVersion, and same-column DnD moves intact (BL-30)', async () => {
+    const runningApp = app;
+    if (!runningApp) throw new Error('Integration app not initialized');
+
+    const created = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'Happy path task',
+        description: 'Initial description',
+        stateId: stateA.id,
+        priority: 'LOW',
+        dueDate: '2026-05-01',
+      }
+    );
+    expect(created.status).toBe(201);
+
+    const partial = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { title: 'Happy path v2', priority: 'HIGH' }
+    );
+    expect(partial.status).toBe(200);
+    expect(partial.body).toMatchObject({
+      title: 'Happy path v2',
+      description: 'Initial description',
+      priority: 'HIGH',
+      stateId: stateA.id,
+      dueDate: '2026-05-01',
+      version: 2,
+    });
+
+    const versioned = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${created.body.id}`,
+      { description: 'Versioned description', expectedVersion: 2 }
+    );
+    expect(versioned.status).toBe(200);
+    expect(versioned.body.title).toBe('Happy path v2');
+    expect(versioned.body.description).toBe('Versioned description');
+    expect(versioned.body.version).toBe(3);
+
+    const dndState = await requestJson<WorkflowStateBody>(
+      runningApp,
+      'POST',
+      '/api/states',
+      { name: uniqueName('DndRegression'), color: '#665533' }
+    );
+    expect(dndState.status).toBe(201);
+    const top = await requestJson<TaskBody>(runningApp, 'POST', '/api/tasks', {
+      title: 'DnD top',
+      stateId: dndState.body.id,
+      priority: 'MEDIUM',
+    });
+    const bottom = await requestJson<TaskBody>(
+      runningApp,
+      'POST',
+      '/api/tasks',
+      {
+        title: 'DnD bottom',
+        stateId: dndState.body.id,
+        priority: 'MEDIUM',
+      }
+    );
+    expect([top.status, bottom.status]).toEqual([201, 201]);
+    const topBefore = await readRawTask(top.body.id);
+    const dndMove = await requestJson<TaskBody>(
+      runningApp,
+      'PATCH',
+      `/api/tasks/${bottom.body.id}/move`,
+      { stateId: dndState.body.id, targetIndex: 0 }
+    );
+    expect(dndMove.status).toBe(200);
+    expect(dndMove.body.position).toBe(0);
+    expect(dndMove.body.version).toBe(1);
+    const topAfter = await readRawTask(top.body.id);
+    expect(topAfter.position).toBe(1);
+    expect(topAfter.version).toBe(topBefore.version);
+    expect(topAfter.updated_at.getTime()).toBe(topBefore.updated_at.getTime());
     await assertActiveTaskContiguity(integrationDataSource);
   });
 });

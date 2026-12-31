@@ -24,7 +24,12 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: {
+      ...(init?.body !== undefined
+        ? { 'Content-Type': 'application/json' }
+        : {}),
+      ...init?.headers,
+    },
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {
@@ -64,7 +69,13 @@ export const api = {
   deleteState: (id: string, moveTasksToStateId?: string) =>
     request<void>(`/states/${id}`, {
       method: 'DELETE',
-      body: JSON.stringify({ moveTasksToStateId } satisfies DeleteStateInput),
+      ...(moveTasksToStateId === undefined
+        ? {}
+        : {
+            body: JSON.stringify({
+              moveTasksToStateId,
+            } satisfies DeleteStateInput),
+          }),
     }),
 
   assignees: () => request<Assignee[]>('/assignees'),

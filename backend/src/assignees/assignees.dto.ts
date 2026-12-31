@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsHexColor, IsOptional, IsString, Length } from 'class-validator';
+import {
+  IsHexColor,
+  IsOptional,
+  IsString,
+  Length,
+  ValidateIf,
+} from 'class-validator';
 import { Assignee } from '../database/entities';
 import { ResourceDto } from '../responses.dto';
 
@@ -21,14 +27,14 @@ export class CreateAssigneeDto {
 @ApiSchema({ additionalProperties: false })
 export class UpdateAssigneeDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 120 })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Length(1, 120)
   name?: string;
 
   @ApiPropertyOptional({ description: 'Hex color' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsHexColor()
   avatarColor?: string;
 }
