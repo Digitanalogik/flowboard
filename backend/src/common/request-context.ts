@@ -33,9 +33,8 @@ export function getRequestContext(): RequestContext | undefined {
 }
 
 /**
- * Records the authenticated principal once BL-27 lands. Mutating the stored
- * context makes the actor visible to the access log without extra plumbing;
- * calls outside a request scope are a safe no-op.
+ * Records who sent the request, so the access log can name the actor. Calls
+ * outside a request scope do nothing.
  */
 export function setRequestActorId(actorId: string): void {
   const context = storage.getStore();

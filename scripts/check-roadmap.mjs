@@ -5,7 +5,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+export const ROADMAP_FILE = 'docs/ROADMAP_BACKLOG.md';
+export const DELIVERED_FILE = 'docs/DELIVERED.md';
 export const MAX_OPEN_OUTCOME_LENGTH = 300;
+export const MAX_DELIVERED_OUTCOME_LENGTH = 200;
 export const requiredSpecSections = [
   'Goal',
   'Depends on',
@@ -20,7 +23,8 @@ export const checkedDocs = [
   'README.md',
   'KUBERNETES.md',
   'CHANGELOG.md',
-  'docs/ROADMAP_BACKLOG.md',
+  ROADMAP_FILE,
+  DELIVERED_FILE,
   'docs/AUDIT_REPORT.md',
   'docs/KNOWLEDGE_MAP.md',
   'docs/FACTS.md',
@@ -40,6 +44,50 @@ export function backlogSpecDocs(root = defaultRoot) {
 
 function splitRow(line) {
   return line.split(/(?<!\\)\|/).map(cell => cell.replace(/\\\|/g, '|').trim());
+}
+
+// The first cell is the stable ID. The registers stay plain Markdown tables.
+function register(text, prefix, columns) {
+  const rows = new Map();
+  const row = new RegExp(`^\\s*\\|\\s*${prefix}-`);
+  for (const line of text.split('\n')) {
+    if (!row.test(line)) continue;
+    const [, id, ...fields] = splitRow(line);
+    assert.match(id, new RegExp(`^${prefix}-[0-9]{2,}$`));
+    assert(!rows.has(id), `Duplicate ${id}`);
+    assert.equal(fields.pop(), '', `Missing closing pipe in ${id}`);
+    assert.equal(fields.length, columns - 1, `Wrong field count in ${id}`);
+    assert(fields.every(Boolean), `Empty field in ${id}`);
+    rows.set(id, fields);
+  }
+  return rows;
+}
+
+const refs = field => (field === '-' ? [] : field.split(', '));
+
+// Open rows live in the roadmap, delivered rows in the archive. The file a row
+// is in is its status, so neither table carries a status column.
+function readItems(root) {
+  const read = file => readFileSync(join(root, file), 'utf8');
+  const open = new Map();
+  for (const [id, fields] of register(read(ROADMAP_FILE), 'BL', 6)) {
+    const [rank, stream, after, evidence, outcome] = fields;
+    open.set(id, {
+      id,
+      rank,
+      stream,
+      after: refs(after),
+      evidence: refs(evidence),
+      outcome,
+    });
+  }
+  const delivered = new Map();
+  for (const [id, fields] of register(read(DELIVERED_FILE), 'BL', 4)) {
+    const [evidence, merged, outcome] = fields;
+    assert(!open.has(id), `${id} is both open and delivered`);
+    delivered.set(id, { id, evidence: refs(evidence), merged, outcome });
+  }
+  return { open, delivered };
 }
 
 function expandBraces(token) {
@@ -65,8 +113,11 @@ const pathExtension =
 
 // A token is a write path only when it names a root target, carries a known
 // file extension, or contains a path separator (so `.board` stays rejected).
+// Overlap is compared by path prefix, so a glob would reserve nothing;
+// wildcard characters are rejected, bracket classes (`[a]ssignees` expands
+// to a real directory) included, so no glob can masquerade as a reservation.
 function isWritePath(token) {
-  if (/\s/.test(token) || /^[a-z]+:/i.test(token)) return false;
+  if (/[\s*?\[\]]/.test(token) || /^[a-z]+:/i.test(token)) return false;
   if (rootFiles.has(token)) return true;
   return pathExtension.test(token) || token.includes('/');
 }
@@ -244,63 +295,65 @@ const splitIds = outcome =>
 const parentId = outcome =>
   /\*\*Parent:\*\*\s*(BL-\d+)/.exec(outcome)?.[1] ?? null;
 const isLarge = rank => /\bL$/.test(rank);
+// Work no agent can claim: it needs a decision, access, or a sign-off.
+const maintainerNote = outcome =>
+  /\*\*Waits on maintainer:\*\*\s*([^\n]*?)\s*(?=\*\*|$)/.exec(outcome)?.[1] ??
+  null;
 
 const overlaps = (a, b) => {
   const [x, y] = [a.replace(/\/$/, ''), b.replace(/\/$/, '')];
   return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`);
 };
 
-// What a distributed agent needs before claiming a slice: which rows are
-// claimable, which `L` rows are umbrellas or still need splitting, which are
-// waiting, and which claimable rows would collide on the same files.
-export function frontier(roadmap, root = defaultRoot) {
-  const items = new Map();
-  for (const line of roadmap.split('\n')) {
-    if (!/^\s*\|\s*BL-/.test(line)) continue;
-    const [, id, rank, stream, after, , outcome] = splitRow(line);
-    items.set(id, { id, rank, stream, after, outcome });
-  }
-  const done = new Set(
-    [...items.values()].filter(item => item.rank === 'DONE').map(i => i.id)
-  );
-  const depsOf = item => (item.after === '-' ? [] : item.after.split(', '));
-  const open = [...items.values()].filter(item => item.rank !== 'DONE');
-  const waiting = item => depsOf(item).filter(d => !done.has(d));
+// What an agent needs before claiming a slice: which rows are claimable, which
+// wait on the maintainer, which `L` rows are umbrellas or still need splitting,
+// which are blocked, and which rows would collide on the same files.
+export function frontier(root = defaultRoot) {
+  const { open, delivered } = readItems(root);
+  const items = [...open.values()];
+  const waiting = item => item.after.filter(id => !delivered.has(id));
   const ready = [];
+  const maintainer = [];
   const umbrellas = [];
   const needsSplit = [];
   const blocked = [];
-  for (const item of open) {
+  for (const item of items) {
+    const { id, rank, stream, outcome } = item;
     const needs = waiting(item);
-    if (isLarge(item.rank)) {
-      const children = splitIds(item.outcome);
-      if (children.length >= 2) {
-        umbrellas.push({ item, children, needs });
+    const note = maintainerNote(outcome);
+    if (note !== null) {
+      maintainer.push({ id, rank, stream, note });
+    } else if (isLarge(rank)) {
+      const split = splitIds(outcome);
+      if (split.length >= 2) {
+        // A delivered child is not work to claim.
+        const children = split.filter(child => open.has(child));
+        umbrellas.push({ id, rank, stream, children, needs });
       } else {
-        needsSplit.push({ item, needs });
+        const reason = splitField(outcome).split('—')[0].trim() || 'missing';
+        needsSplit.push({ id, rank, stream, needs, note: reason });
       }
     } else if (needs.length === 0) {
       ready.push(item);
     } else {
-      blocked.push({ id: item.id, needs });
+      blocked.push({ id, needs });
     }
   }
   // Every open row that could be claimed on its own reserves its write paths,
   // not only the ready ones: a collision found after a sibling slice merges
-  // costs an extra bookkeeping round, so it must fail while the spec is being
-  // written. Overlap is legal only when one row already serializes itself
-  // behind the other through `After`.
-  const reserving = open.filter(item => !isLarge(item.rank));
+  // costs an extra round, so it must fail while the spec is being written.
+  // Overlap is legal only when one row already waits on the other.
+  const reserving = items.filter(item => !isLarge(item.rank));
   const writes = new Map(
     reserving.map(item => [item.id, readItemWritePaths(root, item.id)])
   );
   const collisions = [];
   const ids = [...writes.keys()];
   const serialized = (left, right) =>
-    depsOf(left).includes(right.id) || depsOf(right).includes(left.id);
+    left.after.includes(right.id) || right.after.includes(left.id);
   for (let i = 0; i < ids.length; i += 1) {
     for (let j = i + 1; j < ids.length; j += 1) {
-      if (serialized(items.get(ids[i]), items.get(ids[j]))) continue;
+      if (serialized(open.get(ids[i]), open.get(ids[j]))) continue;
       for (const a of writes.get(ids[i])) {
         for (const b of writes.get(ids[j])) {
           if (overlaps(a, b)) {
@@ -315,28 +368,18 @@ export function frontier(roadmap, root = defaultRoot) {
     }
   }
   return {
-    ready: ready.map(item => ({
-      id: item.id,
-      rank: item.rank,
-      stream: item.stream,
-      writes: writes.get(item.id),
+    ready: ready.map(({ id, rank, stream }) => ({
+      id,
+      rank,
+      stream,
+      writes: writes.get(id),
     })),
-    umbrellas: umbrellas.map(({ item, children, needs }) => ({
-      id: item.id,
-      rank: item.rank,
-      stream: item.stream,
-      children,
-      needs,
-    })),
-    needsSplit: needsSplit.map(({ item, needs }) => ({
-      id: item.id,
-      rank: item.rank,
-      stream: item.stream,
-      needs,
-      note: splitField(item.outcome).split('—')[0].trim() || 'missing',
-    })),
+    maintainer,
+    umbrellas,
+    needsSplit,
     blocked,
     collisions,
+    openFindings: [...new Set(items.flatMap(item => item.evidence))].sort(),
   };
 }
 
@@ -344,131 +387,115 @@ export function validateRepo(root = defaultRoot) {
   const readRepoFile = relativePath =>
     readFileSync(join(root, relativePath), 'utf8');
 
-  const roadmap = readRepoFile('docs/ROADMAP_BACKLOG.md');
-  const audit = readRepoFile('docs/AUDIT_REPORT.md');
+  const { open, delivered } = readItems(root);
+  assert(open.size + delivered.size, 'Missing BL register');
+  const findings = register(readRepoFile('docs/AUDIT_REPORT.md'), 'AUD', 3);
+  assert(findings.size, 'Missing AUD register');
+  const isItem = id => open.has(id) || delivered.has(id);
 
-  // The first cell is the stable ID. Keep the two registers in Markdown.
-  function register(text, prefix, columns) {
-    const rows = new Map();
-    const row = new RegExp(`^\\s*\\|\\s*${prefix}-`);
-    for (const line of text.split('\n')) {
-      if (!row.test(line)) continue;
-      const [, id, ...fields] = splitRow(line);
-      assert.match(id, new RegExp(`^${prefix}-[0-9]{2,}$`));
-      assert(!rows.has(id), `Duplicate ${id}`);
-      assert.equal(fields.pop(), '', `Missing closing pipe in ${id}`);
-      assert.equal(fields.length, columns - 1, `Wrong field count in ${id}`);
-      assert(fields.every(Boolean), `Empty field in ${id}`);
-      rows.set(id, fields);
-    }
-    assert(rows.size, `Missing ${prefix} register`);
-    return rows;
-  }
-
-  function priorityOrder(rank) {
-    if (rank === 'DONE') return 0;
-    const match = /^P([0-3]) [SML]$/.exec(rank);
-    assert(match, `Invalid rank ${rank}`);
-    return Number(match[1]) + 1;
-  }
-
-  const items = register(roadmap, 'BL', 6);
-  const findings = register(audit, 'AUD', 3);
   const covered = new Set();
-  const checked = new Set();
-  const refs = field => (field === '-' ? [] : field.split(', '));
-
-  function check(id, chain = []) {
-    assert(items.has(id), `Unknown dependency ${[...chain, id].join(' -> ')}`);
-    if (checked.has(id)) return;
-    assert(!chain.includes(id), `Cycle: ${[...chain, id].join(' -> ')}`);
-    const [rank, stream, after, evidence, outcome] = items.get(id);
-    const itemPriority = priorityOrder(rank);
-    if (rank === 'DONE') {
-      assert.equal(stream, 'Core', `Expected Core stream for DONE item ${id}`);
-      assert.equal(after, '-', `DONE item ${id} must not keep dependencies`);
-      assert.match(
-        outcome,
-        /`[0-9a-f]{7,40}`/,
-        `Missing commit SHA in DONE item ${id} (cite the merged branch head or the merge commit)`
-      );
-    } else {
-      assert.match(
-        stream,
-        /^WS-[1-4]$/,
-        `Invalid track ${stream} for ${id} (expected WS-1..WS-4)`
-      );
+  const cover = ({ id, evidence }) => {
+    for (const ref of evidence) {
+      assert(findings.has(ref), `Unknown finding ${ref} in ${id}`);
+      covered.add(ref);
     }
-    for (const dependency of refs(after)) {
+  };
+
+  function priorityOf({ id, rank }) {
+    const match = /^P([0-3]) [SML]$/.exec(rank);
+    assert(match, `Invalid rank ${rank} for ${id}`);
+    return Number(match[1]);
+  }
+
+  for (const item of delivered.values()) {
+    const { id, merged, outcome } = item;
+    assert.match(
+      merged,
+      /^`(?:[0-9a-f]{7,40}|[\w.-]+\/[\w./-]+)`$/,
+      `Delivered item ${id} must cite its branch or a commit SHA in backticks (found ${merged})`
+    );
+    assert(
+      outcome.length <= MAX_DELIVERED_OUTCOME_LENGTH,
+      `Outcome of delivered item ${id} exceeds ${MAX_DELIVERED_OUTCOME_LENGTH} chars (${outcome.length}); keep the detail in the PR`
+    );
+    cover(item);
+  }
+
+  const checked = new Set();
+  function check(id, chain = []) {
+    assert(isItem(id), `Unknown dependency ${[...chain, id].join(' -> ')}`);
+    if (delivered.has(id) || checked.has(id)) return;
+    assert(!chain.includes(id), `Cycle: ${[...chain, id].join(' -> ')}`);
+    const item = open.get(id);
+    const { rank, stream, after, outcome } = item;
+    const priority = priorityOf(item);
+    assert.match(
+      stream,
+      /^WS-[1-4]$/,
+      `Invalid track ${stream} for ${id} (expected WS-1..WS-4)`
+    );
+    for (const dependency of after) {
       check(dependency, [...chain, id]);
-      const [depRank] = items.get(dependency);
-      const depPriority = priorityOrder(depRank);
+      if (delivered.has(dependency)) continue;
+      const needed = open.get(dependency);
       assert(
-        depPriority <= itemPriority,
-        `Priority inversion: ${id} (${rank}) -> ${dependency} (${depRank})`
+        priorityOf(needed) <= priority,
+        `Priority inversion: ${id} (${rank}) -> ${dependency} (${needed.rank})`
       );
     }
     if (isLarge(rank)) {
-      const note = splitField(outcome);
       const children = splitIds(outcome);
       assert(
-        note,
+        splitField(outcome),
         `Untriaged L item ${id}: add **Split:** with child slice IDs, or a pending/none note`
       );
-      if (children.length) {
+      assert(
+        children.length !== 1,
+        `L item ${id} must name at least two child slices (found 1)`
+      );
+      for (const childId of children) {
+        assert(isItem(childId), `Unknown child slice ${childId} of ${id}`);
+        const child = open.get(childId);
+        if (!child) continue;
         assert(
-          children.length >= 2,
-          `L item ${id} must name at least two child slices (found ${children.length})`
+          /^P[0-3] [SM]$/.test(child.rank),
+          `Child slice ${childId} of ${id} must be S or M (found ${child.rank})`
         );
-        for (const child of children) {
-          assert(items.has(child), `Unknown child slice ${child} of ${id}`);
-          const [childRank, , childAfter, , childOutcome] = items.get(child);
-          if (childRank === 'DONE') continue;
-          assert(
-            /^P[0-3] [SM]$/.test(childRank),
-            `Child slice ${child} of ${id} must be S or M (found ${childRank})`
-          );
-          assert.equal(
-            parentId(childOutcome),
-            id,
-            `Child slice ${child} must carry **Parent:** ${id}`
-          );
-          assert(
-            !refs(childAfter).includes(id),
-            `Child slice ${child} must not wait on its umbrella ${id}`
-          );
-        }
+        assert.equal(
+          parentId(child.outcome),
+          id,
+          `Child slice ${childId} must carry **Parent:** ${id}`
+        );
+        assert(
+          !child.after.includes(id),
+          `Child slice ${childId} must not wait on its umbrella ${id}`
+        );
       }
     }
     const parent = parentId(outcome);
     if (parent) {
-      assert(items.has(parent), `Unknown parent ${parent} for ${id}`);
-      const [parentRank, , , , parentOutcome] = items.get(parent);
+      assert(open.has(parent), `Unknown parent ${parent} for ${id}`);
+      const umbrella = open.get(parent);
       assert(
-        isLarge(parentRank),
-        `Parent ${parent} of ${id} must be an L umbrella (found ${parentRank})`
+        isLarge(umbrella.rank),
+        `Parent ${parent} of ${id} must be an L umbrella (found ${umbrella.rank})`
       );
       assert(
-        splitIds(parentOutcome).includes(id),
+        splitIds(umbrella.outcome).includes(id),
         `Parent ${parent} does not list ${id} in its **Split:** field`
       );
     }
-    for (const ref of refs(evidence)) {
-      assert(findings.has(ref), `Unknown finding ${ref} in ${id}`);
-      covered.add(ref);
-    }
-    if (rank !== 'DONE') {
-      assert(
-        outcome.length <= MAX_OPEN_OUTCOME_LENGTH,
-        `Outcome cell for open item ${id} exceeds ${MAX_OPEN_OUTCOME_LENGTH} chars ` +
-          `(${outcome.length}); move playbook prose to docs/backlog/${id}.md`
-      );
-      validateOpenSpec(root, id, refs(after));
-    }
+    cover(item);
+    assert(
+      outcome.length <= MAX_OPEN_OUTCOME_LENGTH,
+      `Outcome cell for open item ${id} exceeds ${MAX_OPEN_OUTCOME_LENGTH} chars ` +
+        `(${outcome.length}); move playbook prose to docs/backlog/${id}.md`
+    );
+    validateOpenSpec(root, id, after);
     checked.add(id);
   }
 
-  for (const id of items.keys()) check(id);
+  for (const id of open.keys()) check(id);
   const backlogDir = join(root, 'docs/backlog');
   if (existsSync(backlogDir)) {
     for (const entry of readdirSync(backlogDir).sort()) {
@@ -479,14 +506,12 @@ export function validateRepo(root = defaultRoot) {
       );
       const specId = match[1];
       assert(
-        items.has(specId),
+        isItem(specId),
         `Orphan backlog spec docs/backlog/${entry} for unknown item ${specId}`
       );
-      const [specRank] = items.get(specId);
-      assert.notEqual(
-        specRank,
-        'DONE',
-        `Stale backlog spec docs/backlog/${entry} for DONE item ${specId} (delete spec on delivery)`
+      assert(
+        !delivered.has(specId),
+        `Stale backlog spec docs/backlog/${entry} for delivered item ${specId} (delete spec on delivery)`
       );
     }
   }
@@ -496,15 +521,14 @@ export function validateRepo(root = defaultRoot) {
   for (const docPath of [...checkedDocs, ...backlogSpecDocs(root)]) {
     const content = readRepoFile(docPath);
     for (const id of content.match(/\b(?:BL|AUD)-\d+\b/g) ?? []) {
-      const rows = id.startsWith('BL-') ? items : findings;
-      assert(rows.has(id), `Unknown reference ${id} in ${docPath}`);
+      const known = id.startsWith('BL-') ? isItem(id) : findings.has(id);
+      assert(known, `Unknown reference ${id} in ${docPath}`);
     }
   }
   // Open rows that could be claimed on their own must be file-disjoint: that
-  // is what lets several agents claim work from the frontier without stepping
-  // on each other, and it surfaces the conflict while the spec is written
-  // instead of after a sibling slice merges.
-  const { collisions } = frontier(roadmap, root);
+  // is what lets several agents work in parallel without stepping on each
+  // other.
+  const { collisions } = frontier(root);
   assert.equal(
     collisions.length,
     0,
@@ -512,7 +536,7 @@ export function validateRepo(root = defaultRoot) {
       collisions.map(c => `${c.a} ~ ${c.b} (${c.path})`).join('; ')
   );
   return {
-    itemCount: items.size,
+    itemCount: open.size + delivered.size,
     findingCount: findings.size,
     checkedDocCount: checkedDocs.length,
   };
@@ -523,47 +547,28 @@ const isMain =
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
-  const root = defaultRoot;
-  const roadmap = readFileSync(join(root, 'docs/ROADMAP_BACKLOG.md'), 'utf8');
-  const { ready, umbrellas, needsSplit, blocked, collisions } = frontier(
-    roadmap,
-    root
-  );
-  console.log(
-    `Ready now (${ready.length}): ` +
-      (ready.map(item => `${item.id} ${item.rank} ${item.stream}`).join(', ') ||
-        'none')
-  );
-  console.log(
-    `Umbrellas, claim a child slice (${umbrellas.length}): ` +
-      (umbrellas
-        .map(item => `${item.id} ${item.rank} -> ${item.children.join('+')}`)
-        .join(', ') || 'none')
-  );
-  console.log(
-    `Needs split (${needsSplit.length}): ` +
-      (needsSplit
-        .map(
-          item =>
-            `${item.id} ${item.rank} ${item.stream} (${item.note}` +
-            (item.needs.length ? `; waits on ${item.needs.join('+')}` : '') +
-            ')'
-        )
-        .join(', ') || 'none')
-  );
-  if (blocked.length) {
+  const result = frontier();
+  const print = (label, entries, format) =>
     console.log(
-      `Blocked (${blocked.length}): ` +
-        blocked.map(item => `${item.id}<-${item.needs.join('+')}`).join(', ')
+      `${label} (${entries.length}): ${entries.map(format).join(', ') || 'none'}`
     );
-  }
-  for (const collision of collisions) {
-    console.log(
-      `Write-path overlap among ready items: ${collision.a} ~ ${collision.b} ` +
-        `(${collision.path}) — serialize one behind the other with After`
-    );
-  }
-  const { itemCount, findingCount, checkedDocCount } = validateRepo(root);
+  const waitsOn = needs =>
+    needs.length ? `; waits on ${needs.join('+')}` : '';
+  print('Ready now', result.ready, i => `${i.id} ${i.rank} ${i.stream}`);
+  print('Waits on maintainer', result.maintainer, i => `${i.id} (${i.note})`);
+  print('Blocked', result.blocked, i => `${i.id}<-${i.needs.join('+')}`);
+  print(
+    'Umbrellas, claim a child',
+    result.umbrellas,
+    i => `${i.id} -> ${i.children.join('+') || 'all delivered, close it'}`
+  );
+  print(
+    'Needs split',
+    result.needsSplit,
+    i => `${i.id} (${i.note}${waitsOn(i.needs)})`
+  );
+  print('Open findings', result.openFindings, id => id);
+  const { itemCount, findingCount, checkedDocCount } = validateRepo();
   console.log(
     `Checked ${itemCount} backlog items, ${findingCount} findings, ` +
       `and ${checkedDocCount} documents.`

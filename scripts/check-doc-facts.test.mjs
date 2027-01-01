@@ -14,16 +14,18 @@ import {
   brokenLinks,
   checkDocs,
   countTestCases,
+  deliveredCitations,
   factsBlockOf,
   inventoryClaims,
   mergedNotDelivered,
+  overBudget,
   renderFacts,
   renderReleaseSnapshot,
   snapshotReleaseOf,
   unmappedMergedBranches,
   writeFacts,
 } from './check-doc-facts.mjs';
-import { checkedDocs } from './check-roadmap.mjs';
+import { DELIVERED_FILE, checkedDocs } from './check-roadmap.mjs';
 
 function makeRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'flowboard-doc-facts-'));
@@ -51,23 +53,32 @@ test('counts plain cases and each-parameterised literals', () => {
   assert.equal(countTestCases(source), 3 + 2 + 3);
 });
 
-test('reports only relative links to missing files', t => {
+test('reports only relative links to missing files and headings', t => {
   const root = makeRoot(t);
   mkdirSync(join(root, 'docs'), { recursive: true });
-  writeFileSync(join(root, 'docs/exists.md'), 'ok\n');
+  writeFileSync(
+    join(root, 'docs/exists.md'),
+    '# 1. Ports & `slots`\n## Same\n## Same\n```sh\n# not-a-heading\n```\n'
+  );
   writeFileSync(
     join(root, 'AGENTS.md'),
     [
-      'See [ok](docs/exists.md#anchor) and [ext](https://example.com/x).',
+      '# Top',
+      'See [ok](docs/exists.md#1-ports--slots), [ok](#top), [ok](docs/exists.md#same-1) and [ext](https://example.com/x#y).',
       'See [gone](docs/missing.md).',
+      'See [renamed](docs/exists.md#ports), [code](docs/exists.md#not-a-heading) and [self](#nope).',
       '```md',
       '[ignored](docs/also-missing.md)',
       '```',
     ].join('\n')
   );
-  assert.deepEqual(brokenLinks(root, ['AGENTS.md']), [
-    { doc: 'AGENTS.md', line: 2, target: 'docs/missing.md' },
-  ]);
+  const inAgents = [
+    { doc: 'AGENTS.md', line: 3, target: 'docs/missing.md' },
+    { doc: 'AGENTS.md', line: 4, target: 'docs/exists.md#ports' },
+    { doc: 'AGENTS.md', line: 4, target: 'docs/exists.md#not-a-heading' },
+    { doc: 'AGENTS.md', line: 4, target: '#nope' },
+  ];
+  assert.deepEqual(brokenLinks(root, ['AGENTS.md']), inAgents);
 
   writeInto(
     root,
@@ -75,7 +86,7 @@ test('reports only relative links to missing files', t => {
     ['See [ok](../exists.md).', 'See [gone](../nope.md).'].join('\n')
   );
   assert.deepEqual(brokenLinks(root, ['AGENTS.md', 'docs/backlog/BL-01.md']), [
-    { doc: 'AGENTS.md', line: 2, target: 'docs/missing.md' },
+    ...inAgents,
     { doc: 'docs/backlog/BL-01.md', line: 2, target: '../nope.md' },
   ]);
 });
@@ -190,9 +201,9 @@ function git(root, args) {
   });
 }
 
-function makeMergedRepo(t, roadmap) {
+function makeMergedRepo(t, delivered) {
   const root = makeRoot(t);
-  writeInto(root, 'docs/ROADMAP_BACKLOG.md', roadmap);
+  writeInto(root, DELIVERED_FILE, delivered);
   git(root, ['init', '-q', '-b', 'main']);
   git(root, ['config', 'user.email', 'test@example.com']);
   git(root, ['config', 'user.name', 'Test']);
@@ -218,7 +229,7 @@ function makeMergedRepo(t, roadmap) {
     ]);
   }
   // Bookkeeping merges: they touch `docs/` only, so they are neither slice
-  // deliveries nor branches that must be cited in a `Delivered` row.
+  // deliveries nor branches that must be cited in a delivered row.
   for (const branch of ['ws/bl45-spec-refine', 'ws/notes-cleanup']) {
     git(root, ['checkout', '-q', '-b', branch]);
     writeInto(root, 'docs/notes.md', `${branch}\n`);
@@ -238,24 +249,45 @@ function makeMergedRepo(t, roadmap) {
 }
 
 test('matches merged slice branches to rows and flags unmapped ones', t => {
-  const open = [
-    '| BL-12 | DONE | Core | - | - | `abc1234` merged |',
-    '| BL-45 | P2 M | WS-2 | - | - | open row |',
-  ].join('\n');
-  const root = makeMergedRepo(t, open);
+  const root = makeMergedRepo(t, '| BL-12 | - | `abc1234` | Shipped. |\n');
   assert.deepEqual(
     mergedNotDelivered(root).map(entry => entry.id),
     ['BL-11']
   );
   assert.deepEqual(unmappedMergedBranches(root), ['ws/document-distillation']);
 
-  const delivered = [
-    '| BL-11 | DONE | Core | - | - | `abc1234` merged |',
-    '| BL-45 | DONE | Core | - | - | `def5678` merged (branch `ws/document-distillation`) |',
-  ].join('\n');
-  writeInto(root, 'docs/ROADMAP_BACKLOG.md', delivered);
+  writeInto(
+    root,
+    DELIVERED_FILE,
+    [
+      '| BL-11 | - | `ws/bl11-api-fix` | Shipped. |',
+      '| BL-45 | - | `ws/document-distillation` | Shipped. |',
+    ].join('\n')
+  );
   assert.deepEqual(mergedNotDelivered(root), []);
   assert.deepEqual(unmappedMergedBranches(root), []);
+});
+
+test('rejects delivered items in living docs but not in the registers', t => {
+  const root = makeRoot(t);
+  for (const doc of checkedDocs) writeInto(root, doc, 'BL-02 is open.\n');
+  writeInto(root, DELIVERED_FILE, '| BL-01 | - | `abc1234` | Shipped. |\n');
+  writeInto(root, 'docs/ROADMAP_BACKLOG.md', 'Follows BL-01.\n');
+  assert.deepEqual(deliveredCitations(root), []);
+
+  writeInto(root, 'README.md', 'Intro.\nBL-01 will add X, and BL-01 is P1.\n');
+  assert.deepEqual(deliveredCitations(root), [
+    { doc: 'README.md', line: 2, id: 'BL-01' },
+  ]);
+});
+
+test('reports documents that outgrow their byte budget', t => {
+  const root = makeRoot(t);
+  writeInto(root, 'AGENTS.md', 'ä'.repeat(5));
+  assert.deepEqual(overBudget(root, { 'AGENTS.md': 10 }), []);
+  assert.deepEqual(overBudget(root, { 'AGENTS.md': 9 }), [
+    { doc: 'AGENTS.md', budget: 9, size: 10 },
+  ]);
 });
 
 test('derives facts, writes the block, and detects drift', t => {
@@ -286,6 +318,21 @@ test('derives facts, writes the block, and detects drift', t => {
   assert.match(
     checkDocs(root).errors.join('\n'),
     /release tag mismatch: kustomize image tag is 1.0.5/
+  );
+
+  writeInto(
+    root,
+    'kubernetes/base/backend-deployment.yaml',
+    'image: localhost/digitanalogik/flowboard-backend:1.0.4\n'
+  );
+  writeInto(
+    root,
+    'kubernetes/overlays/public-ingress/kustomization.yaml',
+    'images:\n  - name: flowboard-backend\n    newTag: 1.0.3\n'
+  );
+  assert.match(
+    checkDocs(root).errors.join('\n'),
+    /release tag mismatch: kustomize image tag is 1.0.3/
   );
 
   writeInto(

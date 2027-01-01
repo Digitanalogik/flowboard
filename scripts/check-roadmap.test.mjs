@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
+  DELIVERED_FILE,
+  MAX_DELIVERED_OUTCOME_LENGTH,
   MAX_OPEN_OUTCOME_LENGTH,
+  ROADMAP_FILE,
   checkedDocs,
   frontier,
   validateRepo,
@@ -65,10 +68,8 @@ function openItemsIn(roadmap) {
     const cells = line
       .split(/(?<!\\)\|/)
       .map(cell => cell.replace(/\\\|/g, '|').trim());
-    const [, id, rank, , after] = cells;
-    if (id && rank && rank !== 'DONE') {
-      items.set(id, { after: after || '-' });
-    }
+    const [, id, , , after] = cells;
+    if (id) items.set(id, { after: after || '-' });
   }
   return items;
 }
@@ -77,6 +78,7 @@ function makeFixture(
   t,
   {
     roadmap = validRoadmap,
+    delivered = '',
     audit = validAudit,
     documents = {},
     specs = {},
@@ -85,16 +87,15 @@ function makeFixture(
 ) {
   const root = mkdtempSync(join(tmpdir(), 'flowboard-roadmap-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const registers = {
+    [ROADMAP_FILE]: roadmap,
+    [DELIVERED_FILE]: delivered,
+    'docs/AUDIT_REPORT.md': audit,
+  };
   for (const doc of checkedDocs) {
-    const content =
-      doc === 'docs/ROADMAP_BACKLOG.md'
-        ? roadmap
-        : doc === 'docs/AUDIT_REPORT.md'
-          ? audit
-          : (documents[doc] ?? '');
     const path = join(root, doc);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
+    writeFileSync(path, registers[doc] ?? documents[doc] ?? '');
   }
   const openItems = openItemsIn(roadmap);
   const allSpecIds = new Set([...openItems.keys(), ...Object.keys(specs)]);
@@ -210,12 +211,12 @@ test('rejects unknown BL and AUD references in checked documents and backlog spe
 test('frontier reports ready rows, blockers, and write-path collisions', t => {
   const roadmap = [
     '| BL-01 | P0 M | WS-1 | BL-02 | AUD-01 | Update task service and docs. |',
-    '| BL-02 | DONE | Core | - | AUD-02 | `abc1234` merged |',
     '| BL-03 | P0 M | WS-2 | - | AUD-03 | Add task service checks and UI components. |',
     '| BL-04 | P0 M | WS-3 | BL-01 | AUD-04 | Follow-up UI slice. |',
   ].join('\n');
   const root = makeFixture(t, {
     roadmap,
+    delivered: '| BL-02 | AUD-02 | `abc1234` | Shipped. |',
     specs: {
       'BL-01': buildSpec({
         dependsOn: '`BL-02`',
@@ -231,7 +232,7 @@ test('frontier reports ready rows, blockers, and write-path collisions', t => {
       }),
     },
   });
-  const result = frontier(roadmap, root);
+  const result = frontier(root);
   assert.deepEqual(
     result.ready.map(item => item.id),
     ['BL-01', 'BL-03']
@@ -249,6 +250,72 @@ test('frontier reports ready rows, blockers, and write-path collisions', t => {
     'frontend/src/components/A.tsx',
     'frontend/src/components/B.tsx',
   ]);
+  // Delivered rows resolve their findings; open rows keep theirs open.
+  assert.deepEqual(result.openFindings, ['AUD-01', 'AUD-03', 'AUD-04']);
+});
+
+test('never offers maintainer-gated rows or delivered children as work', t => {
+  const roadmap = [
+    '| BL-01 | P2 S | WS-4 | - | AUD-01 | Launch gate. **Waits on maintainer:** staging cluster and sign-off |',
+    '| BL-02 | P3 L | WS-3 | - | - | Ideas. **Split:** none **Waits on maintainer:** pick one |',
+    '| BL-03 | P2 L | WS-1 | - | - | Umbrella. **Split:** BL-04, BL-05 |',
+    '| BL-05 | P2 S | WS-1 | - | - | **Parent:** BL-03. Remaining child. |',
+    '| BL-06 | P2 L | WS-1 | - | - | Finished umbrella. **Split:** BL-04, BL-07 |',
+    '| BL-08 | P2 L | WS-1 | - | - | Launch gate. **Split:** BL-04, BL-07 **Waits on maintainer:** staging evidence and sign-off |',
+  ].join('\n');
+  const root = makeFixture(t, {
+    roadmap,
+    delivered: [
+      '| BL-04 | - | `ws/bl04-child` | First child. |',
+      '| BL-07 | - | `abc1234` | Second child. |',
+    ].join('\n'),
+    specs: { 'BL-02': buildSpec({ writePaths: 'None.' }) },
+  });
+  const result = frontier(root);
+  assert.deepEqual(
+    result.ready.map(item => item.id),
+    ['BL-05']
+  );
+  assert.deepEqual(
+    result.maintainer.map(item => [item.id, item.note]),
+    [
+      ['BL-01', 'staging cluster and sign-off'],
+      ['BL-02', 'pick one'],
+      // An umbrella whose children are all delivered still waits on the
+      // maintainer when it carries a sign-off note; it must never surface
+      // as claimable work or as an "all delivered, close it" umbrella.
+      ['BL-08', 'staging evidence and sign-off'],
+    ]
+  );
+  assert.deepEqual(result.needsSplit, []);
+  assert.deepEqual(
+    result.umbrellas.map(item => [item.id, item.children]),
+    [
+      ['BL-03', ['BL-05']],
+      ['BL-06', []],
+    ]
+  );
+  assert.equal(runValidator(root).itemCount, 8);
+});
+
+test('rejects bracket globs in write paths', t => {
+  const roadmap = [
+    '| BL-01 | P2 S | WS-1 | - | AUD-01 | Assignee endpoint slice. |',
+  ].join('\n');
+  const root = makeFixture(t, {
+    roadmap,
+    specs: {
+      'BL-01': buildSpec({
+        writePaths: '`backend/src/[a]ssignees/assignees.controller.ts`',
+      }),
+    },
+  });
+  // A bracket class expands to a real directory, so accepting it would
+  // reserve nothing and hide the collision with backend/src/assignees/.
+  assert.throws(
+    () => runValidator(root),
+    /Invalid write path "backend\/src\/\[a\]ssignees/
+  );
 });
 
 test('keeps L rows out of the claimable list until they are split', t => {
@@ -270,7 +337,7 @@ test('keeps L rows out of the claimable list until they are split', t => {
       'BL-04': buildSpec({ writePaths: '`backend/src/`' }),
     },
   });
-  const result = frontier(roadmap, root);
+  const result = frontier(root);
   assert.deepEqual(
     result.ready.map(item => item.id),
     ['BL-02']
@@ -320,7 +387,7 @@ test('reserves root files, directories, and paths from Write paths only', t => {
       }),
     },
   });
-  const result = frontier(roadmap, root);
+  const result = frontier(root);
   assert.deepEqual(result.ready[0].writes, [
     'frontend/src/styles.css',
     'Makefile',
@@ -415,29 +482,41 @@ test('requires L rows to declare a split and children to name their parent', t =
   );
 });
 
-test('requires DONE rows to carry a commit SHA and no dependencies', t => {
-  const missingSha = String.raw`| BL-01 | DONE | Core | - | AUD-01 | merged without a commit |
-`;
+test('requires delivered rows to cite a branch or commit and stay short', t => {
+  const deliveredOnly = delivered =>
+    makeFixture(t, { roadmap: '', delivered: `${delivered}\n` });
+
+  for (const merged of ['`abc1234`', '`ws/bl01-first-slice`']) {
+    const root = deliveredOnly(`| BL-01 | AUD-01 | ${merged} | Shipped. |`);
+    assert.deepEqual(runValidator(root), {
+      itemCount: 1,
+      findingCount: 1,
+      checkedDocCount: checkedDocs.length,
+    });
+  }
+  for (const merged of ['merged', 'abc1234', '`soon`']) {
+    assert.throws(
+      () =>
+        runValidator(
+          deliveredOnly(`| BL-01 | AUD-01 | ${merged} | Shipped. |`)
+        ),
+      /Delivered item BL-01 must cite its branch or a commit SHA/
+    );
+  }
+  const tooLong = 'x'.repeat(MAX_DELIVERED_OUTCOME_LENGTH + 1);
   assert.throws(
-    () => runValidator(makeFixture(t, { roadmap: missingSha })),
-    /Missing commit SHA in DONE item BL-01/
+    () =>
+      runValidator(
+        deliveredOnly(`| BL-01 | AUD-01 | \`abc1234\` | ${tooLong} |`)
+      ),
+    /Outcome of delivered item BL-01 exceeds 200 chars \(201\)/
   );
-
-  const withSha =
-    '| BL-01 | DONE | Core | - | AUD-01 | `abc1234` merged: visible change |\n';
-  assert.deepEqual(runValidator(makeFixture(t, { roadmap: withSha })), {
-    itemCount: 1,
-    findingCount: 1,
-    checkedDocCount: checkedDocs.length,
-  });
-
-  const withDependency =
-    '| BL-01 | DONE | Core | BL-02 | AUD-01 | `abc1234` |\n' +
-    '| BL-02 | P0 M | WS-2 | - | AUD-02 | open |\n';
-  const audit = `${validAudit}| AUD-02 | Observed | lower priority |\n`;
   assert.throws(
-    () => runValidator(makeFixture(t, { roadmap: withDependency, audit })),
-    /DONE item BL-01 must not keep dependencies/
+    () =>
+      runValidator(
+        makeFixture(t, { delivered: '| BL-01 | - | `abc1234` | Shipped. |' })
+      ),
+    /BL-01 is both open and delivered/
   );
 });
 
@@ -489,7 +568,7 @@ test('rejects unbackticked or non-path entries in Write paths', t => {
     },
   });
   assert.throws(
-    () => frontier(validRoadmap, unbacktickedOnly),
+    () => frontier(unbacktickedOnly),
     /Invalid "## Write paths" in docs\/backlog\/BL-01\.md for BL-01/
   );
   assert.throws(
@@ -534,6 +613,16 @@ test('rejects unbackticked or non-path entries in Write paths', t => {
     /Invalid write path "\.board" in "## Write paths" of docs\/backlog\/BL-01\.md for BL-01/
   );
 
+  const glob = makeFixture(t, {
+    specs: {
+      'BL-01': buildSpec({ writePaths: '`frontend/src/*.spec.tsx`' }),
+    },
+  });
+  assert.throws(
+    () => runValidator(glob),
+    /Invalid write path "frontend\/src\/\*\.spec\.tsx"/
+  );
+
   const smuggledNone = makeFixture(t, {
     specs: {
       'BL-01': buildSpec({
@@ -554,27 +643,19 @@ test('rejects unbackticked or non-path entries in Write paths', t => {
       }),
     },
   });
-  assert.deepEqual(frontier(validRoadmap, cleanNone).ready[0].writes, []);
+  assert.deepEqual(frontier(cleanNone).ready[0].writes, []);
   assert.equal(runValidator(cleanNone).itemCount, 1);
 });
 
-test('allows DONE rows without a backlog spec file and rejects stale or orphan specs', t => {
-  const longDoneOutcome =
-    '`abc1234` merged: ' + 'historical summary '.repeat(20);
-  const doneRoadmap = `| BL-01 | DONE | Core | - | AUD-01 | ${longDoneOutcome} |\n`;
-  assert.deepEqual(runValidator(makeFixture(t, { roadmap: doneRoadmap })), {
-    itemCount: 1,
-    findingCount: 1,
-    checkedDocCount: checkedDocs.length,
-  });
-
-  const staleDoneSpec = makeFixture(t, {
-    roadmap: doneRoadmap,
+test('rejects stale, orphan, and unexpected backlog files', t => {
+  const staleSpec = makeFixture(t, {
+    roadmap: '',
+    delivered: '| BL-01 | AUD-01 | `abc1234` | Shipped. |',
     specs: { 'BL-01': buildSpec() },
   });
   assert.throws(
-    () => runValidator(staleDoneSpec),
-    /Stale backlog spec docs\/backlog\/BL-01\.md for DONE item BL-01/
+    () => runValidator(staleSpec),
+    /Stale backlog spec docs\/backlog\/BL-01\.md for delivered item BL-01/
   );
 
   const orphanSpec = makeFixture(t, {
@@ -595,12 +676,10 @@ test('allows DONE rows without a backlog spec file and rejects stale or orphan s
 });
 
 test('requires Depends on in spec to match After in the roadmap row', t => {
-  const roadmap = [
-    '| BL-01 | P0 M | WS-2 | BL-02 | AUD-01 | Dependent slice. |',
-    '| BL-02 | DONE | Core | - | AUD-01 | `abc1234` merged |',
-  ].join('\n');
+  const delivered = '| BL-02 | AUD-01 | `abc1234` | Shipped. |';
   const mismatch = makeFixture(t, {
-    roadmap,
+    roadmap: '| BL-01 | P0 M | WS-2 | BL-02 | AUD-01 | Dependent slice. |',
+    delivered,
     specs: { 'BL-01': buildSpec({ dependsOn: 'None.' }) },
   });
   assert.throws(
@@ -609,10 +688,8 @@ test('requires Depends on in spec to match After in the roadmap row', t => {
   );
 
   const extraSpecDep = makeFixture(t, {
-    roadmap: [
-      '| BL-01 | P0 M | WS-2 | - | AUD-01 | Independent slice. |',
-      '| BL-02 | DONE | Core | - | AUD-01 | `abc1234` merged |',
-    ].join('\n'),
+    roadmap: '| BL-01 | P0 M | WS-2 | - | AUD-01 | Independent slice. |',
+    delivered,
     specs: { 'BL-01': buildSpec({ dependsOn: '`BL-02`' }) },
   });
   assert.throws(
