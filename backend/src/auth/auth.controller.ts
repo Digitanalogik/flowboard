@@ -21,6 +21,7 @@ import {
 import { ErrorResponseDto } from '../responses.dto';
 import { SessionResponseDto } from './auth.dto';
 import {
+  ACCOUNT_CHOOSER_PROMPT,
   AuthService,
   type AuthRequestLike,
   type RedirectResult,
@@ -64,6 +65,12 @@ export class AuthController {
   @Get('login')
   @Public()
   @ApiQuery({ name: 'returnTo', required: false, type: String })
+  @ApiQuery({
+    name: 'prompt',
+    required: false,
+    enum: [ACCOUNT_CHOOSER_PROMPT],
+    description: 'Asks the provider to let the person choose an account',
+  })
   @ApiResponse({
     status: 302,
     description: 'Redirects to the IdP authorization endpoint',
@@ -73,9 +80,10 @@ export class AuthController {
   async login(
     @Req() req: AuthRequestLike,
     @Res() res: RedirectResponse,
-    @Query('returnTo') returnTo?: string
+    @Query('returnTo') returnTo?: string,
+    @Query('prompt') prompt?: string
   ): Promise<void> {
-    sendRedirect(res, await this.auth.beginLogin(req, returnTo));
+    sendRedirect(res, await this.auth.beginLogin(req, returnTo, prompt));
   }
 
   /** Handles the IdP redirect: validates state/nonce/PKCE, mints the session. */
@@ -83,7 +91,8 @@ export class AuthController {
   @Public()
   @ApiResponse({
     status: 302,
-    description: 'Sets session cookies and returns to the SPA',
+    description:
+      'Sets session cookies and returns to the SPA. If the sign-in did not succeed, it sets none, and `signin` in the address says why: `denied`, `cancelled` or `failed`',
   })
   @ApiUnauthorizedResponse({ type: ErrorResponseDto })
   @ApiServiceUnavailableResponse({ type: ErrorResponseDto })

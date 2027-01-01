@@ -13,7 +13,8 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
+import { NestFactory, Reflector } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/configure-app';
 import {
@@ -21,11 +22,14 @@ import {
   setStructuredLogSink,
 } from '../../src/common/structured-logger';
 import {
+  authConfigWarnings,
   parseSessionConfig,
   validateAuthConfig,
+  type UnmappedAccess,
 } from '../../src/auth/auth-config';
+import { AuthGuard } from '../../src/auth/auth.guard';
 import { isSecureRequest } from '../../src/auth/cookies';
-import { OidcClient } from '../../src/auth/oidc-client';
+import { accountChooserPrompt, OidcClient } from '../../src/auth/oidc-client';
 import { createPkcePair } from '../../src/auth/pkce';
 import { validateReturnTo } from '../../src/auth/return-to';
 import { mapRoles } from '../../src/auth/roles';
@@ -103,7 +107,9 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
  * with a freshly generated key, so the backend's signature and claim checks
  * run against cryptographic material rather than stubs.
  */
-async function startMockIdp(): Promise<MockIdp> {
+async function startMockIdp(
+  metadata: Record<string, unknown> = {}
+): Promise<MockIdp> {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
   }) as { publicKey: KeyObject; privateKey: KeyObject };
@@ -136,6 +142,7 @@ async function startMockIdp(): Promise<MockIdp> {
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
+        ...metadata,
       });
     }
     if (url.pathname === '/jwks') {
@@ -233,6 +240,25 @@ async function startMockIdp(): Promise<MockIdp> {
   };
 }
 
+/** Runs `work` with some settings changed, then puts the old ones back. */
+async function withEnv<T>(
+  values: Record<string, string>,
+  work: () => Promise<T> | T
+): Promise<T> {
+  const previous = Object.keys(values).map(
+    key => [key, process.env[key]] as const
+  );
+  Object.assign(process.env, values);
+  try {
+    return await work();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', () => {
   let harness: ResourceHarness;
   let idp: MockIdp;
@@ -247,6 +273,9 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     'OIDC_ROLE_CLAIM',
     'OIDC_ADMIN_ROLES',
     'OIDC_MEMBER_ROLES',
+    'OIDC_ADMIN_EMAILS',
+    'OIDC_MEMBER_EMAILS',
+    'OIDC_UNMAPPED_ACCESS',
     'THROTTLE_AUTH_LIMIT',
   ];
 
@@ -362,6 +391,35 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
       cookie: `fb_session=${cookies.fb_session}`,
       setCookies: callback.headers.getSetCookie(),
     };
+  }
+
+  /** Completes one sign-in and returns the callback's answer, whatever it is. */
+  async function finishLogin(
+    claims: Record<string, unknown>,
+    options: { returnTo?: string; cookie?: string } = {}
+  ): Promise<Response> {
+    const login = await beginLogin(options.returnTo);
+    const code = idp.issue({
+      codeChallenge: login.codeChallenge,
+      nonce: login.nonce,
+      claims,
+    });
+    return call(
+      `/api/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(login.state)}`,
+      {
+        cookie: [`fb_auth_tx=${login.tx}`, options.cookie]
+          .filter(Boolean)
+          .join('; '),
+      }
+    );
+  }
+
+  async function rolesOf(cookie: string): Promise<string[]> {
+    const response = await call('/api/auth/session', { cookie });
+    const body = (await response.json()) as {
+      principal: { roles: string[] } | null;
+    };
+    return body.principal?.roles ?? [];
   }
 
   it('rejects anonymous access to protected routes while probes stay public', async () => {
@@ -654,45 +712,206 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     expect(stale.status).toBe(401);
   });
 
-  it('ignores an unverified email for role mapping and accepts mixed-case role names', async () => {
-    const previousEmails = process.env.OIDC_ADMIN_EMAILS;
-    const previousRoles = process.env.OIDC_ADMIN_ROLES;
-    process.env.OIDC_ADMIN_EMAILS = 'admin@example.com';
-    process.env.OIDC_ADMIN_ROLES = 'Flowboard-Admins';
+  it('refuses an account on no list: no session, no cookie and no board', async () => {
+    await withEnv(
+      {
+        OIDC_ADMIN_EMAILS: 'boss@example.test',
+        OIDC_MEMBER_EMAILS: 'staff@example.test',
+      },
+      async () => {
+        for (const claims of [
+          { email: 'stranger@example.test', email_verified: true },
+          { roles: ['some-other-app'] },
+          // No list names read-only people, so this role opens nothing either.
+          { roles: ['viewer'] },
+          {},
+        ]) {
+          const response = await finishLogin(
+            { sub: `stranger-${randomUUID()}`, ...claims },
+            { returnTo: '/archive?q=plan' }
+          );
+          expect(response.status).toBe(302);
+          expect(response.headers.get('location')).toBe(
+            '/archive?q=plan&signin=denied'
+          );
+          expect(response.headers.get('cache-control')).toBe('no-store');
+          // The only cookie in the answer is the spent login transaction.
+          const setCookies = response.headers.getSetCookie();
+          expect(setCookies).toHaveLength(1);
+          expect(setCookies[0]).toMatch(/^fb_auth_tx=; .*Max-Age=0/);
+          const cookie = setCookies[0].split(';')[0];
+          expect((await call('/api/tasks', { cookie })).status).toBe(401);
+          expect(await rolesOf(cookie)).toEqual([]);
+        }
+      }
+    );
+  });
+
+  it('lets listed members and admins in and refuses an unverified address', async () => {
+    await withEnv(
+      {
+        OIDC_ADMIN_EMAILS: 'Boss@example.test',
+        OIDC_MEMBER_EMAILS: 'staff@example.test',
+        OIDC_ADMIN_ROLES: 'Flowboard-Admins',
+      },
+      async () => {
+        const admin = await signIn({
+          sub: 'listed-admin',
+          email: 'boss@example.test',
+          email_verified: true,
+        });
+        expect(await rolesOf(admin.cookie)).toContain('admin');
+
+        const member = await signIn({
+          sub: 'listed-member',
+          email: 'STAFF@example.test',
+          email_verified: true,
+        });
+        expect(await rolesOf(member.cookie)).toEqual(['viewer', 'member']);
+        const write = await call('/api/states', {
+          method: 'POST',
+          cookie: member.cookie,
+          csrf: member.csrf,
+          body: { name: `Listed ${randomUUID()}`, color: '#123456' },
+        });
+        expect(write.status).toBe(201);
+
+        // Role names match whatever their case.
+        const groupAdmin = await signIn({
+          sub: 'group-admin',
+          roles: ['flowboard-admins'],
+        });
+        expect(await rolesOf(groupAdmin.cookie)).toContain('admin');
+
+        // Anyone can type an address at a self-service provider, so a listed
+        // one counts only when the provider has verified it.
+        for (const email_verified of [false, 'true', undefined]) {
+          const response = await finishLogin({
+            sub: 'unverified-1',
+            email: 'boss@example.test',
+            email_verified,
+          });
+          expect(response.headers.get('location')).toBe('/board?signin=denied');
+          expect(cookieValues(response)).not.toHaveProperty('fb_session');
+        }
+      }
+    );
+  });
+
+  it('ends every session of an account that has lost its access', async () => {
+    const account = { sub: 'left-the-team', roles: ['member'] };
+    const laptop = await signIn(account);
+    const phone = await signIn(account);
+    const colleague = await signIn({ sub: 'still-here', roles: ['member'] });
+
+    // The provider no longer sends a role. The refusal would mean little if
+    // the sessions from before it could still read and write.
+    const refused = await finishLogin(
+      { sub: account.sub },
+      { cookie: laptop.cookie }
+    );
+    expect(refused.headers.get('location')).toBe('/board?signin=denied');
+    for (const session of [laptop, phone]) {
+      expect(
+        (await call('/api/tasks', { cookie: session.cookie })).status
+      ).toBe(401);
+    }
+    expect(
+      (await call('/api/tasks', { cookie: colleague.cookie })).status
+    ).toBe(200);
+  });
+
+  it('keeps the open session when a different account is refused', async () => {
+    const owner = await signIn({ sub: 'owner-1', roles: ['member'] });
+    const refused = await finishLogin(
+      { sub: 'visitor-1' },
+      { cookie: owner.cookie }
+    );
+    expect(refused.headers.get('location')).toBe('/board?signin=denied');
+    expect((await call('/api/tasks', { cookie: owner.cookie })).status).toBe(
+      200
+    );
+  });
+
+  it('logs one reason for a refusal and nothing about the account', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     try {
-      const unverified = await signIn({
-        sub: 'email-1',
-        email: 'admin@example.com',
-        email_verified: false,
+      await withEnv({ OIDC_MEMBER_EMAILS: 'staff@example.test' }, async () => {
+        for (const [claims, reason] of [
+          [
+            { email: 'stranger@example.test', email_verified: true },
+            'no_role_claim_or_listed_email',
+          ],
+          [{ roles: ['/secret-group'] }, 'role_claim_not_mapped'],
+          [{ email: 'staff@example.test' }, 'email_not_verified'],
+        ] as Array<[Record<string, unknown>, string]>) {
+          warn.mockClear();
+          await finishLogin({ sub: 'private-subject', ...claims });
+          expect(warn.mock.calls).toEqual([
+            [`auth.login_denied reason=${reason}`],
+          ]);
+        }
       });
-      const unverifiedSession = (await (
-        await call('/api/auth/session', { cookie: unverified.cookie })
-      ).json()) as { principal: { roles: string[] } };
-      expect(unverifiedSession.principal.roles).toEqual(['viewer']);
-
-      const verified = await signIn({
-        sub: 'email-2',
-        email: 'admin@example.com',
-        email_verified: true,
-      });
-      const verifiedSession = (await (
-        await call('/api/auth/session', { cookie: verified.cookie })
-      ).json()) as { principal: { roles: string[] } };
-      expect(verifiedSession.principal.roles).toContain('admin');
-
-      const groupAdmin = await signIn({
-        sub: 'group-1',
-        roles: ['Flowboard-Admins'],
-      });
-      const groupSession = (await (
-        await call('/api/auth/session', { cookie: groupAdmin.cookie })
-      ).json()) as { principal: { roles: string[] } };
-      expect(groupSession.principal.roles).toContain('admin');
     } finally {
-      if (previousEmails === undefined) delete process.env.OIDC_ADMIN_EMAILS;
-      else process.env.OIDC_ADMIN_EMAILS = previousEmails;
-      if (previousRoles === undefined) delete process.env.OIDC_ADMIN_ROLES;
-      else process.env.OIDC_ADMIN_ROLES = previousRoles;
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once at boot that empty email lists may lock everyone out', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    try {
+      const app = await NestFactory.create(AppModule, {
+        logger: false,
+        abortOnError: false,
+      });
+      await app.init();
+      await app.close();
+      const warnings = warn.mock.calls
+        .map(([message]) => String(message))
+        .filter(message => message.startsWith('auth.config_warning '));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('nobody can sign in');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('asks the provider for an account only when told to', async () => {
+    const plain = await beginLogin('/board');
+    expect(plain.location.searchParams.has('prompt')).toBe(false);
+
+    const choose = await call(
+      '/api/auth/login?returnTo=%2Fboard&prompt=select_account'
+    );
+    expect(choose.status).toBe(302);
+    expect(
+      new URL(choose.headers.get('location') ?? '').searchParams.get('prompt')
+    ).toBe('select_account');
+
+    // Keycloak lists its prompts, and `select_account` is not among them.
+    const keycloak = await startMockIdp({
+      prompt_values_supported: ['none', 'login', 'consent'],
+    });
+    try {
+      const other = await withEnv({ OIDC_ISSUER: keycloak.issuer }, () =>
+        call('/api/auth/login?prompt=select_account')
+      );
+      const target = new URL(other.headers.get('location') ?? '');
+      expect(target.origin).toBe(keycloak.issuer);
+      expect(target.searchParams.get('prompt')).toBe('login');
+    } finally {
+      await keycloak.close();
+    }
+
+    for (const query of [
+      'prompt=none',
+      'prompt=login',
+      'prompt=select_account%20none',
+      'prompt=select_account&prompt=none',
+      'prompt=',
+    ]) {
+      const response = await call(`/api/auth/login?${query}`);
+      expect([query, response.status]).toEqual([query, 400]);
     }
   });
 
@@ -840,55 +1059,45 @@ describe('BL-49 OIDC Authorization Code + PKCE sessions (AUTH_MODE=enforced)', (
     expect(patch.status).toBe(200);
   });
 
-  it('maps IdP claims to viewer/member/admin and blocks viewer mutations', async () => {
-    const viewer = await signIn({ sub: 'reader-1' });
-    const viewerSession = await call('/api/auth/session', {
-      cookie: viewer.cookie,
-    });
-    expect(
-      ((await viewerSession.json()) as { principal: { roles: string[] } })
-        .principal.roles
-    ).toEqual(['viewer']);
-    expect((await call('/api/states', { cookie: viewer.cookie })).status).toBe(
-      200
-    );
-    const viewerWrite = await call('/api/states', {
-      method: 'POST',
-      cookie: viewer.cookie,
-      csrf: viewer.csrf,
-      body: { name: 'Viewer write', color: '#111111' },
-    });
-    expect(viewerWrite.status).toBe(403);
-    const viewerTask = await call('/api/tasks', {
-      method: 'POST',
-      cookie: viewer.cookie,
-      csrf: viewer.csrf,
-      body: { title: 'nope' },
-    });
-    expect(viewerTask.status).toBe(403);
-    expect(await viewerTask.json()).toMatchObject({
-      statusCode: 403,
-      message: 'Forbidden',
-    });
+  it('lets every other account read, but not write, with OIDC_UNMAPPED_ACCESS=viewer', async () => {
+    await withEnv({ OIDC_UNMAPPED_ACCESS: 'viewer' }, async () => {
+      const viewer = await signIn({ sub: 'reader-1' });
+      expect(await rolesOf(viewer.cookie)).toEqual(['viewer']);
+      for (const path of ['/api/states', '/api/tasks']) {
+        expect((await call(path, { cookie: viewer.cookie })).status).toBe(200);
+      }
+      const viewerWrite = await call('/api/states', {
+        method: 'POST',
+        cookie: viewer.cookie,
+        csrf: viewer.csrf,
+        body: { name: 'Viewer write', color: '#111111' },
+      });
+      expect(viewerWrite.status).toBe(403);
+      const viewerTask = await call('/api/tasks', {
+        method: 'POST',
+        cookie: viewer.cookie,
+        csrf: viewer.csrf,
+        body: { title: 'nope' },
+      });
+      expect(viewerTask.status).toBe(403);
+      expect(await viewerTask.json()).toMatchObject({
+        statusCode: 403,
+        message: 'Forbidden',
+      });
 
-    const member = await signIn({ sub: 'writer-2', roles: ['member'] });
-    const memberSession = await call('/api/auth/session', {
-      cookie: member.cookie,
+      const member = await signIn({ sub: 'writer-2', roles: ['member'] });
+      expect(await rolesOf(member.cookie)).toEqual(['viewer', 'member']);
+      expect(
+        (
+          await call('/api/states', {
+            method: 'POST',
+            cookie: member.cookie,
+            csrf: member.csrf,
+            body: { name: `Member write ${randomUUID()}`, color: '#111111' },
+          })
+        ).status
+      ).toBe(201);
     });
-    expect(
-      ((await memberSession.json()) as { principal: { roles: string[] } })
-        .principal.roles
-    ).toEqual(['viewer', 'member']);
-    expect(
-      (
-        await call('/api/states', {
-          method: 'POST',
-          cookie: member.cookie,
-          csrf: member.csrf,
-          body: { name: `Member write ${randomUUID()}`, color: '#111111' },
-        })
-      ).status
-    ).toBe(201);
   });
 
   it('revokes the session on logout, clears both cookies, and rejects the old cookie', async () => {
@@ -1122,45 +1331,49 @@ describe('BL-49 auth primitives (unit)', () => {
     expect(validateReturnTo('/board/./x')).toBe('/board/x');
   });
 
-  it('maps claims to roles with viewer as the default', () => {
-    const config = {
+  it('maps claims to roles and gives an unmapped identity what the setting says', () => {
+    const configFor = (unmappedAccess: UnmappedAccess) => ({
       roleClaim: 'roles',
       adminRoles: ['admin'],
       memberRoles: ['member'],
       adminEmails: ['boss@example.test'],
       memberEmails: ['staff@example.test'],
-    };
-    expect(mapRoles({ claims: {}, config })).toEqual(['viewer']);
-    expect(mapRoles({ claims: { roles: 'admin' }, config })).toEqual([
-      'viewer',
-      'member',
-      'admin',
-    ]);
-    expect(
-      mapRoles({ claims: { roles: ['viewer', 'member'] }, config })
-    ).toEqual(['viewer', 'member']);
-    expect(
-      mapRoles({
-        claims: { email: 'STAFF@example.test', email_verified: true },
-        config,
-      })
-    ).toEqual(['viewer', 'member']);
-    expect(
-      mapRoles({
-        claims: { email: 'boss@example.test', email_verified: true },
-        config,
-      })
-    ).toEqual(['viewer', 'member', 'admin']);
-    // An unverified address grants nothing, however it is spelled.
-    expect(
-      mapRoles({ claims: { email: 'boss@example.test' }, config })
-    ).toEqual(['viewer']);
-    expect(
-      mapRoles({
-        claims: { email: 'boss@example.test', email_verified: 'true' },
-        config,
-      })
-    ).toEqual(['viewer']);
+      unmappedAccess,
+    });
+    for (const unmappedAccess of ['deny', 'viewer'] as const) {
+      const config = configFor(unmappedAccess);
+      expect(mapRoles({ claims: { roles: 'admin' }, config })).toEqual([
+        'viewer',
+        'member',
+        'admin',
+      ]);
+      expect(
+        mapRoles({ claims: { roles: ['viewer', 'member'] }, config })
+      ).toEqual(['viewer', 'member']);
+      expect(
+        mapRoles({
+          claims: { email: 'STAFF@example.test', email_verified: true },
+          config,
+        })
+      ).toEqual(['viewer', 'member']);
+      expect(
+        mapRoles({
+          claims: { email: 'boss@example.test', email_verified: true },
+          config,
+        })
+      ).toEqual(['viewer', 'member', 'admin']);
+      for (const claims of [
+        {},
+        { roles: ['viewer'] },
+        // An unverified address grants nothing, however it is spelled.
+        { email: 'boss@example.test' },
+        { email: 'boss@example.test', email_verified: 'true' },
+      ]) {
+        expect(mapRoles({ claims, config })).toEqual(
+          unmappedAccess === 'viewer' ? ['viewer'] : null
+        );
+      }
+    }
   });
 
   it('rejects unsigned and symmetric ID token algorithms', () => {
@@ -1309,6 +1522,7 @@ describe('BL-49 auth primitives (unit)', () => {
         memberRoles: [],
         adminEmails: [],
         memberEmails: [],
+        unmappedAccess: 'deny',
       },
       async () =>
         new Response(
@@ -1324,6 +1538,49 @@ describe('BL-49 auth primitives (unit)', () => {
     await expect(client.discovery()).rejects.toThrow(
       /discovery issuer does not match/
     );
+  });
+
+  it('asks for the account in a way that the provider understands', async () => {
+    for (const [supported, prompt] of [
+      // Google publishes no list and documents `select_account`.
+      [undefined, 'select_account'],
+      ['not-a-list', 'select_account'],
+      [['none', 'login', 'select_account'], 'select_account'],
+      // Keycloak ignores `select_account` but shows its form for `login`.
+      [['none', 'login', 'consent'], 'login'],
+      [['none'], undefined],
+    ] as Array<[unknown, string | undefined]>) {
+      const issuer = 'http://issuer.test';
+      const client = new OidcClient(
+        {
+          issuer,
+          clientId: 'flowboard',
+          redirectUri: 'http://app.test/api/auth/callback',
+          scopes: 'openid',
+          roleClaim: 'roles',
+          adminRoles: [],
+          memberRoles: [],
+          adminEmails: [],
+          memberEmails: [],
+          unmappedAccess: 'deny',
+        },
+        async () =>
+          new Response(
+            JSON.stringify({
+              issuer,
+              authorization_endpoint: `${issuer}/authorize`,
+              token_endpoint: `${issuer}/token`,
+              jwks_uri: `${issuer}/jwks`,
+              prompt_values_supported: supported,
+            }),
+            { status: 200 }
+          )
+      );
+      expect([
+        supported,
+        accountChooserPrompt(await client.discovery()),
+      ]).toEqual([supported, prompt]);
+    }
   });
 
   it('validates session cookie names and TTL bounds', () => {
@@ -1399,5 +1656,55 @@ describe('BL-49 auth primitives (unit)', () => {
     expect(() =>
       validateAuthConfig({ OIDC_POST_LOGOUT_REDIRECT_URI: 'not-a-url' })
     ).toThrow(/Invalid OIDC_POST_LOGOUT_REDIRECT_URI/);
+  });
+
+  it('refuses to boot on an unknown OIDC_UNMAPPED_ACCESS, also before sign-in is set up', async () => {
+    for (const value of ['everyone', 'Viewer', 'true', 'deny,viewer']) {
+      expect(() => validateAuthConfig({ OIDC_UNMAPPED_ACCESS: value })).toThrow(
+        /Invalid OIDC_UNMAPPED_ACCESS .*expected deny or viewer/
+      );
+    }
+    for (const value of [undefined, '', 'deny', 'viewer', ' viewer ']) {
+      expect(() =>
+        validateAuthConfig({ OIDC_UNMAPPED_ACCESS: value })
+      ).not.toThrow();
+    }
+    // The guard is built while Nest starts, so throwing here stops the boot.
+    await withEnv({ OIDC_UNMAPPED_ACCESS: 'everyone' }, () => {
+      expect(
+        () => new AuthGuard(new Reflector(), new InMemorySessionStore())
+      ).toThrow(/Invalid OIDC_UNMAPPED_ACCESS/);
+    });
+  });
+
+  it('finds the settings that could lock everyone out', () => {
+    const enforced = {
+      AUTH_MODE: 'enforced',
+      OIDC_ISSUER: 'https://issuer.example',
+      OIDC_CLIENT_ID: 'flowboard',
+      OIDC_REDIRECT_URI: 'https://flowboard.example/api/auth/callback',
+      OIDC_ROLE_CLAIM: 'groups',
+    };
+    expect(authConfigWarnings(enforced)).toEqual([
+      expect.stringMatching(
+        /OIDC_ADMIN_EMAILS.*OIDC_MEMBER_EMAILS.*"groups".*nobody can sign in/
+      ),
+    ]);
+    // Without a provider nobody gets in either, whatever the lists say.
+    expect(
+      authConfigWarnings({
+        AUTH_MODE: 'enforced',
+        OIDC_ADMIN_EMAILS: 'boss@example.test',
+      })
+    ).toEqual([expect.stringMatching(/OIDC_ISSUER.*nobody can sign in/)]);
+    for (const quiet of [
+      {},
+      { ...enforced, AUTH_MODE: 'disabled_trusted_lan' },
+      { ...enforced, OIDC_UNMAPPED_ACCESS: 'viewer' },
+      { ...enforced, OIDC_ADMIN_EMAILS: 'boss@example.test' },
+      { ...enforced, OIDC_MEMBER_EMAILS: 'staff@example.test' },
+    ]) {
+      expect(authConfigWarnings(quiet)).toEqual([]);
+    }
   });
 });

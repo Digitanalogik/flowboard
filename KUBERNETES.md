@@ -164,6 +164,7 @@ kubectl -n flowboard describe pvc database-data-flowboard-database-0
 | A volume claim stays `Pending` | No matching StorageClass. This also keeps the backup job `Pending` |
 | `502` from the frontend | Nginx cannot reach the backend. Check the endpoint slices and network policies |
 | Reading works but saving fails in the browser | `CORS_ORIGINS` differs from the address in the browser, including the port |
+| The sign-in page says that an account has no access | It matches no role, and its email is on no list or not verified. In the backend log, `auth.login_denied` gives the reason |
 | `restore-database.sh` refuses to run | Backend pods or a backup job still exist. See [restore](#restore) |
 
 ### Backup
@@ -336,8 +337,11 @@ unset FLOWBOARD_OIDC_CLIENT_SECRET
 ```
 
 5. Check that a request without a session is refused: `curl -si http://10.15.10.4:30080/api/tasks` must answer `401`.
+6. Sign in with an account that has no role and is on no list. The page must say that it has no access.
 
-**Everyone the provider accepts can read the whole board,** even without a mapped role. With a provider such as Google that could be anyone with an account. Restrict the accounts at the provider.
+**Images up to 1.0.6 fail step 6.** They ignore `OIDC_UNMAPPED_ACCESS` and let every account the provider accepts read the whole board. With a provider such as Google, that is anyone. Use a newer image, or restrict the accounts at the provider.
+
+**To remove somebody,** take their email off the list and apply the overlay. That signs everyone out and restarts the backend and the database, which share one ConfigMap, so expect a short interruption. Adding somebody does the same. If their role comes from the provider, remove it there, and then run `kubectl -n flowboard rollout restart deployment/flowboard-backend`. Otherwise an open session keeps its role until it expires.
 
 ### Proxy trust and application limits
 
@@ -457,6 +461,8 @@ curl -si "https://$HOST/api/tasks"
 curl -si "https://$HOST/api/docs"
 curl -si "https://$HOST/api/docs-json"
 ```
+
+Then sign in with an account that has no role and is on no list. The page must say that it has no access. If the board opens, the image ignores `OIDC_UNMAPPED_ACCESS`.
 
 **Application limit.** Wait a minute for fresh counters. Expect five `401` and then `429`, even though every request claims another address. The probes must still answer `200`, and a second computer must still get `401`.
 

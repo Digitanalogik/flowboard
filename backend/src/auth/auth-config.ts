@@ -37,6 +37,45 @@ export function validateAuthConfig(env: NodeJS.ProcessEnv = process.env): void {
   }
 }
 
+/**
+ * Settings that are valid but leave nobody able to sign in, or may do so. They
+ * are logged at boot, because otherwise the first sign of trouble is an
+ * administrator who cannot get in.
+ */
+export function authConfigWarnings(
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  if (parseAuthMode(env.AUTH_MODE) !== 'enforced') return [];
+  const config = parseOidcConfig(env);
+  if (!config) {
+    return [
+      'AUTH_MODE=enforced needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URI: until all three are set, nobody can sign in',
+    ];
+  }
+  const listed = config.adminEmails.length + config.memberEmails.length;
+  if (config.unmappedAccess === 'deny' && listed === 0) {
+    return [
+      `OIDC_ADMIN_EMAILS and OIDC_MEMBER_EMAILS are empty: unless the provider sends roles in the ${JSON.stringify(config.roleClaim)} claim, nobody can sign in`,
+    ];
+  }
+  return [];
+}
+
+export type UnmappedAccess = 'deny' | 'viewer';
+
+/**
+ * Refusing is the default, because anybody can have an account at a public
+ * provider such as Google.
+ */
+function parseUnmappedAccess(raw: string | undefined): UnmappedAccess {
+  const value = raw?.trim();
+  if (!value) return 'deny';
+  if (value === 'deny' || value === 'viewer') return value;
+  throw new Error(
+    `Invalid OIDC_UNMAPPED_ACCESS ${JSON.stringify(raw)}: expected deny or viewer`
+  );
+}
+
 export interface OidcConfig {
   /** Discovery issuer, trailing slashes stripped. */
   issuer: string;
@@ -51,6 +90,8 @@ export interface OidcConfig {
   memberRoles: string[];
   adminEmails: string[];
   memberEmails: string[];
+  /** What an accepted account gets when no role and no list names it. */
+  unmappedAccess: UnmappedAccess;
 }
 
 function assertAbsoluteUrl(name: string, value: string): void {
@@ -92,6 +133,8 @@ export function parseOidcConfig(
     // "validated at boot", so a typo must fail the boot either way.
     assertAbsoluteUrl('OIDC_POST_LOGOUT_REDIRECT_URI', postLogoutRedirectUri);
   }
+  // Checked before the early return for the same reason.
+  const unmappedAccess = parseUnmappedAccess(env.OIDC_UNMAPPED_ACCESS);
   const issuer = env.OIDC_ISSUER?.trim();
   const clientId = env.OIDC_CLIENT_ID?.trim();
   const redirectUri = env.OIDC_REDIRECT_URI?.trim();
@@ -108,7 +151,7 @@ export function parseOidcConfig(
     roleClaim: env.OIDC_ROLE_CLAIM?.trim() || 'roles',
     // Role names are compared against lower-cased claim values, so the
     // configured names are lower-cased too: `OIDC_ADMIN_ROLES=Flowboard-Admins`
-    // otherwise silently matched nothing and demoted real admins to viewers.
+    // otherwise silently matches nothing and shuts real admins out.
     adminRoles: csvLower(env.OIDC_ADMIN_ROLES, ['admin', 'flowboard-admin']),
     memberRoles: csvLower(env.OIDC_MEMBER_ROLES, [
       'member',
@@ -116,6 +159,7 @@ export function parseOidcConfig(
     ]),
     adminEmails: csvLower(env.OIDC_ADMIN_EMAILS),
     memberEmails: csvLower(env.OIDC_MEMBER_EMAILS),
+    unmappedAccess,
   };
 }
 

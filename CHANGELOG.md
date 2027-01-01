@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Sign-in refuses accounts that nobody listed.** An account that matches no role and no verified email on a list gets no session. The sign-in page says so and offers another account. Until now, every account the provider accepted could read the whole board. **If you rely on that, set `OIDC_UNMAPPED_ACCESS=viewer` before you upgrade.** Nothing changes without `AUTH_MODE=enforced` (`BL-65`).
+
 ## 1.0.6 — 2027-01-01
 
 Trusted-LAN release completing the Wave 2 delivery slices on top of `1.0.5`: OIDC session sign-in, default-deny RBAC, measured multi-client convergence, and the remaining multi-device UX and accessibility work. Flowboard still has **no public-internet clearance**: keep deployments on localhost or a firewalled trusted LAN until Wave 4's launch gate (`BL-42` live ingress evidence plus `BL-27` negative-access verification and the human security sign-off on issue #24) passes — the delivered auth slices (`BL-48`, `BL-49`, `BL-53`) are not the whole gate.

@@ -26,6 +26,7 @@ import {
   verifyIdTokenSignature,
 } from './jwt';
 import {
+  accountChooserPrompt,
   buildAuthorizationUrl,
   OidcClient,
   OidcProviderError,
@@ -36,7 +37,7 @@ import {
   type RequestPrincipal,
 } from './request-principal';
 import { DEFAULT_RETURN_TO, validateReturnTo } from './return-to';
-import { mapRoles } from './roles';
+import { mapRoles, unmappedReason } from './roles';
 import { InMemorySessionStore } from './session-store';
 
 export const DEFAULT_WORKSPACE_ID = 'default';
@@ -52,6 +53,9 @@ export interface RedirectResult {
 }
 
 const TX_COOKIE_MAX_AGE_SECONDS = 10 * 60;
+
+/** The only `prompt` a caller may ask for. */
+export const ACCOUNT_CHOOSER_PROMPT = 'select_account';
 
 @Injectable()
 export class AuthService {
@@ -88,9 +92,13 @@ export class AuthService {
   /** Starts the Authorization Code + PKCE handshake (302 to the provider). */
   async beginLogin(
     request: AuthRequestLike,
-    returnToRaw: string | undefined
+    returnToRaw: string | undefined,
+    prompt?: string
   ): Promise<RedirectResult> {
     const returnTo = validateReturnTo(returnToRaw);
+    if (prompt !== undefined && prompt !== ACCOUNT_CHOOSER_PROMPT) {
+      throw new BadRequestException('Invalid prompt');
+    }
     if (parseAuthMode(process.env.AUTH_MODE) !== 'enforced') {
       return { location: returnTo, setCookies: [] };
     }
@@ -123,6 +131,7 @@ export class AuthService {
       state,
       nonce,
       codeChallenge: challenge,
+      prompt: prompt && accountChooserPrompt(discovery),
     });
     return {
       location,
@@ -174,10 +183,25 @@ export class AuthService {
         clientId: config.clientId,
         nonce: pending.nonce,
       });
+      const roles = mapRoles({ claims, config });
+      if (!roles) {
+        this.logger.warn(
+          `auth.login_denied reason=${unmappedReason({ claims, config })}`
+        );
+        // The provider has just said that this identity has no access, so its
+        // sessions from before end as well. Another account that is signed in
+        // in this browser keeps its session.
+        this.sessions.deleteSessionsOf(claims.sub);
+        return this.returnToApp(
+          params.request,
+          pending.returnTo,
+          SIGN_IN_DENIED
+        );
+      }
       const sessionId = this.sessions.createSession({
         actorId: claims.sub,
         actorType: 'human',
-        roles: mapRoles({ claims, config }),
+        roles,
         scopes: [],
         workspaceId: DEFAULT_WORKSPACE_ID,
         ...(typeof claims.email === 'string' && claims.email.length > 0
@@ -273,17 +297,28 @@ export class AuthService {
     // failure the user cannot fix by trying again later, and is not "cancelled".
     const outcome =
       params.error === 'access_denied' ? SIGN_IN_CANCELLED : SIGN_IN_FAILED;
+    return this.returnToApp(
+      params.request,
+      pending?.returnTo ?? DEFAULT_RETURN_TO,
+      outcome
+    );
+  }
+
+  /** Ends the login transaction and lets the SPA explain the outcome. */
+  private returnToApp(
+    request: AuthRequestLike,
+    returnTo: string,
+    outcome: SignInOutcome
+  ): RedirectResult {
+    const sessionConfig = parseSessionConfig();
     return {
-      location: signInMarkerLocation(
-        pending?.returnTo ?? DEFAULT_RETURN_TO,
-        outcome
-      ),
+      location: signInMarkerLocation(returnTo, outcome),
       setCookies: [
         clearCookie(sessionConfig.txCookieName, {
           httpOnly: true,
           path: '/api/auth',
           sameSite: 'Lax',
-          secure: isSecureRequest(params.request, sessionConfig.forceSecure),
+          secure: isSecureRequest(request, sessionConfig.forceSecure),
         }),
       ],
     };
@@ -392,23 +427,26 @@ function toPrincipalDto(principal: RequestPrincipal): SessionPrincipalDto {
   };
 }
 
-/** Query parameter the SPA reads to explain an aborted sign-in. */
+/** Query parameter the SPA reads to explain a sign-in without a session. */
 export const SIGN_IN_MARKER = 'signin';
 export const SIGN_IN_CANCELLED = 'cancelled';
+export const SIGN_IN_DENIED = 'denied';
 export const SIGN_IN_FAILED = 'failed';
+type SignInOutcome =
+  typeof SIGN_IN_CANCELLED | typeof SIGN_IN_DENIED | typeof SIGN_IN_FAILED;
 
 /**
- * Adds the abort marker to a validated same-origin path. The path is
+ * Adds the marker to a validated same-origin path. The path is
  * re-normalised here (never trusted as-is) so this helper cannot turn
  * `/.//evil.example` into the protocol-relative `//evil.example`, and the
- * marker value is a closed set of two literals.
+ * marker value is a closed set of literals.
  */
 function signInMarkerLocation(
   returnTo: string,
-  reason: typeof SIGN_IN_CANCELLED | typeof SIGN_IN_FAILED
+  outcome: SignInOutcome
 ): string {
   const url = new URL(validateReturnTo(returnTo), 'http://flowboard.invalid');
-  url.searchParams.set(SIGN_IN_MARKER, reason);
+  url.searchParams.set(SIGN_IN_MARKER, outcome);
   const location = `${url.pathname}${url.search}`;
   if (!location.startsWith('/') || location.startsWith('//')) {
     throw new BadRequestException('Invalid returnTo');

@@ -337,6 +337,9 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
                 'PUBLIC_INTERNET_MODE': 'false',
                 'AUTH_COOKIE_SECURE': 'false',
             }
+        # Opening the board to every account of a provider is a choice for a
+        # private copy, never for a manifest in this repository.
+        expected_auth['OIDC_UNMAPPED_ACCESS'] = 'deny'
         for key, value in expected_auth.items():
             if config_data.get(key) != value:
                 fail(f'{label}: backend ConfigMap {key} must be {value}')

@@ -53,7 +53,7 @@ Settings live in `.env`, and [`.env.example`](.env.example) explains them. You a
 | `ENABLE_SWAGGER` | off | `true` serves the API documentation at `/api/docs` |
 | `IMAGE_TAG` | `1.0.6` | Image version. Use a `dev-*` tag for your own builds |
 
-To turn sign-in on, set `AUTH_MODE=enforced` and the `OIDC_*` values. **Everyone the provider lets in can read the whole board**, so restrict the accounts at the provider.
+To turn sign-in on, set `AUTH_MODE=enforced` and the `OIDC_*` values. Only accounts with a matching role, or with a verified email on your lists, get in. **Images up to 1.0.6 do not check this: everyone the provider lets in can read the whole board**, so with those, restrict the accounts at the provider.
 
 [KUBERNETES.md](KUBERNETES.md) covers the cluster deployment, backups, restores, upgrades and rollbacks.
 

@@ -88,6 +88,7 @@ services:
       OIDC_MEMBER_ROLES: ${OIDC_MEMBER_ROLES:-member,flowboard-member}
       OIDC_ADMIN_EMAILS: ${OIDC_ADMIN_EMAILS:-}
       OIDC_MEMBER_EMAILS: ${OIDC_MEMBER_EMAILS:-}
+      OIDC_UNMAPPED_ACCESS: ${OIDC_UNMAPPED_ACCESS:-deny}
       SESSION_TTL_SEC: ${SESSION_TTL_SEC:-28800}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       # BL-13 / AUD-13: /api/docs and /api/docs-json stay 404 in production

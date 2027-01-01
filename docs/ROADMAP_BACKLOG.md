@@ -54,7 +54,6 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-65 | P1 S            | WS-1   | -     | AUD-29   | Refuse sign-ins that map to no role by default, instead of giving every accepted account read access to the whole board. |
 | BL-66 | P1 M            | WS-4   | BL-65, BL-77 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, so that Google sign-in works on a phone at home. |
 | BL-67 | P2 M            | WS-1   | BL-65 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
 | BL-77 | P1 M            | WS-4   | BL-65 | AUD-29   | Build a staging cluster on AWS that one command creates and one removes, so the audit for issue #24 never touches the home network. |
