@@ -37,7 +37,7 @@ No open rows: `BL-58` is delivered, in [DELIVERED.md](DELIVERED.md). `BL-79` has
 
 ### 1.1.0 · Phone held upright
 
-**Responsive strategy, set by the maintainer on 2027-01-01 and re-sequenced after the flagship audit:** dragging moves a card on a computer; tapping does on a phone, with dragging kept for special cases. The fixes that help every screen come first — the Move menu, the read view and one-step archiving — and the phone-only layout (`BL-61`) comes last. Before building tabs, try simple stacked sections plus the Move menu; the single real-device trial in `BL-76` (which folds in the old phone workshop) decides, so there is one evaluation, not two.
+**Responsive strategy, decided by the maintainer in the phone workshop on 2027-01-01:** dragging moves a card on a computer and a tablet; on a phone held upright a Move button on the card does, and there is no dragging. That phone shows one state at a time with a tab for each, one fixed Add button and, during a search, one list with the hits of every state. The fixes that help every screen still come first — the Move menu, the read view and one-step archiving — and the phone-only layout (`BL-61`) comes last. `BL-76` checks these choices on real phones.
 
 | ID    | Priority / size | Stream | After                                       | Evidence | Outcome |
 | ----- | --------------- | ------ | ------------------------------------------- | -------- | ------- |
