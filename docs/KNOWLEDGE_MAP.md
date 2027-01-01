@@ -82,7 +82,7 @@ Migrations create the schema. They run in the backend container's start command,
 
 **Ordering.** The database refuses negative and duplicate positions. Uniqueness is checked at commit, so one bulk `UPDATE` can renumber a whole column. Keeping the numbers free of gaps is the code's job.
 
-**Versions.** `version` rises when a task's content, assignee, column or archive state really changes. Reordering inside a column, shifting neighbours and edits that change nothing leave it alone. Otherwise people would get conflicts for changes they cannot see.
+**Versions.** `version` rises when a task's content, assignee, column or archive state really changes. Reordering inside a column, shifting neighbours and edits that change nothing leave it alone.
 
 **Lock order.** Always take locks in this order: the advisory lock for column changes, `workflow_states` by ascending UUID, `assignees`, then `tasks`. A task write locks its column first, then the task, and then checks that the task has not moved meanwhile. If it has, it rolls back to a savepoint and tries again. Edits, archiving and restoring read their result inside the transaction, so a concurrent delete cannot turn a saved change into a `404`.
 
@@ -115,9 +115,9 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 **Limits, health and logs**
 
 - Rate limits count per client IP across all routes: 300 reads, 120 writes and 30 sign-in requests a minute. Only the live and ready probes are exempt.
-- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on a connection of their own and answer a plain `503` when it is down. The serving pool bounds every wait — 2 s to connect, 25 s lock, 27 s statement, 10 s idle in a transaction; migrations keep none.
+- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on a connection of their own and answer a plain `503` when it is down. The serving pool limits each statement — 2 s connect, 25 s lock, 27 s statement, 27.5 s client, 10 s idle in a transaction; migrations keep none. Nginx cuts a long request at 30 s.
 - Every response carries `X-Request-Id`. Each request writes one JSON log line with its method, path, status, duration and actor. Bodies, query strings, cookies and tokens are never logged.
-- On `SIGTERM` the server finishes open requests and closes the database pool.
+- On `SIGTERM` the server finishes open requests and closes both database pools.
 
 ## Sign-in and roles
 

@@ -57,17 +57,26 @@ export function databaseConnectionOptions(
  * BL-80: how long the serving role may wait on the database. Migrations get
  * none of these (see {@link runtimeDataSourceOptions}).
  *
+ * **Every value bounds one statement, not one request.** A request that runs
+ * several statements can therefore take longer than any number below; Nginx
+ * still cuts it after 30 s, and a write it cut may already be committed.
+ *
  * | Limit | Value | Why this value |
  * | --- | --- | --- |
  * | connection acquisition | 2 s | a pool with every connection busy answers `503` quickly instead of queueing behind a stuck query |
  * | `lock_timeout` | 25 s | outlasts the 20 s `ACCESS EXCLUSIVE` lock of CI's shutdown drill, so a legitimate write still drains |
- * | `statement_timeout` | 27 s | above `lock_timeout`, so a lock wait reports `55P03` and not `57014`; acquisition plus statement is 29 s, under the 30 s Nginx read/send timeout and the 30 s Compose and Kubernetes termination grace |
+ * | `statement_timeout` | 27 s | server side; above `lock_timeout`, so a lock wait reports `55P03` and not `57014` |
+ * | `query_timeout` | 27.5 s | client side, just above `statement_timeout`: a server that accepts the socket and then stops answering never applies a server-side limit, and this ends the wait |
  * | `idle_in_transaction_session_timeout` | 10 s | every application transaction is short pure SQL, so 10 s idle means a leak: PostgreSQL ends that session and releases its locks |
+ *
+ * One statement plus the wait for its connection stays under the 30 s Nginx
+ * read/send timeout and the 30 s Compose and Kubernetes termination grace.
  */
 export const DATABASE_TIMEOUTS = {
   connectionTimeoutMillis: 2_000,
   lockTimeoutMs: 25_000,
   statementTimeoutMs: 27_000,
+  queryTimeoutMs: 27_500,
   idleInTransactionTimeoutMs: 10_000,
 } as const;
 
@@ -98,9 +107,10 @@ export const AppDataSource = new DataSource({
 
 /**
  * BL-80: the options the running server connects with — the same connection as
- * {@link AppDataSource} plus the wait limits. `pg` sends the three timeouts as
- * connection startup parameters and applies `connectionTimeoutMillis` both to
- * opening a connection and to waiting for a free one in a full pool.
+ * {@link AppDataSource} plus the wait limits. `pg` sends the three server-side
+ * timeouts as connection startup parameters, applies `connectionTimeoutMillis`
+ * both to opening a connection and to waiting for a free one in a full pool,
+ * and enforces `query_timeout` itself so a frozen server still ends the wait.
  */
 export function runtimeDataSourceOptions(): DataSourceOptions {
   return {
@@ -110,6 +120,7 @@ export function runtimeDataSourceOptions(): DataSourceOptions {
       connectionTimeoutMillis: DATABASE_TIMEOUTS.connectionTimeoutMillis,
       lock_timeout: DATABASE_TIMEOUTS.lockTimeoutMs,
       statement_timeout: DATABASE_TIMEOUTS.statementTimeoutMs,
+      query_timeout: DATABASE_TIMEOUTS.queryTimeoutMs,
       idle_in_transaction_session_timeout:
         DATABASE_TIMEOUTS.idleInTransactionTimeoutMs,
     },

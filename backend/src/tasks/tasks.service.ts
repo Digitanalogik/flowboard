@@ -117,7 +117,7 @@ export class TasksService {
     const stateId = normalizeUuid(dto.stateId);
     const assigneeId = dto.assigneeId ? normalizeUuid(dto.assigneeId) : null;
 
-    const createdId = await this.dataSource.transaction(async manager => {
+    return this.dataSource.transaction(async manager => {
       const lockedStateIds = await lockWorkflowStates(
         manager,
         [stateId],
@@ -162,9 +162,11 @@ export class TasksService {
           position,
         ]
       )) as Array<{ id: string }>;
-      return inserted[0].id;
+      // BL-80: read the row back before the commit. Reading it afterwards can
+      // hit a wait limit — and the task would be saved while the client is
+      // told `503`, so a retry would duplicate it.
+      return this.findOneInManager(manager, inserted[0].id);
     });
-    return this.findOne(createdId);
   }
 
   async update(id: string, dto: UpdateTaskDto): Promise<Task> {
@@ -281,7 +283,7 @@ export class TasksService {
     const taskId = normalizeUuid(id);
     const destinationStateId = normalizeUuid(dto.stateId);
 
-    await this.dataSource.transaction(async manager => {
+    return this.dataSource.transaction(async manager => {
       const { task, lockedStateIds } = await this.lockTaskAndStates(
         manager,
         taskId,
@@ -357,8 +359,11 @@ export class TasksService {
           [dto.targetIndex, taskId]
         );
       }
+
+      // BL-80: the read-back belongs to the same transaction, so a wait limit
+      // here rolls the move back instead of reporting a saved move as failed.
+      return this.findOneInManager(manager, taskId);
     });
-    return this.findOne(taskId);
   }
 
   async archive(id: string): Promise<Task> {

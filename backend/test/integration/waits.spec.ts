@@ -105,14 +105,19 @@ async function countLockWaiters(
   }
 }
 
-/** Holds `ACCESS EXCLUSIVE` on `workflow_states` from a connection with no wait limits. */
-async function lockWorkflowStates(
-  harness: ResourceHarness
+/**
+ * Holds `ACCESS EXCLUSIVE` on one table from a connection with no wait limits
+ * (the runtime's `idle_in_transaction_session_timeout` would kill an idle lock
+ * holder). Returns the release.
+ */
+async function lockTable(
+  harness: ResourceHarness,
+  table: 'workflow_states' | 'assignees'
 ): Promise<() => Promise<void>> {
   const holder = harness.dataSource.createQueryRunner();
   await holder.connect();
   await holder.query('BEGIN');
-  await holder.query('LOCK TABLE "workflow_states" IN ACCESS EXCLUSIVE MODE');
+  await holder.query(`LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE`);
   return async () => {
     try {
       await holder.query('ROLLBACK');
@@ -190,7 +195,7 @@ describe('Bounded database waits (BL-80)', () => {
   });
 
   it('keeps the probe and other tables readable while one table is locked, and fails the blocked read with a sanitized 503', async () => {
-    const unlock = await lockWorkflowStates(harness);
+    const unlock = await lockTable(harness, 'workflow_states');
     try {
       const blocked = http(app, 'GET', '/api/states');
       await countLockWaiters(harness, 1);
@@ -232,7 +237,7 @@ describe('Bounded database waits (BL-80)', () => {
   }, 45_000);
 
   it('answers 503 with Retry-After once every pooled connection waits, while the probe still answers', async () => {
-    const unlock = await lockWorkflowStates(harness);
+    const unlock = await lockTable(harness, 'workflow_states');
     const blocked: Array<Promise<HttpResult>> = [];
     try {
       for (let index = 0; index < EXPECTED.poolSize; index += 1) {
@@ -304,4 +309,102 @@ describe('Bounded database waits (BL-80)', () => {
     const after = await seedAssignee(app, { name: uniqueName('NUL after') });
     expect(after.id).toBeTruthy();
   });
+
+  it('rolls a task create back when its read-back is blocked, so a retry saves exactly one task', async () => {
+    // BL-80 review finding 1: create used to commit first and read the row back
+    // afterwards, so a wait limit on that read reported a saved task as failed
+    // and a retry duplicated it. The INSERT does not touch `assignees`; the
+    // eager relation on the read-back does.
+    const state = await seedState(app, {
+      name: uniqueName('atomic state'),
+      color: '#336699',
+    });
+    const title = uniqueName('atomic task');
+
+    const unlock = await lockTable(harness, 'assignees');
+    try {
+      const created = await http(
+        app,
+        'POST',
+        '/api/tasks',
+        { title, stateId: state.id, priority: 'MEDIUM' },
+        40_000
+      );
+      expect(created.status).toBe(503);
+      expect(created.retryAfter).toMatch(/^[0-9]+$/);
+      assertSanitized(created);
+    } finally {
+      await unlock();
+    }
+
+    // Nothing was saved, so the retry the client was told to make is safe.
+    const orphan = await harness.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "tasks" WHERE "title" = $1`,
+      [title]
+    );
+    expect(orphan[0]?.count).toBe(0);
+
+    const retried = await http(
+      app,
+      'POST',
+      '/api/tasks',
+      { title, stateId: state.id, priority: 'MEDIUM' },
+      5_000
+    );
+    expect(retried.status).toBe(201);
+    const saved = await harness.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "tasks" WHERE "title" = $1`,
+      [title]
+    );
+    expect(saved[0]?.count).toBe(1);
+  }, 60_000);
+
+  it('rolls a task move back when its read-back is blocked, so the card stays in its column', async () => {
+    // BL-80 review finding 1: the same pattern in `move`.
+    const state = await seedState(app, {
+      name: uniqueName('move state'),
+      color: '#336699',
+    });
+    const destination = await seedState(app, {
+      name: uniqueName('move destination'),
+      color: '#664488',
+    });
+    const existing = await seedTask(app, {
+      title: uniqueName('move me'),
+      stateId: state.id,
+      priority: 'LOW',
+    });
+
+    const unlock = await lockTable(harness, 'assignees');
+    try {
+      const moved = await http(
+        app,
+        'PATCH',
+        `/api/tasks/${existing.id}/move`,
+        { stateId: destination.id, targetIndex: 0 },
+        40_000
+      );
+      expect(moved.status).toBe(503);
+      expect(moved.retryAfter).toMatch(/^[0-9]+$/);
+      assertSanitized(moved);
+    } finally {
+      await unlock();
+    }
+
+    const still = await harness.query<{ state_id: string }>(
+      `SELECT "state_id" FROM "tasks" WHERE "id" = $1`,
+      [existing.id]
+    );
+    expect(still[0]?.state_id).toBe(state.id.toLowerCase());
+
+    // And once the lock is gone the move works.
+    const retried = await http(
+      app,
+      'PATCH',
+      `/api/tasks/${existing.id}/move`,
+      { stateId: destination.id, targetIndex: 0 },
+      5_000
+    );
+    expect(retried.status).toBe(200);
+  }, 60_000);
 });

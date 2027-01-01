@@ -49,14 +49,21 @@ export const RETRY_AFTER_SECONDS = 5;
 
 /**
  * SQLSTATEs that mean "the database could not answer in time", not "the
- * request was wrong": statement timeout, lock timeout, an idle transaction
- * ended by the server, a full server, and a server that is shutting down.
+ * request was wrong". The statement never ran, or the server rolled it back,
+ * so retrying is safe.
  */
-const RETRYABLE_DATABASE_CODES = new Set([
+const BUSY_DATABASE_CODES = new Set([
   '57014', // query_canceled, raised by statement_timeout
   '55P03', // lock_not_available, raised by lock_timeout
   '25P03', // idle_in_transaction_session_timeout ended the session
   '53300', // too_many_connections
+]);
+
+/**
+ * The connection went away. A write may have committed before the client
+ * lost it, so these never tell a client to simply retry.
+ */
+const LOST_CONNECTION_CODES = new Set([
   '57P01', // admin_shutdown
   '57P02', // crash_shutdown
   '57P03', // cannot_connect_now
@@ -69,7 +76,7 @@ const RETRYABLE_DATABASE_CODES = new Set([
 const UNSTORABLE_TEXT_CODE = '22021';
 
 /** Socket-level failures of the pool or of the connection underneath it. */
-const UNAVAILABLE_SOCKET_CODES = new Set([
+const LOST_SOCKET_CODES = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
   'ECONNABORTED',
@@ -85,14 +92,19 @@ const UNAVAILABLE_SOCKET_CODES = new Set([
  * `pg` and `pg-pool` raise these as plain `Error`s. TypeORM only wraps what
  * happens inside `QueryRunner.query`, and it awaits `connect()` before the
  * `try`, so a saturated pool or a dead server never becomes a
- * `QueryFailedError`.
+ * `QueryFailedError`. A kill does reach the filter wrapped, however, with no
+ * SQLSTATE at all: `QueryFailedError` carries only the driver's message.
  */
-const UNAVAILABLE_ERROR_MESSAGES = new Set([
+const BUSY_ERROR_MESSAGES = new Set([
   'timeout exceeded when trying to connect',
+  'Cannot use a pool after calling end on the pool',
+]);
+
+const LOST_CONNECTION_MESSAGES = new Set([
   'Connection terminated due to connection timeout',
   'Connection terminated unexpectedly',
   'Connection terminated',
-  'Cannot use a pool after calling end on the pool',
+  'Query read timeout',
   'Client has encountered a connection error and is not queryable',
   'Client was closed and is not queryable',
 ]);
@@ -179,12 +191,11 @@ export function translateDatabaseError(
     case '55P03':
     case '25P03':
     case '53300':
+      return new ServiceUnavailableException(DATABASE_BUSY_MESSAGE);
     case '57P01':
     case '57P02':
     case '57P03':
-      return new ServiceUnavailableException(
-        'The database is busy; please retry'
-      );
+      return new ServiceUnavailableException(DATABASE_CONNECTION_LOST_MESSAGE);
     default:
       return null;
   }
@@ -207,25 +218,48 @@ export function databaseErrorLabel(error: unknown): string {
   const code = driverCode(error);
   if (code === null) return 'DB_UNAVAILABLE';
   if (/^[0-9A-Z]{5}$/.test(code)) return `DB_${code}`;
-  return UNAVAILABLE_SOCKET_CODES.has(code) ? code : 'DB_UNAVAILABLE';
+  return LOST_SOCKET_CODES.has(code) ? code : 'DB_UNAVAILABLE';
+}
+
+/** What a `503` tells the client: try again, or check what was saved first. */
+export type UnavailableKind = 'busy' | 'connection';
+
+function unavailableKind(error: unknown): UnavailableKind | null {
+  const code = driverCode(error);
+  if (code !== null) {
+    if (BUSY_DATABASE_CODES.has(code)) return 'busy';
+    if (LOST_CONNECTION_CODES.has(code) || LOST_SOCKET_CODES.has(code)) {
+      return 'connection';
+    }
+    return null;
+  }
+  if (typeof error !== 'object' || error === null) return null;
+  const message = (error as { message?: unknown }).message;
+  if (typeof message !== 'string') return null;
+  if (BUSY_ERROR_MESSAGES.has(message)) return 'busy';
+  if (LOST_CONNECTION_MESSAGES.has(message)) return 'connection';
+  return null;
 }
 
 /**
  * BL-80: a database that timed out, is saturated or is unreachable. These
- * arrive either wrapped in a `QueryFailedError` or as a plain `Error` from
- * `pg`/`pg-pool`; both answer `503` with `Retry-After`.
+ * arrive either wrapped in a `QueryFailedError` (a kill has no SQLSTATE) or as
+ * a plain `Error` from `pg`/`pg-pool`; all of them answer `503` with
+ * `Retry-After`.
  */
 export function isDatabaseUnavailableError(error: unknown): boolean {
-  const code = driverCode(error);
-  if (code !== null) {
-    return (
-      RETRYABLE_DATABASE_CODES.has(code) || UNAVAILABLE_SOCKET_CODES.has(code)
-    );
-  }
-  if (typeof error !== 'object' || error === null) return false;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === 'string' && UNAVAILABLE_ERROR_MESSAGES.has(message);
+  return unavailableKind(error) !== null;
 }
+
+/** The 503 message for a wait limit or a saturated pool. */
+export const DATABASE_BUSY_MESSAGE = 'The database is busy; please retry';
+
+/**
+ * The 503 message when the connection went away: a write may have committed
+ * before the client noticed, so the client must not simply retry.
+ */
+export const DATABASE_CONNECTION_LOST_MESSAGE =
+  'The database connection was lost; reload the board to see what was saved';
 
 /**
  * Records a sanitized code for the access log. A `DB_<sqlstate>` recorded by
@@ -239,14 +273,20 @@ function recordUnavailableCode(): void {
 }
 
 /** Writes the one `503` shape both filters use: generic body plus `Retry-After`. */
-export function respondDatabaseUnavailable(response: ErrorResponse): void {
+export function respondDatabaseUnavailable(
+  response: ErrorResponse,
+  kind: UnavailableKind = 'busy'
+): void {
   recordUnavailableCode();
   if (!response.headersSent) {
     response.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
   }
   writeJson(response, HttpStatus.SERVICE_UNAVAILABLE, {
     statusCode: HttpStatus.SERVICE_UNAVAILABLE,
-    message: 'The database is busy; please retry',
+    message:
+      kind === 'busy'
+        ? DATABASE_BUSY_MESSAGE
+        : DATABASE_CONNECTION_LOST_MESSAGE,
   });
 }
 
@@ -260,9 +300,12 @@ export class DatabaseExceptionFilter implements ExceptionFilter<QueryFailedError
     const mapped = translateDatabaseError(exception);
     if (mapped) {
       if (mapped.getStatus() === HttpStatus.SERVICE_UNAVAILABLE) {
-        // BL-80: a wait limit was reached. Retryable, so it carries
+        // BL-80: a wait limit or a server that went away. Both carry
         // `Retry-After`; only the sanitized code is logged.
-        respondDatabaseUnavailable(response);
+        respondDatabaseUnavailable(
+          response,
+          unavailableKind(exception) ?? 'busy'
+        );
         this.logger.error(
           `Database wait limit reached (code=${databaseErrorLabel(
             exception
@@ -271,6 +314,22 @@ export class DatabaseExceptionFilter implements ExceptionFilter<QueryFailedError
         return;
       }
       writeJson(response, mapped.getStatus(), mapped.getResponse());
+      return;
+    }
+
+    // BL-80 review: a killed server arrives here as a `QueryFailedError` with
+    // no SQLSTATE — "Connection terminated unexpectedly" — so the code switch
+    // above never sees it.
+    if (isDatabaseUnavailableError(exception)) {
+      respondDatabaseUnavailable(
+        response,
+        unavailableKind(exception) ?? 'busy'
+      );
+      this.logger.error(
+        `Database connection lost (code=${databaseErrorLabel(
+          exception
+        )}, requestId=${getRequestContext()?.requestId ?? 'none'})`
+      );
       return;
     }
 
@@ -306,7 +365,10 @@ export class DatabaseUnavailableExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<ErrorResponse>();
 
     if (isDatabaseUnavailableError(exception)) {
-      respondDatabaseUnavailable(response);
+      respondDatabaseUnavailable(
+        response,
+        unavailableKind(exception) ?? 'busy'
+      );
       this.logger.error(
         `Database unavailable (code=${databaseErrorLabel(
           exception

@@ -49,7 +49,7 @@ export class StatesService {
 
   async create(dto: CreateStateDto): Promise<WorkflowState> {
     try {
-      const createdId = await this.dataSource.transaction(async manager => {
+      return await this.dataSource.transaction(async manager => {
         const lockedStates = await lockAllWorkflowStates(manager, 'FOR UPDATE');
         // BL-22: the ceiling is checked under the same lock that computes the
         // next position, so concurrent creates cannot both pass it.
@@ -70,11 +70,14 @@ export class StatesService {
            RETURNING "id"`,
           [dto.name, dto.color, position, dto.isCompletionState ?? false]
         )) as Array<{ id: string }>;
-        return inserted[0].id;
+        // BL-80: read the row back inside the transaction, as `update` does, so
+        // a wait limit cannot report a saved column as failed.
+        const created = await manager.findOneBy(WorkflowState, {
+          id: inserted[0].id,
+        });
+        if (!created) throw new NotFoundException('Workflow state not found');
+        return created;
       });
-      const created = await this.states.findOneBy({ id: createdId });
-      if (!created) throw new NotFoundException('Workflow state not found');
-      return created;
     } catch (error) {
       rethrowDatabaseConflict(
         error,

@@ -31,7 +31,17 @@ function makeQueryFailedError(driverError: {
   detail?: string;
   message?: string;
 }): QueryFailedError {
-  return new QueryFailedError('SELECT 1', [], driverError as unknown as Error);
+  // A real driver raises an `Error`; `QueryFailedError` copies its `name`-less
+  // properties and takes its message from `driverError.toString()`.
+  const error = Object.assign(
+    new Error(driverError.message ?? 'driver error'),
+    driverError.code === undefined ? {} : { code: driverError.code },
+    driverError.constraint === undefined
+      ? {}
+      : { constraint: driverError.constraint },
+    driverError.detail === undefined ? {} : { detail: driverError.detail }
+  );
+  return new QueryFailedError('SELECT 1', [], error);
 }
 
 /** Response stub of both exception filters, including `setHeader`. */
@@ -158,6 +168,16 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
       expect(mapped?.message).toBe('The database is busy; please retry');
     }
 
+    // A server that shut down may have committed a write before it went: the
+    // client is told to check, not to retry blindly.
+    for (const code of ['57P01', '57P02', '57P03']) {
+      const mapped = translateDatabaseError(makeQueryFailedError({ code }));
+      expect(mapped).toBeInstanceOf(ServiceUnavailableException);
+      expect(mapped?.message).toBe(
+        'The database connection was lost; reload the board to see what was saved'
+      );
+    }
+
     const nul = translateDatabaseError(
       makeQueryFailedError({
         code: '22021',
@@ -170,6 +190,42 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     expect(JSON.stringify(nul?.getResponse())).not.toMatch(
       /22021|UTF8|0x00|INSERT|SQL/i
     );
+  });
+
+  it('answers 503 when a killed connection reaches the QueryFailedError filter without a SQLSTATE', () => {
+    // BL-80 review finding 2: killing PostgreSQL wraps the driver error, but
+    // the wrapper carries no SQLSTATE, so a code switch alone answered 500.
+    const loggerSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const filter = new DatabaseExceptionFilter();
+    const { host, json, status, setHeader } = responseStub();
+
+    filter.catch(
+      makeQueryFailedError({
+        message: 'Connection terminated unexpectedly',
+      }),
+      host
+    );
+
+    expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(setHeader).toHaveBeenCalledWith(
+      'Retry-After',
+      String(RETRY_AFTER_SECONDS)
+    );
+    expect(json).toHaveBeenCalledWith({
+      statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+      message:
+        'The database connection was lost; reload the board to see what was saved',
+    });
+    expect(JSON.stringify(json.mock.calls)).not.toMatch(
+      /Connection terminated|SQL|timeout/i
+    );
+    expect(loggerSpy).toHaveBeenCalledTimes(1);
+    const [message] = loggerSpy.mock.calls[0] ?? [];
+    expect(String(message)).toContain('code=DB_UNAVAILABLE');
+    expect(String(message)).not.toMatch(/Connection terminated/i);
+    loggerSpy.mockRestore();
   });
 
   it('answers a wait limit with 503, Retry-After and a sanitized body, logging only the code', () => {
@@ -223,6 +279,16 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     expect(
       isDatabaseUnavailableError(makeQueryFailedError({ code: '57014' }))
     ).toBe(true);
+    // A kill arrives wrapped, with the driver's message and no SQLSTATE.
+    expect(
+      isDatabaseUnavailableError(
+        makeQueryFailedError({ message: 'Connection terminated unexpectedly' })
+      )
+    ).toBe(true);
+    // `query_timeout` is pg's own timer, raised when the server stops answering.
+    expect(isDatabaseUnavailableError(new Error('Query read timeout'))).toBe(
+      true
+    );
 
     // Ordinary application failures stay ordinary.
     expect(isDatabaseUnavailableError(new Error('boom'))).toBe(false);
@@ -268,6 +334,25 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     );
 
     // An HttpException keeps its own status and body, with no Retry-After.
+    // A lost connection is a different message from a full pool: a write may
+    // have committed before the client lost it.
+    const lost = responseStub();
+    filter.catch(
+      Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), {
+        code: 'ECONNREFUSED',
+      }),
+      lost.host
+    );
+    expect(lost.status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(lost.json).toHaveBeenCalledWith({
+      statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+      message:
+        'The database connection was lost; reload the board to see what was saved',
+    });
+    expect(JSON.stringify(lost.json.mock.calls)).not.toMatch(
+      /ECONNREFUSED|10\.0\.0\.5|5432/
+    );
+
     const validation = responseStub();
     const badRequest = new BadRequestException('title must be longer');
     filter.catch(badRequest, validation.host);
@@ -290,7 +375,7 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     expect(unknownLog).toContain('code=INTERNAL_ERROR');
     expect(unknownLog).not.toMatch(/SELECT 1|\/srv\/secret/);
 
-    expect(loggerSpy).toHaveBeenCalledTimes(2);
+    expect(loggerSpy).toHaveBeenCalledTimes(3);
     loggerSpy.mockRestore();
   });
 
@@ -327,21 +412,27 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
         connectionTimeoutMillis: DATABASE_TIMEOUTS.connectionTimeoutMillis,
         lock_timeout: DATABASE_TIMEOUTS.lockTimeoutMs,
         statement_timeout: DATABASE_TIMEOUTS.statementTimeoutMs,
+        query_timeout: DATABASE_TIMEOUTS.queryTimeoutMs,
         idle_in_transaction_session_timeout:
           DATABASE_TIMEOUTS.idleInTransactionTimeoutMs,
       },
     });
 
     // The bounds the numbers must respect: the lock limit outlasts CI's 20 s
-    // shutdown drill, and every wait — acquisition plus statement included —
-    // stays under the 30 s Nginx and container grace ceiling.
+    // shutdown drill, and one statement — with its wait for a connection —
+    // stays under the 30 s Nginx and container grace ceiling. The client-side
+    // `query_timeout` is the bound when the server stops answering at all, so
+    // it is the one to measure against.
     expect(DATABASE_TIMEOUTS.lockTimeoutMs).toBeGreaterThan(20_000);
     for (const value of Object.values(DATABASE_TIMEOUTS)) {
       expect(value).toBeLessThan(30_000);
     }
+    expect(DATABASE_TIMEOUTS.queryTimeoutMs).toBeGreaterThan(
+      DATABASE_TIMEOUTS.statementTimeoutMs
+    );
     expect(
       DATABASE_TIMEOUTS.connectionTimeoutMillis +
-        DATABASE_TIMEOUTS.statementTimeoutMs
+        DATABASE_TIMEOUTS.queryTimeoutMs
     ).toBeLessThan(30_000);
 
     // The migration connection (the CLI, the init container and the test
