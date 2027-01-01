@@ -4,7 +4,7 @@
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.6` is released for trusted LANs. The remaining UI test gaps (`BL-19`) and the `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.6` is released for trusted LANs. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -14,7 +14,7 @@ Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open i
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Wave 0 · Verification & parallelism foundations**                                              | Contributors and 4 parallel AI/human worktrees run isolated browser, PostgreSQL 19, OpenAPI contract, and real-stack Compose checks without port `3000` or `.env` collisions.                                                                                                                  | `BL-35`, `BL-38`, and `BL-09` merged to `main` (`BL-39` immediately follows `BL-09`); full repo passes lint/format, PG 19 integration harness, and Compose `smoke-test.sh` in CI.                        |
 | **Wave 1 · Trusted-LAN data integrity (`delivered`)**                                                  | Concurrent task edits, reassignments, moves, archives, and state deletions persist accurately in PostgreSQL with rollback-safe ordering constraints; keyboard DnD and column drop geometry are rock-solid; the fresh-install clean slate lands with all legacy upgrade support removed.        | Every `P0` closed with empirical SQL/browser/container evidence. Clean install verified on a new immutable image tag.                                                                                    |
-| **Wave 2 · Multi-device UX & contract completeness (delivered except `BL-19`)**                                    | Fluid keyboard, touch, and screen-reader operation across smartphones (`320×568` / `390×844`), palmbooks (`1024×600`), tablets, ultrabooks, and desktops; configurable completion columns; local overdue dates; sanitized health probes and production Swagger gating.                         | Full task/state/assignee lifecycle verified by keyboard, touch, and narrow/short viewports; OpenAPI 3.1 parity and `BL-37` HTTP resource matrix passing in CI.                                           |
+| **Wave 2 · Multi-device UX & contract completeness (`delivered`)**                                    | Fluid keyboard, touch, and screen-reader operation across smartphones (`320×568` / `390×844`), palmbooks (`1024×600`), tablets, ultrabooks, and desktops; configurable completion columns; local overdue dates; sanitized health probes and production Swagger gating.                         | Full task/state/assignee lifecycle verified by keyboard, touch, and narrow/short viewports; OpenAPI 3.1 parity and `BL-37` HTTP resource matrix passing in CI.                                           |
 | **Wave 3 · Measured scale & production operations (`BL-21` children open)**                                    | Fast active boards (500+ tasks, 12+ columns) and paginated 10k+ archives; viewport-scroll evaluation; correlation-ID logs; non-superuser PostgreSQL role and automated off-node backups.                                                                                                       | Latency/heap benchmarks recorded (`BL-22`), symmetric cardinality limits enforced on creation and reorder, and timed K8s backup/restore drill verified (`BL-25`).                                        |
 | **Wave 4 · Public-Internet Launch Gate, M2M & multi-tenant platform (`Internet & ERP Horizon`)** | Live public-internet deployment behind TLS 1.3, rate limiting, OIDC/session AuthN, and default-deny RBAC; headless server-to-server (M2M) integration via scoped API tokens & OpenAPI 3.1; clean PostgreSQL RLS multi-workspace seam toward multi-project task management & observability ERP. | **Mandatory before any internet exposure:** `BL-42` and `BL-27` verified with automated `401`/`403`/`429` adversarial suites. Multi-workspace routing gated on `BL-44` cross-tenant RLS isolation proof. |
 
@@ -42,8 +42,6 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | BL-60 | P2 S            | WS-2   | -     | -        | Clear 17 dev-only `glob` advisories and let browser tests start beside a running dev server; the stale-doc round is already completed by the living-doc distillation. |
 
 **This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
-
-`BL-19` (Wave 2 table) runs beside these slices as the test lane. It covers archive search, restore and column order before `BL-63`, `BL-73` and `BL-75` change them.
 
 ### 1.1.0 · Phone held upright
 
@@ -89,7 +87,7 @@ To maximize parallel velocity across Flowboard's small codebase (current size an
 
 ### Launch sequence (waves 0–2 delivered)
 
-Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) landed between `f047d08` and `d1887d8`; their merge SHAs are in the `Delivered` table. Wave 2's delivery slices (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`, `BL-54`, `BL-53`, `BL-17`) landed after that window, also recorded in the `Delivered` table, leaving only the `BL-19` coverage tail open there. The same fan-out rules now apply to the remaining open rows:
+Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) landed between `f047d08` and `d1887d8`; their merge SHAs are in the `Delivered` table. Wave 2's delivery slices (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`, `BL-54`, `BL-53`, `BL-17`) landed after that window, also recorded in the `Delivered` table. The same fan-out rules now apply to the remaining open rows:
 
 1. **Claim one slice per [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md)** with exact write paths, base SHA, reviewer, and host slot; check open issues and PRs first.
 2. **Respect the shared-resource locks** in the [worktree workflow](WORKTREE_WORKFLOW.md): one migration writer, one contract writer per DTO/OpenAPI change, and a separate window for `package.json`/lockfile edits.
@@ -141,11 +139,9 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 ---
 
-## Wave 2 · Multi-device usability, modular UI & API hardening (delivered except `BL-19`)
+## Wave 2 · Multi-device usability, modular UI & API hardening (delivered)
 
-| ID    | Priority / size | Stream | After               | Evidence       | Outcome |
-| ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Test the daily paths no UI test exercises yet: creating a task in the browser, archive search and restore to the board, and moving columns left or right. |
+All Wave 2 items (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`, `BL-54`, `BL-53`, `BL-17`, `BL-19`) are in [DELIVERED.md](DELIVERED.md): fluid keyboard, touch and screen-reader operation, configurable completion columns, local overdue dates, sanitized health probes and gated API docs, plus browser coverage of the daily paths no UI test exercised.
 
 ---
 
