@@ -1198,3 +1198,271 @@ describe('trimmed names reconcile with the server (BL-17)', () => {
     );
   });
 });
+
+describe('count-check cancellation and dialog handoff (BL-17 round 2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada, bea]);
+    apiMocks.states.mockResolvedValue([todo, emptyOne]);
+    apiMocks.deleteState.mockResolvedValue(undefined);
+    apiMocks.deleteAssignee.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  it('does not reopen a cancelled assignee check when the counts arrive', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <AssigneeManager
+        taskCounts={readyCounts()}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Ada');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Delete assignee',
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolve(readyCounts([], [archivedAssignedTask]));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('does not reopen a cancelled empty-column check when the counts arrive', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts()}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Empty One');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Delete workflow state',
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolve(readyCounts());
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('does not reopen a cancelled destination check when the counts arrive', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts([assignedTask])}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolve(readyCounts([assignedTask]));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('focuses a fresh destination dialog when Delete is clicked on a second row', async () => {
+    const taskInEmptyOne: Task = {
+      ...assignedTask,
+      id: 'task-2',
+      stateId: emptyOne.id,
+      state: emptyOne,
+    };
+    renderWithClient(
+      <StateManager
+        {...countsProps([assignedTask, taskInEmptyOne])}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    const firstDelete = screen.getByRole('button', { name: 'Delete To do' });
+    firstDelete.focus();
+    fireEvent.click(firstDelete);
+    let box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveFocus();
+    expect(box).toHaveTextContent(
+      'Move 1 active task(s) before deleting “To do”'
+    );
+
+    const secondDelete = screen.getByRole('button', {
+      name: 'Delete Empty One',
+    });
+    secondDelete.focus();
+    fireEvent.click(secondDelete);
+    box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent(
+      'Move 1 active task(s) before deleting “Empty One”'
+    );
+    expect(box).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+    expect(secondDelete).toHaveFocus();
+  });
+
+  it('returns focus to the row after a checking dialog is replaced by the destination dialog', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts()}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    const deleteButton = screen.getByRole('button', { name: 'Delete To do' });
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete workflow state' })
+    ).toBeInTheDocument();
+
+    const archivedInTodo: Task = {
+      ...archivedAssignedTask,
+      stateId: todo.id,
+      state: todo,
+    };
+    await act(async () => {
+      resolve(readyCounts([], [archivedInTodo]));
+    });
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveFocus();
+    expect(box).toHaveTextContent(
+      'Move 1 archived task(s) before deleting “To do”'
+    );
+    expect(box).toHaveAccessibleDescription(
+      'This state has no active tasks; its archived tasks move to the destination state.'
+    );
+
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+    expect(deleteButton).toHaveFocus();
+  });
+
+  it('returns focus to the row after a destination dialog is replaced by the empty confirmation', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts([assignedTask])}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    const deleteButton = screen.getByRole('button', { name: 'Delete To do' });
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveFocus();
+
+    await act(async () => {
+      resolve(readyCounts());
+    });
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Delete workflow state',
+    });
+    expect(dialog).toHaveTextContent('Delete the empty “To do” state?');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+    expect(deleteButton).toHaveFocus();
+  });
+
+  it('finishes a confirm click that lands just as the check completes', async () => {
+    let resolve!: (counts: TaskCounts) => void;
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts()}
+        refreshTaskCounts={() =>
+          new Promise<TaskCounts>(done => {
+            resolve = done;
+          })
+        }
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Empty One');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Delete workflow state',
+    });
+
+    // Let the check settle and queue its render without flushing React, then
+    // confirm from the still-rendered checking dialog.
+    resolve(readyCounts());
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete state' })
+    );
+
+    await waitFor(() =>
+      expect(apiMocks.deleteState).toHaveBeenCalledWith('e1', undefined)
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+  });
+});

@@ -5,7 +5,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   afterAll,
   afterEach,
@@ -349,5 +349,60 @@ describe('ConfirmDialog nested inside an open Modal (BL-16)', () => {
     expect(
       within(confirm).getByRole('button', { name: 'Archive task' })
     ).toHaveFocus();
+  });
+});
+
+describe('ConfirmDialog returnFocusRef fallback (BL-17)', () => {
+  afterEach(cleanup);
+
+  it('falls back to returnFocusRef when the opening trigger was removed', () => {
+    function SwappingHarness() {
+      const [open, setOpen] = useState(false);
+      const [showTrigger, setShowTrigger] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          {showTrigger && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(true);
+                setShowTrigger(false);
+              }}
+            >
+              Transient trigger
+            </button>
+          )}
+          <button type="button" ref={fallbackRef}>
+            Row delete
+          </button>
+          <ConfirmDialog
+            open={open}
+            returnFocusRef={fallbackRef}
+            title="Delete task"
+            message="Permanently delete this task? This cannot be undone."
+            confirmLabel="Delete permanently"
+            cancelLabel="Cancel"
+            danger
+            onConfirm={() => undefined}
+            onCancel={() => setOpen(false)}
+          />
+        </>
+      );
+    }
+    render(<SwappingHarness />);
+    const trigger = screen.getByRole('button', { name: 'Transient trigger' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole('alertdialog', { name: 'Delete task' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Transient trigger' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Row delete' })).toHaveFocus();
   });
 });

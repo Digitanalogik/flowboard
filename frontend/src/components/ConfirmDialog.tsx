@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -25,6 +26,11 @@ export interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
+  /**
+   * Focus target used when the element that opened the dialog is gone by the
+   * time it closes (for example a row whose dialog was swapped for another).
+   */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -48,6 +54,7 @@ function ConfirmDialogSurface({
   onConfirm,
   onCancel,
   danger = false,
+  returnFocusRef,
 }: Omit<ConfirmDialogProps, 'open'>) {
   const titleId = useId();
   const messageId = useId();
@@ -57,7 +64,7 @@ function ConfirmDialogSurface({
   const onCancelRef = useRef(onCancel);
   const submittedRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
-  useDialogFocusOrigin();
+  useDialogFocusOrigin(returnFocusRef);
 
   useEffect(() => {
     onCancelRef.current = onCancel;

@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query';
 import {
   act,
   cleanup,
@@ -320,5 +324,36 @@ describe('App lazy task loading (BL-17, AUD-23)', () => {
       await client.refetchQueries({ queryKey: ['tasks'] });
     });
     expect(apiMocks.tasks).toHaveBeenCalledTimes(initialCalls);
+  });
+
+  it('treats a paused offline count refresh as unchecked instead of empty', async () => {
+    renderApp(makeClient(), '/board');
+    await screen.findByTestId('board-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow' }));
+    await screen.findByLabelText('Name for Empty One');
+    await waitFor(() =>
+      expect(apiMocks.tasks.mock.calls.some(call => call[0] === true)).toBe(
+        true
+      )
+    );
+
+    // Offline: the refresh pauses without fetching, so the cached counts must
+    // not pass as a fresh check.
+    onlineManager.setOnline(false);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+      const box = await screen.findByRole('alertdialog', {
+        name: 'Choose task destination',
+      });
+      await waitFor(() =>
+        expect(box).toHaveTextContent('Task counts are still loading')
+      );
+      expect(box).not.toHaveTextContent('Delete the empty');
+      expect(
+        screen.queryByRole('alertdialog', { name: 'Delete workflow state' })
+      ).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

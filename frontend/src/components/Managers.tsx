@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 import { api } from '../api';
@@ -200,6 +207,7 @@ export function AssigneeManager({
     counts: TaskCounts | null;
   } | null>(null);
   const deleteRequestRef = useRef(0);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
   // A row deleted elsewhere (background refetch) closes its pending dialog
   // instead of leaving a confirmation for an assignee that no longer exists.
   const pendingPerson =
@@ -264,6 +272,10 @@ export function AssigneeManager({
   async function askDelete(person: Assignee) {
     const request = deleteRequestRef.current + 1;
     deleteRequestRef.current = request;
+    deleteTriggerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     // BL-17 / AUD-15: open the warning at once in a neutral checking state and
     // re-confirm both task lists, so an archive or restore done by another
     // client is counted instead of a stale snapshot reading as zero.
@@ -314,6 +326,7 @@ export function AssigneeManager({
       </div>
       <ConfirmDialog
         open={pendingDelete !== null && pendingPerson !== null}
+        returnFocusRef={deleteTriggerRef}
         title="Delete assignee"
         message={
           pendingDelete && pendingPerson
@@ -482,6 +495,7 @@ function StateMigrationDialog({
   onCancel,
   onConfirm,
   confirmDisabled,
+  returnFocusRef,
 }: {
   heading: string;
   detail: string;
@@ -491,11 +505,14 @@ function StateMigrationDialog({
   onCancel: () => void;
   onConfirm: () => void;
   confirmDisabled: boolean;
+  /** Row control to focus when the dialog that opened this one is gone. */
+  returnFocusRef: RefObject<HTMLElement | null>;
 }) {
+  const detailId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef<symbol>(Symbol('state-migration-dialog'));
   const onCancelRef = useRef(onCancel);
-  useDialogFocusOrigin();
+  useDialogFocusOrigin(returnFocusRef);
 
   useEffect(() => {
     onCancelRef.current = onCancel;
@@ -533,10 +550,13 @@ function StateMigrationDialog({
       role="alertdialog"
       aria-modal="true"
       aria-label="Choose task destination"
+      aria-describedby={detailId}
       tabIndex={-1}
     >
       <strong>{heading}</strong>
-      <span className="muted">{detail}</span>
+      <span id={detailId} className="muted">
+        {detail}
+      </span>
       <label>
         Destination state
         <select
@@ -595,6 +615,7 @@ export function StateManager({
   } | null>(null);
   const [destination, setDestination] = useState('');
   const deleteRequestRef = useRef(0);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const confirmAfterCheckRef = useRef<string | null>(null);
   // The dialog currently on screen. Updated synchronously wherever the dialog
   // opens or closes, so an in-flight count refresh can never reopen a closed
@@ -704,6 +725,20 @@ export function StateManager({
     onError: e => notify(errorText(e), true),
   });
 
+  // A confirm clicked while the counts are still checking is held until the
+  // refreshed counts have rendered: that closes the race where the click lands
+  // just as the check finishes, which would otherwise leave ConfirmDialog's
+  // buttons disabled with no request in flight.
+  useEffect(() => {
+    const id = pendingDelete?.counts ? pendingDelete.stateId : null;
+    if (id === null || confirmAfterCheckRef.current !== id) return;
+    confirmAfterCheckRef.current = null;
+    if (!emptyDelete) return;
+    activeDeleteRef.current = null;
+    setPendingDelete(null);
+    remove.mutate({ id });
+  }, [pendingDelete, emptyDelete, remove]);
+
   function closeDelete() {
     activeDeleteRef.current = null;
     confirmAfterCheckRef.current = null;
@@ -725,6 +760,10 @@ export function StateManager({
     deleteRequestRef.current = request;
     activeDeleteRef.current = { stateId: state.id, request };
     confirmAfterCheckRef.current = null;
+    deleteTriggerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     // BL-17 / AUD-15: open the warning at once from the cached counts in a
     // neutral checking state, then re-confirm both task lists. A column is only
     // called empty (or deleted without a destination) once the refreshed lists
@@ -734,16 +773,6 @@ export function StateManager({
     const counts = await resolveTaskCounts(taskCounts, refreshTaskCounts);
     const active = activeDeleteRef.current;
     if (active?.stateId !== state.id || active.request !== request) return;
-    const queued = confirmAfterCheckRef.current === state.id;
-    confirmAfterCheckRef.current = null;
-    const fresh =
-      counts.status === 'ready' ? stateTaskCounts(state.id, counts) : null;
-    if (queued && fresh && fresh.active === 0 && fresh.archived === 0) {
-      activeDeleteRef.current = null;
-      setPendingDelete(null);
-      remove.mutate({ id: state.id });
-      return;
-    }
     setPendingDelete({ stateId: state.id, counts });
   }
   function move(index: number, delta: number) {
@@ -819,6 +848,8 @@ export function StateManager({
       </div>
       {pendingDelete && pendingTarget && !emptyDelete && (
         <StateMigrationDialog
+          key={pendingDelete.stateId}
+          returnFocusRef={deleteTriggerRef}
           heading={migrationHeading(pendingTarget, pendingCounts)}
           detail={[
             migrationCountsDetail(displayedCounts.status, pendingCounts),
@@ -847,6 +878,7 @@ export function StateManager({
       )}
       <ConfirmDialog
         open={emptyDelete}
+        returnFocusRef={deleteTriggerRef}
         title="Delete workflow state"
         message={
           emptyDelete && pendingTarget

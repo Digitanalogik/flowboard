@@ -136,7 +136,12 @@ function AppContent() {
       const state = queryClient.getQueryState<Task[]>(queryKey);
       return {
         data: state?.data,
-        isPending: !state || state.status === 'pending',
+        // A paused fetch (browser offline) returns from `refetchQueries`
+        // without fetching, so it is still unchecked, not a fresh zero.
+        isPending:
+          !state ||
+          state.status === 'pending' ||
+          state.fetchStatus === 'paused',
         isError: state?.status === 'error',
       };
     };
