@@ -27,7 +27,7 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | Release | Theme                   | What changes for the person using it                                                                 | Gate before the next release                                         |
 | ------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | 1.0.7   | Daily use runs smoothly | Four columns fit a half-width window, the form is readable, phone filters stay out of the way         | One week of daily use without a blocking problem                     |
-| 1.1.0   | Phone held upright      | Every state in one vertical scroll, moves without dragging, one-step archiving, a reading view       | Ship, revise or retire the stacked layout (`BL-61`)                  |
+| 1.1.0   | Phone held upright      | A phone layout of its own, cards that move by tapping, one-step archiving, a reading view            | Ship, revise or retire the phone layout (`BL-61`)                    |
 | 1.2.0   | Google sign-in          | Only listed accounts get in, and sign-in works on a phone at home                                     | Live evidence and the maintainer's approval on issue #24 (`BL-27`)   |
 | 1.3.0   | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
 
@@ -41,12 +41,15 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 ### 1.1.0 · Phone held upright
 
+**Responsive strategy, set by the maintainer on 2027-01-01:** on a computer, dragging is the main way to move a card. On a phone, tapping is, and dragging is kept for special cases. The starting point for phones is one state at a time with a tab per state. `BL-90` settles the rest before any of it is built.
+
 | ID    | Priority / size | Stream | After                      | Evidence | Outcome |
 | ----- | --------------- | ------ | -------------------------- | -------- | ------- |
-| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58        | -        | Stack workflow states in one vertical scroll on portrait phones, with collapsible states; a seven-day trial decides ship, revise or retire. |
-| BL-62 | P1 M            | WS-3   | BL-55, BL-56, BL-61        | -        | Add a shared Move menu so any card changes state or position in two taps without dragging, also while filters are active. |
+| BL-90 | P1 S            | WS-3   | -                          | -        | Hold a one-hour phone UX workshop with the working prototype and record how phones show states, move cards and use dragging. **Waits on maintainer:** people and a date |
+| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58, BL-90 | -        | Show one workflow state at a time on portrait phones, with a tab and a count for every state; a seven-day trial decides ship, revise or retire. |
+| BL-62 | P1 M            | WS-3   | BL-55, BL-56, BL-61, BL-90 | -        | Make tapping the main way to move a card on phones and an alternative everywhere: any state in two taps, also while filters are active. |
 | BL-63 | P1 M            | WS-1   | BL-61, BL-62               | -        | Archive every task of a completion column in one confirmed action through a transactional endpoint. |
-| BL-64 | P1 M            | WS-3   | BL-55, BL-62               | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
+| BL-64 | P1 M            | WS-3   | BL-55, BL-61, BL-62, BL-90 | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
 
 ### 1.2.0 · Google sign-in
 
