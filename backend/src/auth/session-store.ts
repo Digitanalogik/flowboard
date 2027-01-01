@@ -90,6 +90,13 @@ export class InMemorySessionStore {
     return this.sessions.delete(sha256Hex(sessionId));
   }
 
+  /** Ends every session of one identity, in whichever browser it is open. */
+  deleteSessionsOf(actorId: string): void {
+    for (const [key, session] of this.sessions) {
+      if (session.actorId === actorId) this.sessions.delete(key);
+    }
+  }
+
   /** Stores a pending authorization and returns the browser cookie token. */
   startAuthorization(input: {
     state: string;

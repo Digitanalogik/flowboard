@@ -44,6 +44,9 @@ configMapGenerator:
       - OIDC_MEMBER_ROLES=member,flowboard-member
       - OIDC_ADMIN_EMAILS=
       - OIDC_MEMBER_EMAILS=
+      # Refuses accounts that match no role and no email. Images up to 1.0.6 do
+      # not know this setting and let such accounts read the whole board.
+      - OIDC_UNMAPPED_ACCESS=deny
       - SESSION_TTL_SEC=28800
       - AUTH_COOKIE_SECURE=false
   - name: flowboard-database-init

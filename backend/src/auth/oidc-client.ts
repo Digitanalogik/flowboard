@@ -26,6 +26,7 @@ export interface OidcDiscovery {
   token_endpoint: string;
   jwks_uri: string;
   end_session_endpoint?: string;
+  prompt_values_supported?: string[];
 }
 
 export interface OidcClock {
@@ -189,7 +190,24 @@ function parseDiscovery(document: unknown): OidcDiscovery {
     ...(typeof source.end_session_endpoint === 'string'
       ? { end_session_endpoint: source.end_session_endpoint }
       : {}),
+    ...(Array.isArray(source.prompt_values_supported)
+      ? { prompt_values_supported: source.prompt_values_supported }
+      : {}),
   };
+}
+
+/**
+ * The `prompt` that lets a person use another account. Without one, a provider
+ * that remembers the browser signs the same account in again without asking, so
+ * somebody who was refused could never get past that. Google documents
+ * `select_account` and publishes no list. Keycloak ignores it and lists `login`.
+ */
+export function accountChooserPrompt(
+  discovery: OidcDiscovery
+): string | undefined {
+  const supported = discovery.prompt_values_supported;
+  if (!supported) return 'select_account';
+  return ['select_account', 'login'].find(value => supported.includes(value));
 }
 
 function parseJwks(document: unknown): JwkKey[] {
@@ -223,6 +241,7 @@ export function buildAuthorizationUrl(
     state: string;
     nonce: string;
     codeChallenge: string;
+    prompt?: string;
   }
 ): string {
   const url = new URL(discovery.authorization_endpoint);
@@ -234,5 +253,6 @@ export function buildAuthorizationUrl(
   url.searchParams.set('nonce', params.nonce);
   url.searchParams.set('code_challenge', params.codeChallenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  if (params.prompt) url.searchParams.set('prompt', params.prompt);
   return url.toString();
 }

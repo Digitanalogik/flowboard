@@ -66,6 +66,7 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 | `DB_ADMIN_USER` | Superuser for database setup, backup and restore only. The backend and its migrations connect as `DB_USER`, which has no admin rights |
 | `DB_SSL` | Only the literal `true` turns TLS on, and certificates are then verified. See [database TLS](../KUBERNETES.md#database-tls-posture) |
 | `DB_LOGGING` | `true` logs every SQL statement, for local debugging |
+| `OIDC_UNMAPPED_ACCESS` | `deny`, the default, refuses accounts that match no role and no email list. `viewer` lets them read the whole board |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | Checked at startup but not used. Sign-out is local |
 
 ## Database
@@ -119,7 +120,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 ## Sign-in and roles
 
-**Modes.** Without `AUTH_MODE=enforced`, every request runs as the trusted-LAN principal. With it, every route needs a session except the live and ready probes and `/api/auth/login`, `/api/auth/callback` and `/api/auth/session`. Bad configuration stops the server at startup.
+**Modes.** Without `AUTH_MODE=enforced`, every request runs as the trusted-LAN principal. With it, every route needs a session except the live and ready probes and `/api/auth/login`, `/api/auth/callback` and `/api/auth/session`. Bad configuration stops the server at startup. Settings that may lock everyone out only log `auth.config_warning`.
 
 **Guard order.** The rate limiter runs before the auth guard, so a flood of anonymous requests still uses up its budget.
 
@@ -128,11 +129,14 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 - `oidc-client.ts` fetches the provider's metadata and keys, and `jwt.ts` verifies the ID token. `none` and `HS*` signatures are refused.
 - The server keeps the state, nonce and PKCE verifier, and a short-lived cookie ties them to the browser that started.
 - `return-to.ts` accepts only paths on the same origin.
-- A failed check gives `401`, and an unreachable provider gives `503`. If the user cancels or the provider reports an error, the app opens with `signin=cancelled` or `signin=failed` and explains it once.
+- A failed check gives `401`, and an unreachable provider gives `503`. If the user cancels, the provider reports an error, or the account has no access, the app opens with `signin=cancelled`, `failed` or `denied` and explains it once.
+- After a refusal, the next attempt makes the provider ask which account to use. Google would otherwise sign the same one in again without asking. `accountChooserPrompt` picks a `prompt` that the provider supports.
 
 **Sessions** live in the backend's memory, so a restart signs everyone out. The `fb_session` cookie is `HttpOnly`. The readable `fb_csrf` cookie must come back as `X-CSRF-Token` on every write, or the request gets `403`.
 
-**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **Anyone the provider accepts can read the whole board**, even without a mapped role. To keep people out, restrict accounts at the provider.
+**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **An account that matches nothing is refused**, and any sessions it still had end. The log gives a reason after `auth.login_denied`, but not the account. `OIDC_UNMAPPED_ACCESS=viewer` makes all such accounts viewers instead. No setting makes one named person a viewer.
+
+**Losing access.** A session keeps the roles it started with. A role taken away at the provider counts from the next sign-in, and a changed list from the next restart, which signs everyone out.
 
 **API docs.** Swagger registers its routes outside Nest's guards. `configure-app.ts` therefore applies the read budget and the session check to `/api/docs*` itself.
 

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
@@ -6,7 +7,7 @@ import {
   render,
   screen,
 } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { BrowserRouter, useSearchParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { ApiError } from './api';
@@ -27,8 +28,21 @@ vi.mock('./api', async importOriginal => {
   return { ...actual, api: apiMocks };
 });
 
+// Like the real board, the stub keeps its filters in the address.
 vi.mock('./pages/Board', () => ({
-  Board: () => <div data-testid="board-stub">Board</div>,
+  Board: function BoardStub() {
+    const [params, setParams] = useSearchParams();
+    const search = () => {
+      const next = new URLSearchParams(params);
+      next.set('q', 'plan');
+      setParams(next, { replace: true });
+    };
+    return (
+      <div data-testid="board-stub">
+        <button onClick={search}>Search for plan</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('./pages/Archive', () => ({
@@ -63,13 +77,16 @@ function makeClient() {
   });
 }
 
-function renderApp(client: QueryClient) {
+function renderApp(client: QueryClient, address = '/board') {
+  window.history.replaceState({}, '', address);
   return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/board']}>
-        <App />
-      </MemoryRouter>
-    </QueryClientProvider>
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </StrictMode>
   );
 }
 
@@ -189,8 +206,7 @@ describe('App session UI (BL-49)', () => {
 
   it('explains a cancelled sign-in and strips the marker from the URL', async () => {
     apiMocks.session.mockResolvedValue(signedOutSession);
-    window.history.replaceState({}, '', '/board?signin=cancelled');
-    renderApp(makeClient());
+    renderApp(makeClient(), '/board?signin=cancelled');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Sign-in was cancelled/i
     );
@@ -217,12 +233,91 @@ describe('App session UI (BL-49)', () => {
 
   it('reports a failed sign-in distinctly from a cancellation', async () => {
     apiMocks.session.mockResolvedValue(signedOutSession);
-    window.history.replaceState({}, '', '/board?signin=failed');
-    renderApp(makeClient());
+    renderApp(makeClient(), '/board?signin=failed');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Sign-in failed/i
     );
     expect(window.location.search).toBe('');
+  });
+
+  it('keeps a refusal on the sign-in screen and offers another account', async () => {
+    apiMocks.session.mockResolvedValue(signedOutSession);
+    renderApp(makeClient(), '/board?q=plan&signin=denied');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /This account has no access/i
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Sign in to Flowboard' })
+    ).toBeInTheDocument();
+    // The next attempt returns to the same place, without the marker, and asks
+    // the provider which account to use.
+    const link = screen.getByRole('link', {
+      name: 'Sign in with another account',
+    });
+    const href = new URL(link.getAttribute('href') ?? '', 'http://app.test');
+    expect(href.pathname).toBe('/api/auth/login');
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      returnTo: '/board?q=plan',
+      prompt: 'select_account',
+    });
+    expect(window.location.search).toBe('?q=plan');
+
+    // Late answers from the board's own requests must not hide the reason.
+    act(() => {
+      window.dispatchEvent(new Event('flowboard:unauthorized'));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /This account has no access/i
+    );
+  });
+
+  it('explains a refusal when a board request reports 401 before the session does', async () => {
+    apiMocks.session.mockReturnValue(new Promise(() => undefined));
+    renderApp(makeClient(), '/board?signin=denied');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event('flowboard:unauthorized'));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /This account has no access/i
+    );
+    expect(window.location.search).toBe('');
+  });
+
+  it('reports a refusal once in a toast while another account is signed in', async () => {
+    apiMocks.session.mockResolvedValue(signedInSession);
+    renderApp(makeClient(), '/board?signin=denied');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /That account has no access/i
+    );
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByTestId('board-stub')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+
+    // The router has to forget the marker too, or the next filter brings it
+    // back and a reload repeats the message.
+    fireEvent.click(screen.getByRole('button', { name: 'Search for plan' }));
+    expect(window.location.search).toBe('?q=plan');
+
+    // That refusal is over: signing out later must not accuse this account.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sign out ada@example.test' })
+    );
+    expect(
+      await screen.findByRole('link', { name: 'Sign in' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/This account has no access/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('ignores a marker it does not know', async () => {
+    apiMocks.session.mockResolvedValue(signedOutSession);
+    renderApp(makeClient(), '/board?signin=constructor');
+    expect(
+      await screen.findByRole('link', { name: 'Sign in' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('drops to the sign-in screen and clears the cache on a 401 event', async () => {
