@@ -5,7 +5,7 @@
        The glyph is 272 px with a 36 px stroke, not the 352 px of icon.svg, so
        that its four rounded corners stay inside the centred 80 % safe zone a
        circular mask leaves. The farthest point of a corner is
-       sqrt(2) * (154 - 36) + 36 = 202.9 px from the centre, against a safe
+       sqrt(2) * (154 - 54) + 54 = 195.4 px from the centre, against a safe
        radius of 204.8 px. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
