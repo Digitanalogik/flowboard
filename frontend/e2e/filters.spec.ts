@@ -49,6 +49,8 @@ for (const device of filterViewports) {
       await expect(toggle).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       for (const select of selects) await expect(select).toBeHidden();
+      // No count badge while nothing is filtered.
+      await expect(toggle.locator('.filter-count')).toHaveCount(0);
       // The button opens by keyboard, and Tab enters the panel only once it is
       // open, so a shut panel stays out of the tab order.
       await toggle.focus();
@@ -67,6 +69,9 @@ for (const device of filterViewports) {
     await expect(page.locator('.filter-note')).toBeVisible();
     if (compact) {
       await expect(toggle).toHaveAccessibleName('Filters, 1 active');
+      // BL-58 · The count is painted on the button, not only in its name.
+      await expect(toggle.locator('.filter-count')).toBeVisible();
+      await expect(toggle.locator('.filter-count')).toHaveText('1');
     }
 
     const overflow = await page.evaluate(() => ({
@@ -101,6 +106,28 @@ for (const device of filterViewports) {
           a.y < b.y + b.height &&
           b.y < a.y + a.height;
         expect(overlap).toBe(false);
+      }
+    }
+
+    if (compact) {
+      // BL-58 · Above 640 px the open panel puts the three selects on one row,
+      // so it stays shorter than the bar it replaced. A phone keeps the stack,
+      // where three selects across 320 px would each be narrower than their
+      // own text.
+      const [stateBox, assigneeBox, priorityBox] = [
+        boxes[1],
+        boxes[2],
+        boxes[3],
+      ];
+      const oneRow =
+        Math.abs(stateBox.y - assigneeBox.y) <= 1 &&
+        Math.abs(stateBox.y - priorityBox.y) <= 1;
+      expect(oneRow).toBe(device.width >= 641);
+      if (device.width >= 641) {
+        // A landscape phone still has a card on screen while the panel is open.
+        const cardTop = (await bounds(page.locator('[data-task-id]').first()))
+          .y;
+        expect(cardTop).toBeLessThan(device.height);
       }
     }
 
@@ -141,6 +168,24 @@ for (const device of filterViewports) {
     }
   });
 }
+
+test('BL-58 the first card starts at or above 170 px on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await workspace(page);
+  // BL-58 · The compact header (56px) and the closed bar (56px) plus the board
+  // and column headers put the first card at 169px. Undoing either compaction
+  // pushes it past the 170px this item promises.
+  const firstCard = await page.evaluate(() =>
+    Math.round(
+      document
+        .querySelector<HTMLElement>('[data-task-id]')!
+        .getBoundingClientRect().top
+    )
+  );
+  expect(firstCard).toBeLessThanOrEqual(170);
+});
 
 test('BL-58 a shared link shows the active filters without opening the panel', async ({
   page,
