@@ -34,7 +34,7 @@ The targets come from the maintainer's own board. They are aims, not promises.
 
 ### 1.0.7 · Daily use runs smoothly (released 2027-01-01)
 
-Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use of 1.0.7 itself without a blocking problem. The maintainer's target for it is 16 January 2027. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries 1.0.7 with real people and then confirms or changes them.
+Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use of 1.0.7 itself without a blocking problem. The maintainer's own board has run it since 2 January 2027, and their target for the gate is 16 January. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries 1.0.7 with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
@@ -65,8 +65,8 @@ Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) 
 | ID    | Priority / size | Stream | After               | Evidence | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------- | ------- |
 | BL-68 | P2 S            | WS-2   | BL-60, BL-64        | -        | Add the licence the maintainer chooses, a security policy, and a README that opens with pictures and the shortest working start. |
-| BL-69 | P2 M            | WS-4   | BL-65, BL-68        | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
-| BL-70 | P2 M            | WS-3   | BL-55, BL-64, BL-68 | -        | Publish a static demo that keeps tasks in the visitor's browser and needs no server, sign-in or database. |
+| BL-69 | P2 M            | WS-4   | BL-65, BL-68, BL-93 | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
+| BL-70 | P2 M            | WS-3   | BL-55, BL-64, BL-68, BL-93 | -        | Publish a static demo that keeps tasks in the visitor's browser and needs no server, sign-in or database. |
 | BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---
@@ -153,6 +153,7 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try 1.0.7 with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
+| BL-93 | P1 S            | WS-2   | -     | -        | Keep development away from a board in daily use. Today a migration or a development page started in a worktree can reach the maintainer's own board. |
 
 ---
 

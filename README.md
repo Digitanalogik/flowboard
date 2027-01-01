@@ -19,16 +19,17 @@ You need Docker with Compose v2.
 test -e .env || install -m 600 .env.example .env
 ```
 
-Change the two passwords in `.env` now. The database keeps the ones it was created with. Then start:
+Change the two passwords in `.env` now. The database keeps the ones it was created with. In the same file, set `IMAGE_TAG=dev-local` and `FRONTEND_PORT=127.0.0.1:3000`. The second keeps the page on this computer. Then start:
 
 ```bash
-export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
 Open <http://localhost:3000>. The first start creates the columns `ToDo`, `In Progress`, `Testing` and `Done`.
 
 `docker compose down` stops it and keeps the data. Adding `--volumes` deletes the data.
+
+**To upgrade,** read the [changelog](CHANGELOG.md), get the new release and run the same command again. If `IMAGE_TAG` in `.env` is a version number, change it first, or the new code gets the old version's name. Reload any open page afterwards.
 
 ## Good to know
 
@@ -59,7 +60,7 @@ To turn sign-in on, set `AUTH_MODE=enforced` and the `OIDC_*` values. Only accou
 
 ## Development
 
-You need Node.js 26 and Docker.
+You need Node.js 26 and Docker. Do not run these commands beside a board that you use on the same computer. They share its ports, so the migration and the page can change its data (`BL-93`).
 
 ```bash
 make install

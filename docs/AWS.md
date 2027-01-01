@@ -53,6 +53,10 @@ Measured with 1.0.6 in Compose on x86, with the container limits from `compose.y
 | 10,000 archived tasks, read 12 times | 362 MB at the peak |
 | Building the backend image, then the frontend image | 754 MB and 653 MB at the peak |
 
+Without Docker, 1.0.7 needs about 140 MB with a few tasks and 225 MB with 10,000 archived ones. Node takes 116 to 193 MB of it, PostgreSQL 23 to 28 with small memory settings, and Nginx 2. This was measured on x86 on 2027-01-02, with sign-in off and not on AWS.
+
+So a server with 0.5 GB, such as a `t3.nano`, could hold Flowboard only without Docker, with a swap file and with everything built elsewhere. It is also no saving: always on, a `t3.nano` and its address cost more than the `t4g.small` with its free hours.
+
 Images and build files take about 1.7 GB of disk. Flowboard has **not** been run on an ARM server, which every `t4g` is. The base images and all native packages in the lockfiles exist for ARM.
 
 ## Traps

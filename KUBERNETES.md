@@ -273,6 +273,8 @@ PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error 
 
 ### Release a new version
 
+Version numbers follow the release themes in the [roadmap](docs/ROADMAP_BACKLOG.md), not semantic versioning. The maintainer keeps the steps small while Flowboard is an early prototype: 1.0.6 added sign-in, and 1.0.7 changed whom it lets in. So read the changelog before every upgrade.
+
 Prepare the release in a pull request:
 
 1. Change the version everywhere it is pinned: both `package.json` files and their lockfiles, `compose.yaml`, both deployments in `kubernetes/base`, `newTag` in both overlays, `README.md`, and `TAG` in this file.
