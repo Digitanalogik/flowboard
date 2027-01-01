@@ -57,7 +57,7 @@ describe('Health endpoints (BL-37 HTTP resource matrix)', () => {
   });
 });
 
-describe('Health endpoints during database outage and recovery (BL-13)', () => {
+describe('Health endpoints during database outage and recovery (BL-13, BL-80)', () => {
   let harness: ResourceHarness;
   let app: INestApplication;
 
@@ -70,67 +70,62 @@ describe('Health endpoints during database outage and recovery (BL-13)', () => {
     await harness?.close();
   });
 
-  it('sanitizes 503 on /api/health and /api/health/ready during a DB outage, keeps liveness at 200, and recovers to 200', async () => {
-    // Simulate PostgreSQL becoming unavailable by destroying the application
-    // connection pool; the next probe fails with a driver-level error.
+  it('answers from its own connection when the application pool is destroyed', async () => {
+    // BL-80: readiness no longer shares the application's pool, so taking that
+    // pool down says nothing about whether the database is reachable.
     const dataSource = app.get(DataSource);
     await dataSource.destroy();
 
-    const readyOutage = await requestJson<HealthBody>(
+    const ready = await requestJson<HealthBody>(
       app,
       'GET',
       '/api/health/ready'
     );
-    expect(readyOutage.status).toBe(503);
-    expect(readyOutage.body).toEqual({
-      status: 'unavailable',
-      database: 'disconnected',
-    });
+    expect(ready.status).toBe(200);
+    expect(ready.body).toEqual({ status: 'ready', database: 'connected' });
 
-    const healthOutage = await requestJson<HealthBody>(
-      app,
-      'GET',
-      '/api/health'
-    );
-    expect(healthOutage.status).toBe(503);
-    expect(healthOutage.body).toEqual({
-      status: 'unavailable',
-      database: 'disconnected',
-    });
+    const live = await requestJson<HealthBody>(app, 'GET', '/api/health/live');
+    expect(live.status).toBe(200);
+    expect(live.body.status).toBe('ok');
 
-    const liveOutage = await requestJson<HealthBody>(
-      app,
-      'GET',
-      '/api/health/live'
-    );
-    expect(liveOutage.status).toBe(200);
-    expect(liveOutage.body.status).toBe('ok');
-
-    // Database recovery: reconnect the same DataSource and confirm both
-    // DB-dependent endpoints return to 200 without restarting the app.
     await dataSource.initialize();
+  });
 
-    const readyRecovered = await requestJson<HealthBody>(
+  it('reconnects on its own after the server ends the probe connection', async () => {
+    const before = await requestJson<HealthBody>(
       app,
       'GET',
       '/api/health/ready'
     );
-    expect(readyRecovered.status).toBe(200);
-    expect(readyRecovered.body).toEqual({
-      status: 'ready',
-      database: 'connected',
-    });
+    expect(before.status).toBe(200);
 
-    const healthRecovered = await requestJson<HealthBody>(
-      app,
-      'GET',
-      '/api/health'
+    // Terminate the probe's own backend, as a database restart or an
+    // administrator would. The pool drops the dead client; the next probe
+    // opens a fresh one and answers 200 without restarting the app.
+    await harness.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND application_name = 'flowboard-health-probe'`
     );
-    expect(healthRecovered.status).toBe(200);
-    expect(healthRecovered.body.status).toBe('ok');
-    expect(healthRecovered.body.database).toBe('connected');
-    expect(Number.isNaN(Date.parse(healthRecovered.body.timestamp ?? ''))).toBe(
-      false
-    );
+
+    let ready = await requestJson<HealthBody>(app, 'GET', '/api/health/ready');
+    for (let attempt = 0; attempt < 20 && ready.status !== 200; attempt += 1) {
+      // A probe that catches the dying connection must still be sanitized.
+      expect(ready.status).toBe(503);
+      expect(ready.body).toEqual({
+        status: 'unavailable',
+        database: 'disconnected',
+      });
+      await new Promise(resolve => setTimeout(resolve, 100));
+      ready = await requestJson<HealthBody>(app, 'GET', '/api/health/ready');
+    }
+    expect(ready.status).toBe(200);
+    expect(ready.body).toEqual({ status: 'ready', database: 'connected' });
+
+    const health = await requestJson<HealthBody>(app, 'GET', '/api/health');
+    expect(health.status).toBe(200);
+    expect(health.body.status).toBe('ok');
+    expect(health.body.database).toBe('connected');
+    expect(Number.isNaN(Date.parse(health.body.timestamp ?? ''))).toBe(false);
   });
 });

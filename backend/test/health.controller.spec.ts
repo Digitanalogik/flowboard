@@ -1,6 +1,9 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { HealthController } from '../src/health/health.controller';
+import type { Pool } from 'pg';
+import {
+  createHealthProbePool,
+  HealthController,
+} from '../src/health/health.controller';
 
 /** The exact sanitized BL-13 body: no driver messages, hosts, or details. */
 const SANITIZED_UNAVAILABLE = {
@@ -8,14 +11,14 @@ const SANITIZED_UNAVAILABLE = {
   database: 'disconnected',
 };
 
-function dataSourceWith(query: jest.Mock): DataSource {
-  return { query } as unknown as DataSource;
+function probePoolWith(query: jest.Mock, end: jest.Mock = jest.fn()): Pool {
+  return { query, end } as unknown as Pool;
 }
 
 describe('HealthController (BL-13 endpoint hardening)', () => {
   it('liveness reports uptime without touching the database', () => {
     const query = jest.fn();
-    const controller = new HealthController(dataSourceWith(query));
+    const controller = new HealthController(probePoolWith(query));
 
     const body = controller.live();
 
@@ -27,7 +30,7 @@ describe('HealthController (BL-13 endpoint hardening)', () => {
 
   it('readiness reports ready after a successful probe', async () => {
     const controller = new HealthController(
-      dataSourceWith(jest.fn().mockResolvedValue([{ '?column?': 1 }]))
+      probePoolWith(jest.fn().mockResolvedValue({ rows: [], rowCount: 1 }))
     );
 
     await expect(controller.ready()).resolves.toEqual({
@@ -38,7 +41,7 @@ describe('HealthController (BL-13 endpoint hardening)', () => {
 
   it('health reports ok, connected, and an ISO timestamp after a successful probe', async () => {
     const controller = new HealthController(
-      dataSourceWith(jest.fn().mockResolvedValue([{ '?column?': 1 }]))
+      probePoolWith(jest.fn().mockResolvedValue({ rows: [], rowCount: 1 }))
     );
 
     const body = await controller.check();
@@ -46,6 +49,17 @@ describe('HealthController (BL-13 endpoint hardening)', () => {
     expect(body.status).toBe('ok');
     expect(body.database).toBe('connected');
     expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
+  });
+
+  it('closes its own connection when the application shuts down', async () => {
+    const end = jest.fn().mockResolvedValue(undefined);
+    const controller = new HealthController(
+      probePoolWith(jest.fn().mockResolvedValue({ rows: [] }), end)
+    );
+
+    await controller.onModuleDestroy();
+
+    expect(end).toHaveBeenCalledTimes(1);
   });
 
   it.each(['ready', 'check'] as const)(
@@ -57,7 +71,7 @@ describe('HealthController (BL-13 endpoint hardening)', () => {
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
       const controller = new HealthController(
-        dataSourceWith(
+        probePoolWith(
           jest
             .fn()
             .mockRejectedValue(
@@ -84,6 +98,34 @@ describe('HealthController (BL-13 endpoint hardening)', () => {
       expect(String(stack)).toContain('Error:');
     }
   );
+
+  it('answers its own real connection failure with the sanitized 503 well inside the 3 s probe budget', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // Port 1 on loopback refuses immediately: a real `pg` pool, no server.
+    const pool = createHealthProbePool({
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '1',
+      DB_USER: 'probe',
+      DB_PASSWORD: 'probe',
+      DB_NAME: 'probe',
+      DB_SSL: 'false',
+    });
+    const controller = new HealthController(pool);
+    try {
+      const startedAt = Date.now();
+      const error = await controller.ready().catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      const unavailable = error as ServiceUnavailableException;
+      expect(unavailable.getResponse()).toEqual(SANITIZED_UNAVAILABLE);
+      expect(JSON.stringify(unavailable.getResponse())).not.toMatch(
+        /ECONNREFUSED|127\.0\.0\.1|5432|probe/i
+      );
+      expect(Date.now() - startedAt).toBeLessThan(3_000);
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 afterEach(() => {

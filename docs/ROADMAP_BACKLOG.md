@@ -56,7 +56,7 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-66 | P1 M            | WS-4   | BL-65, BL-77 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, so that Google sign-in works on a phone at home. |
-| BL-67 | P2 M            | WS-1   | BL-65 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
+| BL-67 | P2 M            | WS-1   | BL-65, BL-80 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
 | BL-77 | P1 M            | WS-4   | BL-65 | AUD-29   | Build a staging cluster on AWS that one command creates and one removes, so the audit for issue #24 never touches the home network. |
 
 The frontend lane is free during this release. `BL-72` and `BL-73` (Wave 3 table) fit there once the archive passes 1,000 tasks; with 100 archived tasks the delete warning they speed up is ready in 42 ms.
@@ -172,7 +172,7 @@ All Wave 2 items (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`,
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42, BL-77        | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
-| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
+| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74, BL-80 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
 | BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |
