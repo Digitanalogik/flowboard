@@ -160,7 +160,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 | `useBoardDrag` | The whole drag, including saving the move |
 | `FilterBar` | The filter controls, with no logic of its own |
 
-**Task form.** It sends only the fields the user changed. After a `409` the draft stays, and the user picks between their version and the latest.
+**Task form.** It sends only the fields the user changed; after a `409` the draft stays and the user picks their version or the latest. Fields are 16 px up to 640 px wide and 14 px above; a task opened on a coarse pointer leaves the title unfocused.
 
 **Managers.** A deletion warning first refreshes both task lists. Until they arrive it says it is checking, and a failed load is never shown as zero tasks. An edited row keeps its draft while polling updates the other rows.
 

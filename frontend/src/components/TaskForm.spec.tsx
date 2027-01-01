@@ -543,3 +543,99 @@ describe('TaskForm archive and delete action error handling (BL-08)', () => {
     expect(leaks).toEqual([]);
   });
 });
+
+describe('TaskForm readable form (BL-57)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  /** Reports a coarse primary pointer the way a phone or tablet does. */
+  function stubPointer(coarse: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }));
+  }
+
+  function renderCreateForm() {
+    return render(
+      <TaskForm
+        defaultStateId={todo.id}
+        states={[todo, doing]}
+        assignees={[alice, bob]}
+        busy={false}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        onCancel={vi.fn()}
+      />
+    );
+  }
+
+  function renderEditForm() {
+    return render(
+      <TaskForm
+        task={makeTask()}
+        defaultStateId={todo.id}
+        states={[todo, doing]}
+        assignees={[alice, bob]}
+        busy={false}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        onCancel={vi.fn()}
+      />
+    );
+  }
+
+  it('keeps the required mark on the label line and still marks the field required', () => {
+    renderEditForm();
+
+    const title = screen.getByLabelText(/Title/);
+    expect(title).toBeRequired();
+    const label = title.closest('label');
+    expect(label).not.toBeNull();
+    if (!label) return;
+    const caption = label.querySelector<HTMLElement>('.field-label');
+    expect(caption).not.toBeNull();
+    if (!caption) return;
+    expect(caption).toHaveTextContent('Title');
+    const mark = within(caption).getByText('*');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(caption.firstElementChild).toBe(mark);
+    expect(screen.getByLabelText(/Workflow state/)).toBeRequired();
+    expect(screen.getByLabelText(/Priority/)).toBeRequired();
+  });
+
+  it('leaves the title unfocused when an existing task opens on a touch device', () => {
+    stubPointer(true);
+    renderEditForm();
+
+    expect(screen.getByLabelText(/Title/)).not.toHaveFocus();
+  });
+
+  it('still focuses the title of a new task on a touch device, and of any task on a desktop', () => {
+    stubPointer(true);
+    renderCreateForm();
+    expect(screen.getByLabelText(/Title/)).toHaveFocus();
+
+    cleanup();
+    stubPointer(false);
+    renderEditForm();
+    expect(screen.getByLabelText(/Title/)).toHaveFocus();
+  });
+
+  it('offers a quiet text-style permanent delete beside the archive button', () => {
+    renderEditForm();
+
+    const archive = screen.getByRole('button', { name: 'Archive' });
+    const remove = screen.getByRole('button', { name: 'Delete permanently' });
+    expect(archive).toHaveClass('button');
+    expect(archive).not.toHaveClass('text-danger');
+    expect(remove).toHaveClass('button', 'text-danger');
+    expect(remove).not.toHaveClass('danger');
+  });
+});

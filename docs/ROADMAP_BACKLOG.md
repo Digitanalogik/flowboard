@@ -35,7 +35,6 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-57 | P1 S            | WS-3   | BL-55 | -        | Make the task form readable: 16 px fields on phones and 14 px on desktops, aligned required marks, and a quieter permanent delete. |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the phone filters behind one button with an active count, so tasks start near the top of the screen. |
 
 **This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
