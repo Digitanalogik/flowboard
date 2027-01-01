@@ -117,12 +117,7 @@ A row is claimable only when **all** of these hold; `make check-roadmap` prints 
 4. **Slot & branch** — `make ws-new SLUG=bl<nn>-<short-slug> SLOT=<1-4>` on `ws/bl<nn>-<short-slug>`, never the primary `main` checkout.
 5. **Reviewer named** — an independent human or fresh AI session that did not implement the slice.
 
-```bash
-make check-roadmap                 # frontier: ready / umbrellas / needs split / blocked / overlaps
-make ws-new SLUG=bl16-modal-focus SLOT=2 WS_FLAGS=--no-verify
-cd ../Kanban-worktrees/bl16-modal-focus && eval "$(./scripts/worktree.sh env)"
-make verify                        # baseline must be green before the first edit
-```
+Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm that `make verify` passes before the first edit.
 
 ---
 
