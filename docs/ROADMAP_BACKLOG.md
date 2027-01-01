@@ -4,7 +4,7 @@
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, `1.0.6` is released for trusted LANs, and `1.0.7` (daily use: `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79`, `BL-80`) is in release prep on branch `ws/release-v107`. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, `1.0.6` is released for trusted LANs, and `1.0.7` (daily use: `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79`, `BL-80`) is in release prep on branch `ws/release-v107`. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -30,9 +30,9 @@ Waves 0–2 built the foundation. The next three releases are ordered by what th
 | 1.2.0   | Google sign-in          | Only listed accounts get in, and sign-in works on a phone at home                                     | Live evidence and the maintainer's approval on issue #24 (`BL-27`)   |
 | 1.3.0   | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
 
-### 1.0.7 · Daily use runs smoothly (released, in prep)
+### 1.0.7 · Daily use runs smoothly (release candidate)
 
-Delivered, in [DELIVERED.md](DELIVERED.md): `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use without a blocking problem. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
@@ -176,4 +176,4 @@ The ideas that `BL-28` collects are in [its spec](backlog/BL-28.md).
 
 ## Delivered
 
-History lives in [DELIVERED.md](DELIVERED.md) — one line per item, in ID order. A merging PR adds its row there and deletes its spec. Longer accounts of everything up to 1.0.7 are in `git show v1.0.7:docs/ROADMAP_BACKLOG.md`.
+History lives in [DELIVERED.md](DELIVERED.md) — one line per item, in ID order. A merging PR adds its row there and deletes its spec. Longer accounts of everything up to 1.0.6 are in `git show v1.0.6:docs/ROADMAP_BACKLOG.md`.
