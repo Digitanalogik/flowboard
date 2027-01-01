@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Flowboard">
+  <!-- The app icon, drawn from the `.brand-mark` badge in src/styles/shell.css:
+       a 145 degree indigo-to-violet tile with the white lucide `columns-3`
+       glyph. The glyph is larger and its stroke heavier than the 21 px header
+       icon, so the three columns survive a 16 px tab icon; a thinner stroke
+       drops the right-hand frame at that size. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1" />
+      <stop offset="1" stop-color="#7c3aed" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="115" fill="url(#tile)" />
+  <g fill="none" stroke="#ffffff" stroke-width="46">
+    <rect x="80" y="80" width="352" height="352" rx="44" />
+    <path d="M197 80v352M315 80v352" />
+  </g>
+  <!-- icon-192.png and icon-512.png are rendered from this file
+    with Inkscape 1.4. The commands are in docs/KNOWLEDGE_MAP.md: XML does not
+    allow two hyphens in a row inside a comment. -->
+</svg>

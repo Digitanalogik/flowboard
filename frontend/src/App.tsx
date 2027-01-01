@@ -154,7 +154,28 @@ function AppContent() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('flowboard-theme', theme);
+    // The media queries in index.html only cover the first paint. From here on
+    // the app's own theme decides, which can differ from the system scheme.
+    const surface = getComputedStyle(document.documentElement)
+      .getPropertyValue('--surface')
+      .trim();
+    if (!surface) return;
+    document
+      .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+      .forEach(meta => {
+        meta.content = surface;
+      });
   }, [theme]);
+
+  // Tells tabs, history entries and the app switcher apart.
+  useEffect(() => {
+    const page = signedOut
+      ? 'Sign in'
+      : location.pathname === '/archive'
+        ? 'Archive'
+        : 'Board';
+    document.title = `${page} · Flowboard`;
+  }, [location.pathname, signedOut]);
 
   // BL-49: a sign-in that ended at the provider returns here with a marker
   // instead of a dead-end JSON error page. Explain it once and remove the
