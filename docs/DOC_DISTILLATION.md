@@ -12,6 +12,7 @@ Why these docs look the way they do, and how to keep them that way. `make docs-c
    | How does work reach `main`? | [Workflow](WORKTREE_WORKFLOW.md) |
    | How do I hand work over, or review it? | [Review](REVIEW.md) |
    | How do I start it, and how do I run it in a cluster? | [README](../README.md), [Kubernetes runbook](../KUBERNETES.md) |
+   | What have we decided about AWS, and what does it cost? | [Flowboard on AWS](AWS.md) |
    | How many, and which version? | [Facts](FACTS.md), generated |
    | What happened before? | [Delivered](DELIVERED.md), [audit register](AUDIT_REPORT.md), [changelog](../CHANGELOG.md), Git |
 

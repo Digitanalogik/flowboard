@@ -42,6 +42,7 @@ export const docBudgets = {
   [ROADMAP_FILE]: 32_000,
   'docs/WORKTREE_WORKFLOW.md': 6_000,
   'docs/REVIEW.md': 4_000,
+  'docs/AWS.md': 9_000,
 };
 
 const SOURCE_ROOTS = ['backend/src', 'frontend/src'];
