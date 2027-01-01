@@ -60,8 +60,9 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 
 | Variable | Behaviour |
 | --- | --- |
-| `AUTH_MODE` | `disabled_trusted_lan`, the default, gives every caller full access. `enforced` requires a session |
+| `AUTH_MODE` | `disabled_trusted_lan`, the default, gives every caller full access. `enforced` requires a session. Changing it takes only a restart |
 | `PUBLIC_INTERNET_MODE` | `true` refuses to start unless sign-in is enforced and `AUTH_COOKIE_SECURE=true` |
+| `CORS_ORIGINS` | Where people open the board, comma-separated. A host name works only if listed. `localhost` and IP addresses need no entry |
 | `TRUST_PROXY` | Number of proxy hops, or a list of proxy addresses. A wrong value lets clients fake their IP and dodge the rate limits. See [proxy trust](../KUBERNETES.md#proxy-trust-and-application-limits) |
 | `ENABLE_SWAGGER` | In production the API docs answer `404` unless this is `true` |
 | `DB_ADMIN_USER` | Superuser for database setup, backup and restore only. The backend and its migrations connect as `DB_USER`, which has no admin rights |
@@ -93,6 +94,8 @@ Migrations create the schema. They run in the backend container's start command,
 ## API
 
 The controllers and the OpenAPI document at `/api/docs-json` list the routes. `make openapi-check` compares that document with `frontend/src/types.ts`, so change both together.
+
+**Other websites** can make a visitor's browser send requests. `request-origin.ts` refuses them, with sign-in on or off: `421` for an unknown host name, `403` for a write from another origin, and `415` for a body that is not JSON. Every proxy must pass `Host` on, as `nginx.conf` and `vite.config.ts` do.
 
 **Input**
 
@@ -131,19 +134,17 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 - The server keeps the state, nonce and PKCE verifier, and a short-lived cookie ties them to the browser that started.
 - `return-to.ts` accepts only paths on the same origin.
 - A failed check gives `401`, and an unreachable provider gives `503`. If the user cancels, the provider reports an error, or the account has no access, the app opens with `signin=cancelled`, `failed` or `denied` and explains it once.
-- After a refusal, the next attempt makes the provider ask which account to use. Google would otherwise sign the same one in again without asking. `accountChooserPrompt` picks a `prompt` that the provider supports.
+- After a refusal, the next attempt makes the provider ask for an account. Google would otherwise reuse the same one. `accountChooserPrompt` picks a `prompt` the provider supports.
 
 **Sessions** live in the backend's memory and expire eight hours after sign-in, so a restart signs everyone out. The `fb_session` cookie is `HttpOnly`. The readable `fb_csrf` cookie must come back as `X-CSRF-Token` on every write, or the request gets `403`.
 
-**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **An account that matches nothing is refused**, and any sessions it still had end. The log gives a reason after `auth.login_denied`, but not the account. `OIDC_UNMAPPED_ACCESS=viewer` makes all such accounts viewers instead. No setting makes one named person a viewer. The board does not yet hide the write controls from a viewer, so the server's `403` is the only stop; a read-only viewer interface is deferred to the multi-user work (`BL-27`).
+**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **An account that matches nothing is refused**, and any sessions it still had end. The log gives a reason after `auth.login_denied`, but not the account. No setting makes one named person a viewer. The board does not yet hide the write controls from a viewer, so the server's `403` is the only stop; a read-only viewer interface is deferred to the multi-user work (`BL-27`).
 
-**Losing access.** A session keeps the roles it started with. A role taken away at the provider counts from the next sign-in, and a changed list from the next restart, which signs everyone out.
+**Losing access.** A session keeps the roles it started with. A role changed at the provider counts from each browser's next sign-in, and a changed list from the next restart, which signs everyone out.
 
 **API docs.** Swagger registers its routes outside Nest's guards. `configure-app.ts` therefore applies the read budget and the session check to `/api/docs*` itself.
 
 **In the browser,** a `401` from any call switches the app to the sign-in screen and clears cached data. The name and Sign out button appear only when sign-in is enforced.
-
-**To turn it off,** set `AUTH_MODE=disabled_trusted_lan` and restart.
 
 ## Frontend
 
@@ -189,7 +190,7 @@ The logic is in `useBoardDrag.ts`, with pure helpers in `dragAndDrop.ts` and inp
 
 **Compose** runs every service read-only, without capabilities and as a non-root user, like the cluster does. Because of that, the database container starts directly as `postgres`. The backend gets 30 seconds to stop. Docker's default of 10 would kill a write in progress.
 
-**Ports in Compose.** `BACKEND_PORT` and `DB_EXPOSE_PORT` are plain numbers, since `compose.yaml` adds `127.0.0.1`. Only `FRONTEND_PORT` may include an address.
+**Ports in Compose.** `BACKEND_PORT` and `DB_EXPOSE_PORT` are plain numbers, since `compose.yaml` adds `127.0.0.1`.
 
 **Nginx** sends `/api/` to the backend through `location ^~`, so the asset rule cannot catch the API docs' scripts. The app's security headers are set per location. API responses carry only the backend's own headers.
 

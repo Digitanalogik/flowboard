@@ -12,6 +12,10 @@ import {
 import { InMemorySessionStore } from './auth/session-store';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { RequestErrorCodeInterceptor } from './common/request-error-code.interceptor';
+import {
+  createRequestOriginCheck,
+  parseAllowedOrigins,
+} from './common/request-origin';
 import { setRequestActorId } from './common/request-context';
 import { REQUEST_ID_HEADER } from './common/structured-logger';
 import { readTierBudget } from './common/throttler.guard';
@@ -171,6 +175,7 @@ function createSwaggerDocsGate(
 }
 
 export function configureApp(app: INestApplication) {
+  const allowedOrigins = parseAllowedOrigins(process.env.CORS_ORIGINS);
   app
     .getHttpAdapter()
     .getInstance()
@@ -181,6 +186,8 @@ export function configureApp(app: INestApplication) {
   app.useGlobalInterceptors(new RequestErrorCodeInterceptor());
   app.setGlobalPrefix('api');
   app.use(helmet());
+  // Ahead of the parsers, the router and the API docs, so nothing skips it.
+  app.use(createRequestOriginCheck(allowedOrigins));
   // Mirror the Nginx edge bound (frontend/nginx.conf client_max_body_size
   // 256k) so proxied and direct requests share one JSON limit (BL-06). This
   // runs before init(), so Nest skips its default 100kb JSON parser.
@@ -193,10 +200,6 @@ export function configureApp(app: INestApplication) {
     })
   );
 
-  const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:3000')
-    .split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean);
   app.enableCors({
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],

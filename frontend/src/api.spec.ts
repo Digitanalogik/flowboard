@@ -76,6 +76,12 @@ describe('api session wiring (BL-49)', () => {
     );
   });
 
+  it('shows the reason for a 403 when the server gives one', async () => {
+    const message = 'Flowboard does not accept changes from this address.';
+    mockFetch(403, { statusCode: 403, message, error: 'Forbidden' });
+    await expect(api.createAssignee({ name: 'Ada' })).rejects.toThrow(message);
+  });
+
   it('keeps validation messages and conflict payloads intact', async () => {
     mockFetch(400, { statusCode: 400, message: ['name should not be empty'] });
     await expect(api.createAssignee({ name: '' })).rejects.toBeInstanceOf(
