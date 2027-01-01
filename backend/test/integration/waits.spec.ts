@@ -1,7 +1,10 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { isDatabaseUnavailableError } from '../../src/common';
+import { runtimeDataSourceOptions } from '../../src/database/data-source';
 import { integrationAppUrl } from './support/nest-app';
+import { resolveIntegrationConfig } from './support/config';
 import {
   seedAssignee,
   seedState,
@@ -181,6 +184,44 @@ describe('Bounded database waits (BL-80)', () => {
     );
     expect(runtimeBackends.length).toBe(1);
   });
+
+  it('ends a query the server keeps running on the client limit, not the server one', async () => {
+    // BL-80 review: `query_timeout` is the only bound a server that stopped
+    // answering cannot apply to itself, and no other test proved that `pg`
+    // honours it through TypeORM's `extra`. A socket that never replies would
+    // not do, because `connectionTimeoutMillis` ends that wait first. So the
+    // client limit drops below a statement the server really runs: a build
+    // that lost the key would let the query finish and fail here.
+    const config = resolveIntegrationConfig();
+    const runtime = runtimeDataSourceOptions();
+    const probe = new DataSource({
+      ...runtime,
+      host: config.host,
+      port: config.port,
+      username: config.user,
+      password: config.password,
+      database: config.database,
+      ssl: false,
+      extra: { ...runtime.extra, query_timeout: 250 },
+      // The same re-widening `support/database.ts` needs: the options union
+      // has to be named before the connection fields can be rebound.
+    } as DataSourceOptions);
+    await probe.initialize();
+    try {
+      const error = await probe.query('SELECT pg_sleep(2)').then(
+        () => null,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(String((error as Error).message)).toContain('Query read timeout');
+      // The 503 path has to recognise it: this is what a frozen server
+      // produces, and it carries no SQLSTATE.
+      expect(isDatabaseUnavailableError(error)).toBe(true);
+    } finally {
+      // `end()` waits for the statement the server is still running.
+      await probe.destroy();
+    }
+  }, 20_000);
 
   it('gives the readiness probe its own connection', async () => {
     const ready = await http(app, 'GET', '/api/health/ready', undefined, 3_000);

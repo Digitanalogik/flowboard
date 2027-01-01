@@ -66,7 +66,7 @@ export function databaseConnectionOptions(
  * | connection acquisition | 2 s | a pool with every connection busy answers `503` quickly instead of queueing behind a stuck query |
  * | `lock_timeout` | 25 s | outlasts the 20 s `ACCESS EXCLUSIVE` lock of CI's shutdown drill, so a legitimate write still drains |
  * | `statement_timeout` | 27 s | server side; above `lock_timeout`, so a lock wait reports `55P03` and not `57014` |
- * | `query_timeout` | 27.5 s | client side, just above `statement_timeout`: a server that accepts the socket and then stops answering never applies a server-side limit, and this ends the wait |
+ * | `query_timeout` | 27.5 s | client side, just above `statement_timeout`: a server that accepts the socket and then stops answering never applies a server-side limit, and this ends the caller's wait. `pg` only rejects the query, so the connection stays bound to the statement until the server finishes it: a frozen server still costs a pool slot |
  * | `idle_in_transaction_session_timeout` | 10 s | every application transaction is short pure SQL, so 10 s idle means a leak: PostgreSQL ends that session and releases its locks |
  *
  * One statement plus the wait for its connection stays under the 30 s Nginx

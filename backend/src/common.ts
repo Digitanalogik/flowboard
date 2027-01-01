@@ -44,7 +44,11 @@ function writeJson(
   response.status(statusCode).json(body);
 }
 
-/** Seconds a client should wait before retrying a `503` (BL-80). */
+/**
+ * Seconds a client should wait before retrying a `503` from a wait limit
+ * (BL-80). A lost connection carries no such header: its body asks for a
+ * reload, and a delay would invite the retry the body warns against.
+ */
 export const RETRY_AFTER_SECONDS = 5;
 
 /**
@@ -272,13 +276,19 @@ function recordUnavailableCode(): void {
   }
 }
 
-/** Writes the one `503` shape both filters use: generic body plus `Retry-After`. */
+/**
+ * Writes the one `503` shape both filters use: a generic body, plus
+ * `Retry-After` when retrying is the right answer.
+ */
 export function respondDatabaseUnavailable(
   response: ErrorResponse,
   kind: UnavailableKind = 'busy'
 ): void {
   recordUnavailableCode();
-  if (!response.headersSent) {
+  // BL-80 review: only a wait limit is worth retrying. A lost connection may
+  // have committed the write, so its body asks for a reload and a delay here
+  // would invite exactly the retry that message warns against.
+  if (kind === 'busy' && !response.headersSent) {
     response.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
   }
   writeJson(response, HttpStatus.SERVICE_UNAVAILABLE, {

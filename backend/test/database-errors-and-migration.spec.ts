@@ -209,10 +209,9 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     );
 
     expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
-    expect(setHeader).toHaveBeenCalledWith(
-      'Retry-After',
-      String(RETRY_AFTER_SECONDS)
-    );
+    // BL-80 review: a lost connection is not a retry, so it carries no
+    // `Retry-After`. The body tells the client to reload instead.
+    expect(setHeader).not.toHaveBeenCalled();
     expect(json).toHaveBeenCalledWith({
       statusCode: HttpStatus.SERVICE_UNAVAILABLE,
       message:
@@ -344,6 +343,7 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
       lost.host
     );
     expect(lost.status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(lost.setHeader).not.toHaveBeenCalled();
     expect(lost.json).toHaveBeenCalledWith({
       statusCode: HttpStatus.SERVICE_UNAVAILABLE,
       message:
