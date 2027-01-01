@@ -113,9 +113,11 @@ const pathExtension =
 
 // A token is a write path only when it names a root target, carries a known
 // file extension, or contains a path separator (so `.board` stays rejected).
-// Overlap is compared by path prefix, so a glob would reserve nothing.
+// Overlap is compared by path prefix, so a glob would reserve nothing;
+// wildcard characters are rejected, bracket classes (`[a]ssignees` expands
+// to a real directory) included, so no glob can masquerade as a reservation.
 function isWritePath(token) {
-  if (/[\s*?]/.test(token) || /^[a-z]+:/i.test(token)) return false;
+  if (/[\s*?\[\]]/.test(token) || /^[a-z]+:/i.test(token)) return false;
   if (rootFiles.has(token)) return true;
   return pathExtension.test(token) || token.includes('/');
 }

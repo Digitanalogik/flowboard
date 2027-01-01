@@ -261,6 +261,7 @@ test('never offers maintainer-gated rows or delivered children as work', t => {
     '| BL-03 | P2 L | WS-1 | - | - | Umbrella. **Split:** BL-04, BL-05 |',
     '| BL-05 | P2 S | WS-1 | - | - | **Parent:** BL-03. Remaining child. |',
     '| BL-06 | P2 L | WS-1 | - | - | Finished umbrella. **Split:** BL-04, BL-07 |',
+    '| BL-08 | P2 L | WS-1 | - | - | Launch gate. **Split:** BL-04, BL-07 **Waits on maintainer:** staging evidence and sign-off |',
   ].join('\n');
   const root = makeFixture(t, {
     roadmap,
@@ -280,6 +281,10 @@ test('never offers maintainer-gated rows or delivered children as work', t => {
     [
       ['BL-01', 'staging cluster and sign-off'],
       ['BL-02', 'pick one'],
+      // An umbrella whose children are all delivered still waits on the
+      // maintainer when it carries a sign-off note; it must never surface
+      // as claimable work or as an "all delivered, close it" umbrella.
+      ['BL-08', 'staging evidence and sign-off'],
     ]
   );
   assert.deepEqual(result.needsSplit, []);
@@ -290,7 +295,27 @@ test('never offers maintainer-gated rows or delivered children as work', t => {
       ['BL-06', []],
     ]
   );
-  assert.equal(runValidator(root).itemCount, 7);
+  assert.equal(runValidator(root).itemCount, 8);
+});
+
+test('rejects bracket globs in write paths', t => {
+  const roadmap = [
+    '| BL-01 | P2 S | WS-1 | - | AUD-01 | Assignee endpoint slice. |',
+  ].join('\n');
+  const root = makeFixture(t, {
+    roadmap,
+    specs: {
+      'BL-01': buildSpec({
+        writePaths: '`backend/src/[a]ssignees/assignees.controller.ts`',
+      }),
+    },
+  });
+  // A bracket class expands to a real directory, so accepting it would
+  // reserve nothing and hide the collision with backend/src/assignees/.
+  assert.throws(
+    () => runValidator(root),
+    /Invalid write path "backend\/src\/\[a\]ssignees/
+  );
 });
 
 test('keeps L rows out of the claimable list until they are split', t => {

@@ -40,7 +40,7 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | BL-57 | P1 S            | WS-3   | BL-55 | -        | Make the task form readable: 16 px fields on phones and 14 px on desktops, aligned required marks, and a quieter permanent delete. |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the phone filters behind one button with an active count, so tasks start near the top of the screen. |
 | BL-59 | P2 S            | WS-3   | -     | -        | Add an app icon and a home-screen manifest, including the Dockerfile copy they need in the image. |
-| BL-60 | P2 S            | WS-2   | -     | -        | Correct stale living-doc statements, clear 17 dev-only `glob` advisories, and let browser tests start beside a running dev server. |
+| BL-60 | P2 S            | WS-2   | -     | -        | Clear 17 dev-only `glob` advisories and let browser tests start beside a running dev server; the stale-doc round is already completed by the living-doc distillation. |
 
 `BL-19` (Wave 2 table) runs beside these slices as the test lane. It covers archive search, restore and column order before `BL-63`, `BL-73` and `BL-75` change them.
 
@@ -169,7 +169,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
-| BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 |
+| BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
 | BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |

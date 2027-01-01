@@ -207,16 +207,24 @@ No test drives a browser against the real backend.
 
 The suite creates its own `flowboard_it_*` database, migrates it, and drops it at the end. It refuses any other name. It needs a role that may create databases, so it uses the admin role rather than the application role.
 
-From your worktree, with its [port slot](WORKTREE_WORKFLOW.md#port-slots) loaded:
+From your worktree, with its [port slot](WORKTREE_WORKFLOW.md#port-slots) loaded. Both blocks below are fail-fast subshells: `set -eu` and the two `case` guards abort before any `compose` command when slot initialization fails, so `down --volumes` can never run against an unset project or a release tag.
 
 ```bash
-eval "$(./scripts/worktree.sh env)"
-export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
-docker compose --env-file .env.example up -d --wait database
-(cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT=$DB_EXPOSE_PORT \
-  INTEGRATION_DB_USER=flowboard_admin INTEGRATION_DB_PASSWORD=$DB_ADMIN_PASSWORD \
-  INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration)
-docker compose --env-file .env.example down --volumes
+(
+  set -eu
+  eval "$(./scripts/worktree.sh env)"
+  case "$COMPOSE_PROJECT_NAME" in flowboard-*-slot[1-4]) ;; *)
+    echo "refusing: '$COMPOSE_PROJECT_NAME' is not a slot project" >&2; exit 1 ;; esac
+  case "$IMAGE_TAG" in dev-*) ;; *)
+    echo "refusing: '$IMAGE_TAG' is not a dev-* tag" >&2; exit 1 ;; esac
+  export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
+  docker compose --env-file .env.example config --quiet
+  docker compose --env-file .env.example up -d --wait database
+  (cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT="$DB_EXPOSE_PORT" \
+    INTEGRATION_DB_USER=flowboard_admin INTEGRATION_DB_PASSWORD="$DB_ADMIN_PASSWORD" \
+    INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration)
+  docker compose --env-file .env.example down --volumes
+)
 ```
 
 ### Container check
@@ -224,11 +232,19 @@ docker compose --env-file .env.example down --volumes
 Builds both images and runs the smoke test through Nginx. `dev-*` image tags from the slot keep release images safe.
 
 ```bash
-eval "$(./scripts/worktree.sh env)"
-export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
-docker compose --env-file .env.example up --build -d --wait --wait-timeout 240
-./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
-docker compose --env-file .env.example down --volumes
+(
+  set -eu
+  eval "$(./scripts/worktree.sh env)"
+  case "$COMPOSE_PROJECT_NAME" in flowboard-*-slot[1-4]) ;; *)
+    echo "refusing: '$COMPOSE_PROJECT_NAME' is not a slot project" >&2; exit 1 ;; esac
+  case "$IMAGE_TAG" in dev-*) ;; *)
+    echo "refusing: '$IMAGE_TAG' is not a dev-* tag" >&2; exit 1 ;; esac
+  export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
+  docker compose --env-file .env.example config --quiet
+  docker compose --env-file .env.example up --build -d --wait --wait-timeout 240
+  ./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
+  docker compose --env-file .env.example down --volumes
+)
 ```
 
 ## Prepared but not built
