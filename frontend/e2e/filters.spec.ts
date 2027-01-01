@@ -1,15 +1,27 @@
 import { expect, test } from '@playwright/test';
-import { workspace } from './fixtures';
+import type { Page } from '@playwright/test';
+import { bounds, workspace } from './fixtures';
+
+// BL-58 · Below 1,100 px the bar is one row of search plus a Filters button
+// that opens a panel with the selects, Clear and the shown count. From 1,100 px
+// it is the original single row with every control on it and no button.
+const COMPACT_BELOW = 1100;
 
 const filterViewports = [
   { name: 'small smartphone', width: 320, height: 568 },
   { name: 'modern smartphone', width: 390, height: 844 },
+  { name: 'landscape phone', width: 844, height: 390 },
   { name: 'tablet', width: 768, height: 1024 },
   { name: 'palmbook', width: 1024, height: 600 },
   { name: 'single-row boundary', width: 1100, height: 768 },
   { name: 'wide desktop', width: 1366, height: 768 },
   { name: 'desktop', width: 1920, height: 1080 },
 ] as const;
+
+/** The disclosure button. Its accessible name carries the active count. */
+function filterToggle(page: Page) {
+  return page.getByRole('button', { name: /^Filters(, \d+ active)?$/ });
+}
 
 for (const device of filterViewports) {
   test(`responsive filter bar on ${device.name} (${device.width}x${device.height})`, async ({
@@ -18,13 +30,49 @@ for (const device of filterViewports) {
     await page.setViewportSize({ width: device.width, height: device.height });
     await workspace(page);
 
-    // Activate a filter first: Clear filters + .filter-note only mount then,
-    // and that is the worst-case width for the bar.
+    // BL-58 · A compact bar starts shut: one short row, no selects on screen.
+    const compact = device.width < COMPACT_BELOW;
     const search = page.getByLabel('Search title and description');
-    await search.fill('Task A');
+    const toggle = filterToggle(page);
+    const selects = [
+      page.getByLabel('Filter by state'),
+      page.getByLabel('Filter by assignee'),
+      page.getByLabel('Filter by priority'),
+    ];
     const clear = page.getByRole('button', { name: 'Clear filters' });
-    await expect(clear).toBeVisible();
+
+    if (compact) {
+      // With no active filter the bar is one short row, which is the
+      // measurement this item is about.
+      const closed = await bounds(page.locator('.filter-bar'));
+      expect(closed.height).toBeLessThanOrEqual(64);
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      for (const select of selects) await expect(select).toBeHidden();
+      // No count badge while nothing is filtered.
+      await expect(toggle.locator('.filter-count')).toHaveCount(0);
+      // The button opens by keyboard, and Tab enters the panel only once it is
+      // open, so a shut panel stays out of the tab order.
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Tab');
+      await expect(selects[0]).toBeFocused();
+    } else {
+      // A wide desktop keeps the full bar and has no button to open.
+      await expect(toggle).toBeHidden();
+    }
+
+    // Activate a filter: Clear filters + .filter-note only mount then,
+    // and that is the worst-case width for the bar.
+    await search.fill('Task A');
     await expect(page.locator('.filter-note')).toBeVisible();
+    if (compact) {
+      await expect(toggle).toHaveAccessibleName('Filters, 1 active');
+      // BL-58 · The count is painted on the button, not only in its name.
+      await expect(toggle.locator('.filter-count')).toBeVisible();
+      await expect(toggle.locator('.filter-count')).toHaveText('1');
+    }
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -34,16 +82,14 @@ for (const device of filterViewports) {
 
     const controls = [
       page.locator('.filter-bar .search-field'),
-      page.getByLabel('Filter by state'),
-      page.getByLabel('Filter by assignee'),
-      page.getByLabel('Filter by priority'),
+      ...selects,
       clear,
       page.locator('.filter-bar .filter-result'),
     ];
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
     for (const control of controls) {
       await expect(control).toBeVisible();
-      boxes.push((await control.boundingBox())!);
+      boxes.push(await bounds(control));
     }
     for (const box of boxes) {
       expect(box.x).toBeGreaterThanOrEqual(0);
@@ -63,7 +109,29 @@ for (const device of filterViewports) {
       }
     }
 
-    if (device.width >= 1100) {
+    if (compact) {
+      // BL-58 · Above 640 px the open panel puts the three selects on one row,
+      // so it stays shorter than the bar it replaced. A phone keeps the stack,
+      // where three selects across 320 px would each be narrower than their
+      // own text.
+      const [stateBox, assigneeBox, priorityBox] = [
+        boxes[1],
+        boxes[2],
+        boxes[3],
+      ];
+      const oneRow =
+        Math.abs(stateBox.y - assigneeBox.y) <= 1 &&
+        Math.abs(stateBox.y - priorityBox.y) <= 1;
+      expect(oneRow).toBe(device.width >= 641);
+      if (device.width >= 641) {
+        // A landscape phone still has a card on screen while the panel is open.
+        const cardTop = (await bounds(page.locator('[data-task-id]').first()))
+          .y;
+        expect(cardTop).toBeLessThan(device.height);
+      }
+    }
+
+    if (!compact) {
       // Single row: every control's vertical centre within 6px of the first.
       const firstCentre = boxes[0].y + boxes[0].height / 2;
       for (const box of boxes) {
@@ -84,15 +152,70 @@ for (const device of filterViewports) {
       expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
     }
 
-    if (device.width < 1100) {
-      // Selects are reachable and Clear resets every filter cleanly.
-      await page.getByLabel('Filter by priority').selectOption('HIGH');
+    if (compact) {
+      // Selects are reachable, the panel stays open while one is active, and
+      // Clear resets every filter cleanly.
+      await selects[2].selectOption('HIGH');
       await expect(page).toHaveURL(/priority=HIGH/);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(toggle).toHaveAccessibleName('Filters, 2 active');
       await clear.click();
       await expect(page).toHaveURL(/\/board$/);
       await expect(clear).toHaveCount(0);
       await expect(search).toHaveValue('');
-      await expect(page.getByLabel('Filter by priority')).toHaveValue('');
+      await expect(selects[2]).toHaveValue('');
+      await expect(toggle).toHaveAccessibleName('Filters');
     }
   });
 }
+
+test('BL-58 the first card starts at or above 170 px on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await workspace(page);
+  // BL-58 · The compact header (56px) and the closed bar (56px) plus the board
+  // and column headers put the first card at 169px. Undoing either compaction
+  // pushes it past the 170px this item promises.
+  const firstCard = await page.evaluate(() =>
+    Math.round(
+      document
+        .querySelector<HTMLElement>('[data-task-id]')!
+        .getBoundingClientRect().top
+    )
+  );
+  expect(firstCard).toBeLessThanOrEqual(170);
+});
+
+test('BL-58 a shared link shows the active filters without opening the panel', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await workspace(page);
+  const toggle = filterToggle(page);
+
+  // A search filter counts, filters the board, and leaves the panel shut.
+  await page.goto('/board?q=Task%20A');
+  await expect(toggle).toHaveAccessibleName('Filters, 1 active');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.filter-panel')).toBeHidden();
+  await expect(page.locator('[data-task-id="a"]')).toBeVisible();
+  await expect(page.locator('[data-task-id="b"]')).toHaveCount(0);
+  await expect(page.locator('.filter-note')).toBeVisible();
+
+  // A select filter behaves the same way.
+  await page.goto('/board?priority=HIGH');
+  await expect(toggle).toHaveAccessibleName('Filters, 1 active');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.filter-panel')).toBeHidden();
+  await expect(page.locator('.task-card')).toHaveCount(0);
+
+  // Opening the panel shows what is active, and Clear returns to the plain row.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Filter by priority')).toHaveValue('HIGH');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(toggle).toHaveAccessibleName('Filters');
+  await expect(page.locator('.task-card')).toHaveCount(4);
+});
