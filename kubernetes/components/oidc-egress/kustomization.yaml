@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# BL-53: OIDC provider egress for the backend. Included only by the
+# public-ingress overlay so the base and LAN deployments keep their
+# database-and-DNS-only backend egress.
+resources:
+  - backend-to-oidc.yaml

@@ -1,12 +1,20 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { parseSessionConfig } from '../src/auth/auth-config';
 import type { Role } from '../src/auth/request-principal';
 import { InMemorySessionStore } from '../src/auth/session-store';
+import { throttleOptions } from '../src/common/throttler.guard';
 import { configureApp } from '../src/configure-app';
 
-const GATED_ENV_KEYS = ['NODE_ENV', 'ENABLE_SWAGGER', 'AUTH_MODE'] as const;
+const GATED_ENV_KEYS = [
+  'NODE_ENV',
+  'ENABLE_SWAGGER',
+  'AUTH_MODE',
+  'THROTTLE_READ_LIMIT',
+  'THROTTLE_READ_TTL_SEC',
+] as const;
 
 type GatedEnvKey = (typeof GATED_ENV_KEYS)[number];
 type GateEnv = Partial<Record<GatedEnvKey, string>>;
@@ -36,6 +44,7 @@ async function bootWithEnv(env: GateEnv): Promise<BootedGateApp> {
   }
   try {
     const moduleRef = await Test.createTestingModule({
+      imports: [ThrottlerModule.forRoot(throttleOptions())],
       controllers: [],
       providers: [InMemorySessionStore],
     }).compile();
@@ -147,8 +156,11 @@ describe('configureApp authenticated API docs (BL-53)', () => {
       '/api/docs/index.html',
       '/api/docs/swagger-ui-init.js',
       '/api/docs-json',
+      '/api/docs-json/',
       '/api/docs-yaml',
+      '/api/docs-yaml/',
       '/API/DOCS',
+      '/API/DOCS-JSON/',
     ]) {
       const response = await request(app, path);
       expect({ path, status: response.status }).toEqual({ path, status: 401 });
@@ -172,7 +184,12 @@ describe('configureApp authenticated API docs (BL-53)', () => {
     const asset = await request(app, '/api/docs/swagger-ui-init.js', cookie);
     expect(asset.status).toBe(200);
 
-    for (const path of ['/api/docs-json', '/api/docs-yaml']) {
+    for (const path of [
+      '/api/docs-json',
+      '/api/docs-json/',
+      '/api/docs-yaml',
+      '/api/docs-yaml/',
+    ]) {
       const document = await request(app, path, cookie);
       expect({ path, status: document.status }).toEqual({
         path,
@@ -229,5 +246,51 @@ describe('configureApp authenticated API docs (BL-53)', () => {
       expect((await request(app, path)).status).toBe(404);
       expect((await request(app, path, cookie)).status).toBe(404);
     }
+  });
+
+  it('counts documentation requests against the per-client read budget', async () => {
+    const { app, store } = await bootWithEnv({
+      ...enforcedProduction,
+      THROTTLE_READ_LIMIT: '3',
+      THROTTLE_READ_TTL_SEC: '60',
+    });
+
+    const first = await request(app, '/api/docs-json');
+    expect(first.status).toBe(401);
+    expect(first.headers.get('x-ratelimit-limit')).toBe('3');
+    expect(first.headers.get('x-ratelimit-remaining')).toBe('2');
+    expect((await request(app, '/api/docs-json')).status).toBe(401);
+    expect((await request(app, '/api/docs-json/')).status).toBe(401);
+
+    const blocked = await request(app, '/api/docs-json');
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await blocked.json()).toEqual({
+      statusCode: 429,
+      message: 'Too Many Requests',
+    });
+    // The budget is shared: an authenticated request hits the same counter.
+    expect((await request(app, '/api/docs', sessionCookie(store))).status).toBe(
+      429
+    );
+  });
+
+  it('counts anonymous documentation reads in disabled_trusted_lan mode too', async () => {
+    const { app } = await bootWithEnv({
+      AUTH_MODE: 'disabled_trusted_lan',
+      NODE_ENV: 'production',
+      ENABLE_SWAGGER: 'true',
+      THROTTLE_READ_LIMIT: '2',
+      THROTTLE_READ_TTL_SEC: '60',
+    });
+
+    expect((await request(app, '/api/docs')).status).toBe(200);
+    expect((await request(app, '/api/docs')).status).toBe(200);
+    const blocked = await request(app, '/api/docs');
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({
+      statusCode: 429,
+      message: 'Too Many Requests',
+    });
   });
 });

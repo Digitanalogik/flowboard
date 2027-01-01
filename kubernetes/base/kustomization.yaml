@@ -31,9 +31,11 @@ configMapGenerator:
       - AUTH_MODE=disabled_trusted_lan
       - PUBLIC_INTERNET_MODE=false
       # BL-49/BL-53: OIDC session login is opt-in via AUTH_MODE=enforced.
-      # Non-secret provider identity lives here; OIDC_CLIENT_SECRET is read
-      # from the external flowboard-oidc Secret via secretKeyRef (optional)
-      # and is never put in this ConfigMap.
+      # The pinned 1.0.5 image predates the auth code and ignores AUTH_MODE, so
+      # enforcing requires deploying a reviewed candidate build carrying
+      # BL-48/BL-49/BL-53. Non-secret provider identity lives here;
+      # OIDC_CLIENT_SECRET is read from the external flowboard-oidc Secret via
+      # secretKeyRef (optional) and is never put in this ConfigMap.
       - OIDC_ISSUER=
       - OIDC_CLIENT_ID=
       - OIDC_REDIRECT_URI=http://flowboard.invalid/api/auth/callback

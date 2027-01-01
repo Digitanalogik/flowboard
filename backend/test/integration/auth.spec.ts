@@ -11,10 +11,7 @@ import {
 } from '../../src/auth/auth-config';
 import { InMemorySessionStore } from '../../src/auth/session-store';
 
-function restoreEnv(
-  key: 'NODE_ENV' | 'ENABLE_SWAGGER',
-  value: string | undefined
-): void {
+function restoreEnv(key: string, value: string | undefined): void {
   if (value === undefined) delete process.env[key];
   else process.env[key] = value;
 }
@@ -141,6 +138,8 @@ describe('BL-53 authenticated API docs (AUTH_MODE=enforced, ENABLE_SWAGGER=true)
       '/api/docs/',
       '/api/docs/swagger-ui-init.js',
       '/api/docs-json',
+      '/api/docs-json/',
+      '/API/DOCS-JSON/',
     ]) {
       const response = await requestWithCookie(app, path);
       expect({ path, status: response.status }).toEqual({ path, status: 401 });
@@ -165,14 +164,19 @@ describe('BL-53 authenticated API docs (AUTH_MODE=enforced, ENABLE_SWAGGER=true)
     const ui = await requestWithCookie(app, '/api/docs', cookie);
     expect(ui.status).toBe(200);
 
-    const documentResponse = await requestWithCookie(
-      app,
-      '/api/docs-json',
-      cookie
-    );
-    expect(documentResponse.status).toBe(200);
-    const document = (await documentResponse.json()) as { openapi: string };
-    expect(document.openapi).toMatch(/^3\.1\./);
+    for (const path of ['/api/docs-json', '/api/docs-json/']) {
+      const documentResponse = await requestWithCookie(app, path, cookie);
+      expect({ path, status: documentResponse.status }).toEqual({
+        path,
+        status: 200,
+      });
+      if (path === '/api/docs-json') {
+        const document = (await documentResponse.json()) as {
+          openapi: string;
+        };
+        expect(document.openapi).toMatch(/^3\.1\./);
+      }
+    }
   });
 });
 
@@ -213,6 +217,57 @@ describe('BL-53 docs stay hidden in production without ENABLE_SWAGGER', () => {
         status: 404,
       });
     }
+  });
+});
+
+describe('BL-53 docs gate shares the read budget (AUTH_MODE=enforced, ENABLE_SWAGGER=true)', () => {
+  let harness: ResourceHarness;
+  let app: INestApplication;
+  let saved: Record<string, string | undefined>;
+
+  beforeAll(async () => {
+    saved = {
+      NODE_ENV: process.env.NODE_ENV,
+      ENABLE_SWAGGER: process.env.ENABLE_SWAGGER,
+      THROTTLE_READ_LIMIT: process.env.THROTTLE_READ_LIMIT,
+      THROTTLE_READ_TTL_SEC: process.env.THROTTLE_READ_TTL_SEC,
+    };
+    process.env.AUTH_MODE = 'enforced';
+    process.env.NODE_ENV = 'production';
+    process.env.ENABLE_SWAGGER = 'true';
+    process.env.THROTTLE_READ_LIMIT = '3';
+    process.env.THROTTLE_READ_TTL_SEC = '60';
+    harness = await startResourceHarness();
+    app = harness.app;
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+    delete process.env.AUTH_MODE;
+    for (const [key, value] of Object.entries(saved)) {
+      restoreEnv(key, value);
+    }
+  });
+
+  it('counts docs reads against the shared per-IP read tier', async () => {
+    for (let i = 0; i < 3; i++) {
+      expect((await requestWithCookie(app, '/api/docs-json')).status).toBe(401);
+    }
+    const blocked = await requestWithCookie(app, '/api/docs-json/');
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await blocked.json()).toEqual({
+      statusCode: 429,
+      message: 'Too Many Requests',
+    });
+    // The REST API shares the same read counter: the throttler guard runs
+    // before the auth guard, so the blocked client receives 429 there too.
+    expect((await requestWithCookie(app, '/api/states')).status).toBe(429);
+    // Public probes bypass the throttler and stay reachable during the block.
+    expect((await requestWithCookie(app, '/api/health/live')).status).toBe(200);
+    expect((await requestWithCookie(app, '/api/health/ready')).status).toBe(
+      200
+    );
   });
 });
 

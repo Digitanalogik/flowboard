@@ -34,16 +34,25 @@ function positiveInt(key: string, fallback: number, scale = 1) {
   return scaled;
 }
 
+/**
+ * The read-tier budget resolved from the environment. `configureApp` reuses it
+ * for the Swagger/OpenAPI routes, which bypass the Nest `IpThrottlerGuard`, so
+ * documentation requests share the same per-client read allowance.
+ */
+export function readTierBudget(): { limit: number; ttl: number } {
+  return {
+    limit: positiveInt('THROTTLE_READ_LIMIT', 300),
+    ttl: positiveInt('THROTTLE_READ_TTL_SEC', 60, 1000),
+  };
+}
+
 export function throttleOptions(): ThrottlerModuleOptions {
   const budgets = {
     auth: {
       limit: positiveInt('THROTTLE_AUTH_LIMIT', 30),
       ttl: positiveInt('THROTTLE_AUTH_TTL_SEC', 60, 1000),
     },
-    read: {
-      limit: positiveInt('THROTTLE_READ_LIMIT', 300),
-      ttl: positiveInt('THROTTLE_READ_TTL_SEC', 60, 1000),
-    },
+    read: readTierBudget(),
     write: {
       limit: positiveInt('THROTTLE_WRITE_LIMIT', 120),
       ttl: positiveInt('THROTTLE_WRITE_TTL_SEC', 60, 1000),
