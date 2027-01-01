@@ -51,7 +51,8 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 | Filters, mutations, dragging | `frontend/src/hooks/`, `frontend/src/dragAndDrop.ts`, `frontend/src/dragSensors.ts` |
 | Dialogs, forms, managers, toasts | `frontend/src/components/` |
 | Styles and colour tokens | `frontend/src/styles.css` |
-| App icon and home-screen manifest | `frontend/public/`, `frontend/index.html`, `frontend/src/App.tsx` |
+| Icons and manifest | `frontend/public/`, `frontend/index.html` |
+| Static demo | `frontend/src/demo/` |
 | Deployment | `compose.yaml`, `frontend/nginx.conf`, `kubernetes/` |
 
 ## Configuration

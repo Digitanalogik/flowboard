@@ -2,6 +2,7 @@
 .worktree.env
 node_modules/
 dist/
+dist-demo/
 coverage/
 *.log
 *.tsbuildinfo

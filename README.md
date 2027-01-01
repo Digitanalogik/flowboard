@@ -84,6 +84,8 @@ cd frontend
 npm run dev
 ```
 
+To try Flowboard without a backend, run `npm run build:demo` in `frontend/`. The page in `dist-demo/` works on any static host and keeps its tasks in the visitor's browser.
+
 `make verify` runs every check that needs no database or browser. [AGENTS.md](AGENTS.md#commands) lists the others and when to run them.
 
 ## Documentation

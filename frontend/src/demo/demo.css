@@ -1,0 +1,50 @@
+:root {
+  --demo-bar: 40px;
+}
+.demo-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  height: var(--demo-bar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+.demo-bar p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.demo-bar strong {
+  margin-right: 4px;
+  color: var(--text);
+}
+
+/* The bar takes its height from the app, so the page does not get longer. */
+.app-shell {
+  min-height: calc(100vh - var(--demo-bar));
+}
+.route-content {
+  min-height: calc(100vh - 68px - var(--demo-bar));
+}
+.board {
+  min-height: calc(100vh - 140px - var(--demo-bar));
+}
+@media (min-width: 768px) and (min-height: 480px) {
+  .app-shell:has(.board) {
+    height: calc(100dvh - var(--demo-bar));
+  }
+  .board {
+    min-height: 0;
+  }
+}
+.toast-stack {
+  bottom: calc(24px + var(--demo-bar));
+}

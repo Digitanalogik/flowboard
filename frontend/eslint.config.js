@@ -58,7 +58,7 @@ export default defineConfig([
     rules: configTypeScriptRules,
   },
   {
-    files: ['vite.config.ts'],
+    files: ['vite.config.ts', 'vite.demo.config.ts'],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
@@ -95,6 +95,7 @@ export default defineConfig([
   {
     ignores: [
       'dist/',
+      'dist-demo/',
       'build/',
       'node_modules/',
       'coverage/',
