@@ -7,6 +7,11 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { QueryFailedError, QueryRunner } from 'typeorm';
+import { Client } from 'pg';
+import {
+  QUERY_READ_TIMEOUT_MESSAGE,
+  TimeoutDroppingClient,
+} from '../src/database/pg-client';
 import {
   DatabaseExceptionFilter,
   DatabaseUnavailableExceptionFilter,
@@ -415,6 +420,7 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
         query_timeout: DATABASE_TIMEOUTS.queryTimeoutMs,
         idle_in_transaction_session_timeout:
           DATABASE_TIMEOUTS.idleInTransactionTimeoutMs,
+        Client: TimeoutDroppingClient,
       },
     });
 
@@ -438,6 +444,33 @@ describe('DatabaseExceptionFilter & translateDatabaseError', () => {
     // The migration connection (the CLI, the init container and the test
     // harness) keeps no limit at all.
     expect(AppDataSource.options.extra).toBeUndefined();
+  });
+
+  it('drops the connection when the client-side query limit fires, and only then', async () => {
+    // BL-80 round 2: `pg` rejects the caller on `query_timeout` and keeps the
+    // connection, so the abandoned transaction comes back to the pool. This
+    // client ends the connection on that one message and leaves every other
+    // failure alone.
+    const client = new TimeoutDroppingClient({
+      host: '127.0.0.1',
+      port: 1,
+      user: 'nobody',
+      database: 'none',
+    });
+    const end = jest.spyOn(client, 'end').mockResolvedValue(undefined);
+    const query = jest.spyOn(Client.prototype, 'query');
+
+    query.mockRejectedValueOnce(new Error(QUERY_READ_TIMEOUT_MESSAGE));
+    await expect(client.query('SELECT 1')).rejects.toThrow(
+      QUERY_READ_TIMEOUT_MESSAGE
+    );
+    expect(end).toHaveBeenCalledTimes(1);
+
+    query.mockRejectedValueOnce(new Error('boom'));
+    await expect(client.query('SELECT 1')).rejects.toThrow('boom');
+    expect(end).toHaveBeenCalledTimes(1);
+
+    query.mockRestore();
   });
 
   it('canonicalizes, deduplicates, and sorts UUIDs in deterministic ascending order', () => {

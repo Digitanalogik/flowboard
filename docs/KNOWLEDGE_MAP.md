@@ -87,7 +87,7 @@ Migrations create the schema. They run in the backend container's start command,
 
 **Lock order.** Always take locks in this order: the advisory lock for column changes, `workflow_states` by ascending UUID, `assignees`, then `tasks`. A task write locks its column first, then the task, and then checks that the task has not moved meanwhile. If it has, it rolls back to a savepoint and tries again. Edits, archiving and restoring read their result inside the transaction, so a concurrent delete cannot turn a saved change into a `404`.
 
-**Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`, a wait limit or an unreachable database into `503` with `Retry-After`, and a NUL character into `400`. Anything else is a `500` without SQL.
+**Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`, a wait limit into `503` with `Retry-After`, a lost connection into `503` asking for a reload, and a NUL character into `400`. Anything else is a `500` without SQL.
 
 **The generated column.** TypeORM compares the `active_position` expression as text with a row in `typeorm_metadata`. Change both together. If you restore a database under another name, update the `database` field of that row, or the schema diff will propose dropping the column. Never apply that diff. `schema.spec.ts` requires an empty diff after migrating, and again after reverting and migrating.
 
@@ -117,9 +117,9 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Limits, health and logs**
 
-- Rate limits count per client IP across all routes: 300 reads, 120 writes and 30 sign-in requests a minute. Only the live and ready probes are exempt.
-- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on a connection of their own and answer a plain `503` when it is down. The serving pool limits each statement — 2 s connect, 25 s lock, 27 s statement, 27.5 s client, 10 s idle in a transaction; migrations keep none. Nginx cuts a long request at 30 s.
-- Every response carries `X-Request-Id`. Each request writes one JSON log line with its method, path, status, duration and actor. Bodies, query strings, cookies and tokens are never logged.
+- Rate limits count per client IP: 300 reads, 120 writes and 30 sign-ins a minute. Only live and ready are exempt.
+- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on their own connection and answer a plain `503` when it is down. The serving pool limits each statement — 2 s connect, 25 s lock, 27 s statement, 27.5 s client, 10 s idle in a transaction; a client timeout drops that connection; migrations keep none. Nginx cuts a request at 30 s.
+- Every response carries `X-Request-Id`. Each request logs one JSON line: method, path, status, duration, actor. Bodies, query strings, cookies and tokens are never logged.
 - On `SIGTERM` the server finishes open requests and closes both database pools.
 
 ## Sign-in and roles

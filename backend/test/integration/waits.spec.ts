@@ -115,7 +115,7 @@ async function countLockWaiters(
  */
 async function lockTable(
   harness: ResourceHarness,
-  table: 'workflow_states' | 'assignees'
+  table: 'workflow_states' | 'assignees' | 'tasks'
 ): Promise<() => Promise<void>> {
   const holder = harness.dataSource.createQueryRunner();
   await holder.connect();
@@ -222,6 +222,97 @@ describe('Bounded database waits (BL-80)', () => {
       await probe.destroy();
     }
   }, 20_000);
+
+  it('drops a connection whose query timed out, so no aborted transaction returns to the pool', async () => {
+    // BL-80 round 2: `pg` rejects the caller on `query_timeout` and keeps the
+    // connection. The `ROLLBACK` queues behind the abandoned statement, times
+    // out the same way and is never sent, so the connection goes back to the
+    // pool inside the old transaction and later queries on it fail with
+    // `25P02`. Short limits keep the reproduction at a couple of seconds.
+    const state = await seedState(app, {
+      name: uniqueName('drop state'),
+      color: '#336699',
+    });
+    const task = await seedTask(app, {
+      title: uniqueName('drop task'),
+      stateId: state.id,
+      priority: 'MEDIUM',
+    });
+    const failedTitle = uniqueName('never saved');
+    const laterTitle = uniqueName('saved later');
+
+    const config = resolveIntegrationConfig();
+    const runtime = runtimeDataSourceOptions();
+    const probe = new DataSource({
+      ...runtime,
+      host: config.host,
+      port: config.port,
+      username: config.user,
+      password: config.password,
+      database: config.database,
+      ssl: false,
+      extra: {
+        ...runtime.extra,
+        query_timeout: 300,
+        lock_timeout: 1_500,
+        statement_timeout: 20_000,
+      },
+    } as DataSourceOptions);
+    await probe.initialize();
+
+    const unlock = await lockTable(harness, 'tasks');
+    try {
+      // The UPDATE waits on the lock. The client gives up at 300 ms; the
+      // server's own `lock_timeout` ends the statement at 1.5 s.
+      const failed = await probe
+        .transaction(async manager => {
+          await manager.query(
+            `UPDATE "tasks" SET "title" = $1 WHERE "id" = $2`,
+            [failedTitle, task.id]
+          );
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught
+        );
+      expect(failed).toBeInstanceOf(Error);
+      expect(String((failed as Error).message)).toContain('Query read timeout');
+
+      // Let the server finish with the abandoned statement, as it would once a
+      // freeze ends.
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+    } finally {
+      await unlock();
+    }
+
+    try {
+      // With the connection dropped this takes a fresh one. Without the fix it
+      // reuses the aborted connection and fails with `25P02`.
+      const rows = await probe.query('SELECT 1 AS ok');
+      expect(rows).toEqual([{ ok: 1 }]);
+
+      // The write reported as failed was never committed, and a later write
+      // through the same pool lands in its own transaction.
+      await probe.transaction(async manager => {
+        await manager.query(`UPDATE "tasks" SET "title" = $1 WHERE "id" = $2`, [
+          laterTitle,
+          task.id,
+        ]);
+      });
+      const saved = await harness.query<{ title: string }>(
+        `SELECT "title" FROM "tasks" WHERE "id" = $1`,
+        [task.id]
+      );
+      expect(saved[0]?.title).toBe(laterTitle);
+      const failedRows = await harness.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM "tasks" WHERE "title" = $1`,
+        [failedTitle]
+      );
+      expect(failedRows[0]?.count).toBe(0);
+    } finally {
+      await probe.destroy();
+    }
+  }, 30_000);
 
   it('gives the readiness probe its own connection', async () => {
     const ready = await http(app, 'GET', '/api/health/ready', undefined, 3_000);

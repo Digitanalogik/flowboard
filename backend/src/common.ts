@@ -12,6 +12,7 @@ import {
 import { EntityManager, QueryFailedError } from 'typeorm';
 import { getRequestContext } from './common/request-context';
 import { sanitizeErrorCode } from './common/structured-logger';
+import { QUERY_READ_TIMEOUT_MESSAGE } from './database/pg-client';
 
 export interface PostgresDriverError {
   code?: string;
@@ -108,7 +109,7 @@ const LOST_CONNECTION_MESSAGES = new Set([
   'Connection terminated due to connection timeout',
   'Connection terminated unexpectedly',
   'Connection terminated',
-  'Query read timeout',
+  QUERY_READ_TIMEOUT_MESSAGE,
   'Client has encountered a connection error and is not queryable',
   'Client was closed and is not queryable',
 ]);
@@ -248,8 +249,8 @@ function unavailableKind(error: unknown): UnavailableKind | null {
 /**
  * BL-80: a database that timed out, is saturated or is unreachable. These
  * arrive either wrapped in a `QueryFailedError` (a kill has no SQLSTATE) or as
- * a plain `Error` from `pg`/`pg-pool`; all of them answer `503` with
- * `Retry-After`.
+ * a plain `Error` from `pg`/`pg-pool`; all of them answer `503`, with
+ * `Retry-After` only when retrying is safe.
  */
 export function isDatabaseUnavailableError(error: unknown): boolean {
   return unavailableKind(error) !== null;
@@ -310,8 +311,8 @@ export class DatabaseExceptionFilter implements ExceptionFilter<QueryFailedError
     const mapped = translateDatabaseError(exception);
     if (mapped) {
       if (mapped.getStatus() === HttpStatus.SERVICE_UNAVAILABLE) {
-        // BL-80: a wait limit or a server that went away. Both carry
-        // `Retry-After`; only the sanitized code is logged.
+        // BL-80: a wait limit or a server that went away. Only a wait limit
+        // carries `Retry-After`; only the sanitized code is logged.
         respondDatabaseUnavailable(
           response,
           unavailableKind(exception) ?? 'busy'
@@ -361,11 +362,12 @@ export class DatabaseExceptionFilter implements ExceptionFilter<QueryFailedError
 /**
  * BL-80: Nest reverses the global filter list before matching and `@Catch()`
  * matches everything, so `DatabaseExceptionFilter` has to be registered last
- * in `app.module.ts` to be tried first. This filter then answers `503` with
- * `Retry-After` for the plain `Error`s that `pg` and `pg-pool` raise without
- * TypeORM wrapping them — a saturated pool, a dead server, an ended pool — and
- * otherwise keeps the default behaviour for `HttpException` (`400`, `401`,
- * `403`, `404`, `409`, `429`, …) and for unknown errors (`500`).
+ * in `app.module.ts` to be tried first. This filter then answers `503` — with
+ * `Retry-After` when a retry is safe — for the plain `Error`s that `pg` and
+ * `pg-pool` raise without TypeORM wrapping them — a saturated pool, a dead
+ * server, an ended pool — and otherwise keeps the default behaviour for
+ * `HttpException` (`400`, `401`, `403`, `404`, `409`, `429`, …) and for unknown
+ * errors (`500`).
  */
 @Catch()
 export class DatabaseUnavailableExceptionFilter implements ExceptionFilter {
