@@ -36,9 +36,8 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the filters behind one button with an active count on phones and in constrained split-screen widths, so tasks start near the top of the screen. |
-| BL-79 | P2 M            | WS-1   | -     | -        | Turn on a request-origin guard so another website cannot read or change the board through a visitor's browser: answer only under localhost, IP addresses and the host names in CORS_ORIGINS, and take writes only from the app itself with JSON bodies. |
 
-**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-79` is ready now and lands before any remote-hosting work, because the default install answers every website the network can reach. `BL-27` and `BL-28` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-79` has landed, so the default install no longer answers another website. `BL-58` is next and is ready now, before any remote-hosting work. `BL-27` and `BL-28` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 

@@ -79,8 +79,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const detail = Array.isArray(body.message)
       ? body.message.join(', ')
       : body.message;
+    // The guard answers a missing role with a bare "Forbidden". Any other text,
+    // such as an address that is not set up, says what has to change.
     const message =
-      response.status === 403
+      response.status === 403 && (detail ?? 'Forbidden') === 'Forbidden'
         ? FORBIDDEN_MESSAGE
         : (detail ?? `Request failed (${response.status})`);
     throw new ApiError(message, response.status, body.currentTask);

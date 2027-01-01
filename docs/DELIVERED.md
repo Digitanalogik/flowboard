@@ -60,4 +60,5 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-60 | - | `ws/bl60-maintenance` | Dev-only `glob` advisories cleared through the 15.0.21 override; browser tests start beside a running dev server. |
 | BL-65 | AUD-29 | `ws/bl65-listed-tiles` | Sign-in refuses accounts without a matching role or a listed, verified email. `OIDC_UNMAPPED_ACCESS=viewer` lets them read the board, as before. |
 | BL-78 | - | `b1b1ab8` | Validated worktree slots before Compose use and removal, added slot recovery, and tested the generated setup commands and failure paths in the runbook. |
+| BL-79 | - | `ws/bl79-request-origin` | Other websites can no longer read or change the board through a visitor's browser: a known host name, a known origin for writes, and JSON bodies only. |
 | BL-80 | - | `ws/bl80-api-query` | Bounded database waits (`503` + `Retry-After` on a timeout), a readiness probe with its own connection, and `400` for a NUL character. |

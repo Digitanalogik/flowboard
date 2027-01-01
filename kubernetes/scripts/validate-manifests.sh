@@ -511,8 +511,8 @@ cors_values = [
     for key, value in (doc.get('data') or {}).items()
     if key == 'CORS_ORIGINS'
 ]
-if cors_values != ['http://10.15.10.4:30080']:
-    fail('lan-nodeport: CORS_ORIGINS must equal http://10.15.10.4:30080')
+if len(cors_values) != 1 or 'http://10.15.10.4:30080' not in cors_values[0].split(','):
+    fail('lan-nodeport: CORS_ORIGINS must include http://10.15.10.4:30080')
 
 for dockerfile in ('backend/Dockerfile', 'frontend/Dockerfile'):
     path = pathlib.Path(repo_root) / dockerfile

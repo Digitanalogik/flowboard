@@ -18,7 +18,7 @@ Deploys Flowboard to the local kubeadm cluster and serves it on the LAN at `http
 | Backend | `backend:8080` | The frontend only |
 | PostgreSQL | `database:5432` | The backend and the backup job only |
 
-If the node's address or port changes, change `CORS_ORIGINS` in the LAN overlay with it.
+If the node's address or port changes, change `CORS_ORIGINS` in the LAN overlay with it. If people open the board by a host name, add that address as well, after a comma. The backend answers under no other name.
 
 Everything runs as a non-root user with a read-only file system, and network policies deny all other traffic. The database has two roles: the administrator `flowboard_admin` for setup, backup and restore, and `flowboard_app` without admin rights for the backend and its migrations.
 
@@ -136,7 +136,7 @@ Then run the smoke test from a computer on the LAN with `curl` and `jq`. It crea
 ./kubernetes/scripts/smoke-test.sh http://10.15.10.4:30080
 ```
 
-The address must match `CORS_ORIGINS` exactly.
+The address must be listed in `CORS_ORIGINS`.
 
 ## Operate
 
@@ -163,7 +163,8 @@ kubectl -n flowboard describe pvc database-data-flowboard-database-0
 | The database log says that the role setup failed | A password is empty, or a role name is reserved or already exists. Fix the secrets and start with an empty volume |
 | A volume claim stays `Pending` | No matching StorageClass. This also keeps the backup job `Pending` |
 | `502` from the frontend | Nginx cannot reach the backend. Check the endpoint slices and network policies |
-| Reading works but saving fails in the browser | `CORS_ORIGINS` differs from the address in the browser, including the port |
+| The board says that it is not set up for this address | It was opened by a host name that `CORS_ORIGINS` does not list. In the backend log, the `errorCode` is `UNKNOWN_HOST` |
+| Reading works, but saving says that changes from this address are not accepted | A proxy in front changes the `Host` header, and `CORS_ORIGINS` does not list the address in the browser, including the port. In the backend log, the `errorCode` is `UNKNOWN_ORIGIN` |
 | The sign-in page says that an account has no access | It matches no role, and its email is on no list or not verified. In the backend log, `auth.login_denied` gives the reason |
 | `restore-database.sh` refuses to run | Backend pods or a backup job still exist. See [restore](#restore) |
 
