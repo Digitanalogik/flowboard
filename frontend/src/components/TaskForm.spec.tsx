@@ -550,10 +550,10 @@ describe('TaskForm readable form (BL-57)', () => {
     vi.unstubAllGlobals();
   });
 
-  /** Reports a coarse, hover-less pointer the way a phone or tablet does. */
+  /** Reports a coarse primary pointer the way a phone or tablet does. */
   function stubPointer(coarse: boolean) {
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: coarse && query === '(hover: none) and (pointer: coarse)',
+      matches: coarse && query === '(pointer: coarse)',
       media: query,
       onchange: null,
       addListener: vi.fn(),

@@ -2,6 +2,32 @@ import { expect, test } from '@playwright/test';
 import type { Assignee, Task, WorkflowState } from '../src/types';
 import { bounds, fixtureTask, states, workspace } from './fixtures';
 
+/** WCAG contrast ratio of a computed colour pair such as `rgb(220, 38, 38)`. */
+function contrastRatio(foreground: string, background: string): number {
+  const channels = (value: string) => {
+    const parsed = (value.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const [red, green, blue] = parsed;
+    if (red === undefined || green === undefined || blue === undefined) {
+      throw new Error(`Unexpected colour: ${value}`);
+    }
+    return [red, green, blue] as const;
+  };
+  const luminance = (value: string) => {
+    const linear = (channel: number) => {
+      const srgb = channel / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    };
+    const [red, green, blue] = channels(value);
+    return (
+      0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    );
+  };
+  const [high, low] = [luminance(foreground), luminance(background)].sort(
+    (left, right) => right - left
+  );
+  return (high + 0.05) / (low + 0.05);
+}
+
 test('TaskForm sends only dirty fields and recovers non-destructively from a 409 version conflict (BL-36)', async ({
   page,
 }) => {
@@ -392,6 +418,17 @@ test('permanent delete is a quieter text control and the confirmations are uncha
   const deleteBox = await bounds(deleteButton);
   expect(deleteBox.width).toBeGreaterThanOrEqual(24);
   expect(deleteBox.height).toBeGreaterThanOrEqual(24);
+
+  // Hover keeps the label readable: --danger on --danger-soft alone is 4.40:1
+  // in the light theme, so the text deepens while the tint appears.
+  await deleteButton.hover();
+  const hoverColors = await deleteButton.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { color: style.color, background: style.backgroundColor };
+  });
+  expect(
+    contrastRatio(hoverColors.color, hoverColors.background)
+  ).toBeGreaterThanOrEqual(4.5);
 
   await archiveButton.click();
   const archiveConfirm = page.getByRole('alertdialog', {

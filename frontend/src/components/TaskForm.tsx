@@ -13,16 +13,18 @@ import type {
 const priorities: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 /**
- * Phones and tablets report a coarse pointer that cannot hover. Opening an
- * existing task on one of them must not focus the title: the on-screen
- * keyboard would cover half the form before the user picked a field. Focus
- * still lands inside the dialog through `Modal`, and a new task keeps focusing
- * the title, because the user opened it to type.
+ * Phones and tablets report a coarse primary pointer. Opening an existing task
+ * on one of them must not focus the title: the on-screen keyboard would cover
+ * half the form before the user picked a field. Focus still lands inside the
+ * dialog through `Modal`, and a new task keeps focusing the title, because the
+ * user opened it to type. A touchscreen laptop with a mouse or trackpad keeps
+ * a fine primary pointer, so it still focuses the title. Requiring no hover as
+ * well would drop the Android browsers that claim to hover.
  */
 function hasCoarsePointer(): boolean {
   if (typeof window === 'undefined') return false;
   if (typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  return window.matchMedia('(pointer: coarse)').matches;
 }
 
 export interface TaskDraft {
