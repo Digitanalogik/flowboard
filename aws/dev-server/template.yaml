@@ -1,0 +1,249 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  A private Flowboard test server for one person. It has no open port: the only way
+  in is a Session Manager tunnel. AWS stops it every night. For made-up data only.
+
+Parameters:
+  ImageId:
+    Description: >-
+      Amazon Linux 2023 for ARM. Chosen once, when the server is created. Another image
+      would replace the server and lose its disk.
+    Type: AWS::EC2::Image::Id
+  Commit:
+    Description: The Flowboard commit that the first start builds. Later versions come with "deploy".
+    Type: String
+    AllowedPattern: "[0-9a-f]{40}"
+  StopSchedule:
+    Description: When AWS stops the server, as an EventBridge cron expression.
+    Type: String
+    Default: cron(0 23 * * ? *)
+  StopTimeZone:
+    Type: String
+    Default: UTC
+
+Resources:
+  # A network of its own, so that nothing else in the account is touched.
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.83.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Network
+      InternetGatewayId: !Ref Gateway
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.83.0.0/26
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Network
+  RouteOut:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref Routes
+
+  # There is no inbound rule, and there must never be one before sign-in is proven.
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Nothing may connect to the server. It may fetch over HTTPS.
+      VpcId: !Ref Network
+      SecurityGroupEgress:
+        - Description: Packages, images, source code and Session Manager
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      # That policy also lets a server read every parameter stored in the account.
+      Policies:
+        - PolicyName: NoStoredParameters
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Deny
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: "*"
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref ServerRole
+
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [RouteOut, SubnetRoutes]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: t4g.small
+      # Without this AWS bills extra processor time, also during the free hours.
+      CreditSpecification:
+        CPUCredits: standard
+      IamInstanceProfile: !Ref ServerProfile
+      # One hop: the containers cannot fetch the server's own credentials.
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref Subnet
+          AssociatePublicIpAddress: true
+          DeleteOnTermination: true
+          GroupSet:
+            - !Ref Firewall
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 10
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - Key: Name
+          Value: !Ref AWS::StackName
+      # Runs once, at the first start. Changing it restarts the server but does not run
+      # it again, so new versions come through the script that it installs.
+      UserData:
+        Fn::Base64: !Join
+          - ""
+          - - |
+              #!/bin/bash
+              set -euo pipefail
+              cat > /usr/local/sbin/flowboard-deploy <<'SCRIPT'
+              #!/bin/bash
+              # Builds one commit of Flowboard on this server and starts it. The first start runs
+              # this, and "server.sh deploy" runs it again. Every step can be repeated, so running
+              # it again also repairs a first start that was cut short. The board's data stays.
+              set -euo pipefail
+              export HOME=/root
+              commit=$1
+
+              exec 9>/run/flowboard-deploy.lock
+              flock --nonblock 9 || { echo 'Another deploy is still running.' >&2; exit 1; }
+
+              rpm --quiet --query docker git ||
+                dnf install --assumeyes --quiet docker git >/dev/null
+
+              # Amazon Linux has no Compose package.
+              compose_url=https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64
+              compose_sha256=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
+              compose=/usr/local/lib/docker/cli-plugins/docker-compose
+              if ! sha256sum --check --status <<<"$compose_sha256  $compose" 2>/dev/null; then
+                mkdir -p "${compose%/*}"
+                curl --fail --silent --show-error --location --retry 5 --output "$compose" "$compose_url"
+                sha256sum --check --quiet <<<"$compose_sha256  $compose" || { rm "$compose"; exit 1; }
+                chmod 755 "$compose"
+              fi
+              systemctl enable --now docker
+
+              mkdir -p /opt/flowboard
+              cd /opt/flowboard
+              git init --quiet
+              git fetch --quiet --depth 1 https://github.com/Digitanalogik/flowboard.git "$commit"
+              git grep --quiet IMAGE_PREFIX FETCH_HEAD -- compose.yaml ||
+                { echo 'This version is too old for this server. Use 1.0.5 or later.' >&2; exit 1; }
+              git checkout --quiet --force --detach FETCH_HEAD
+
+              secret() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+              if [[ ! -s .env ]]; then
+                (umask 077 && printf '%s\n' FRONTEND_PORT=127.0.0.1:3000 \
+                  "DB_ADMIN_PASSWORD=$(secret)" "DB_PASSWORD=$(secret)" > .env)
+              fi
+
+              # One image at a time, because the server has 2 GB of memory. Compose itself cannot
+              # build here: it wants a newer buildx than Amazon Linux has. The board that is
+              # running keeps running until both images are ready.
+              export IMAGE_PREFIX=localhost/dev-server IMAGE_TAG=current
+              log=/var/log/flowboard-build.log
+              for part in backend frontend; do
+                echo "Building the $part."
+                docker build --progress plain --tag "$IMAGE_PREFIX/flowboard-$part:$IMAGE_TAG" \
+                  "$part" >"$log" 2>&1 || { tail -n 40 "$log" >&2; exit 1; }
+              done
+              docker compose --progress quiet up --detach --no-build --wait --wait-timeout 300 ||
+                { docker compose logs --no-color --tail 10 >&2; exit 1; }
+              echo "$commit" > /opt/flowboard.commit
+
+              # Keep the disk from filling up. The cache that stays makes the next build faster.
+              docker image prune --force >/dev/null
+              docker builder prune --force --keep-storage 2GB >/dev/null
+              df --human-readable --output=used,size / | tail -n 1 |
+                awk '{ print "Disk used: " $1 " of " $2 }'
+              echo "Flowboard runs commit $commit."
+              SCRIPT
+              chmod 755 /usr/local/sbin/flowboard-deploy
+            - !Sub |
+              /usr/local/sbin/flowboard-deploy ${Commit}
+
+  # Only this stops the server by itself. Nothing ever starts it.
+  NightlyStopRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/default"
+      Policies:
+        - PolicyName: StopThisServer
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ec2:StopInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}"
+  NightlyStop:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Stops the Flowboard test server
+      ScheduleExpression: !Ref StopSchedule
+      ScheduleExpressionTimezone: !Ref StopTimeZone
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !Sub "arn:${AWS::Partition}:scheduler:::aws-sdk:ec2:stopInstances"
+        RoleArn: !GetAtt NightlyStopRole.Arn
+        Input: !Sub '{"InstanceIds":["${Server}"]}'
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 3600
+          MaximumRetryAttempts: 20
+
+Outputs:
+  Server:
+    Value: !Ref Server
