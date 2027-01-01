@@ -188,6 +188,8 @@ workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] 
 | [`frontend/src/components/Modal.tsx`](../frontend/src/components/Modal.tsx) | Dialog shell: `role="dialog"`, `aria-modal`, `useId()` title/description wiring, `summary`-aware focus trap and Escape handled on a window listener for the topmost dialog only, focus restoration to the trigger with a region fallback (`restoreFocusFallbackRef`), and `max-height: calc(100dvh - 24px)` scrolling. |
 | [`frontend/src/components/ConfirmDialog.tsx`](../frontend/src/components/ConfirmDialog.tsx) | Portal-rendered `role="alertdialog"` replacement for the native confirm prompt, stacked above `.modal-backdrop`: cancel-focused initial focus, Escape/backdrop cancel, single-activation confirm, same trap and focus-restoration helpers. |
 
+**Board layout.** Columns share available width equally from 285 to 400 px. Crowded boards scroll horizontally inside `.board`. `TaskCardContents` keeps the drag handle, wrapping title and trailing priority in the same grid on cards and drag previews. Descriptions and metadata start at the title inset.
+
 **State ownership & contract boundaries:**
 
 - **URL state:** React Router search params remain authoritative for filters; `useBoardFilters` derives data without duplicating filter state in `useState` or syncing via effects.
