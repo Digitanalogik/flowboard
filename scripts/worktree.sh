@@ -545,13 +545,19 @@ cmd_merge_check() {
     printf 'Conflicts with origin/main:\n' >&2
     printf '%s\n' "$files" | sed 's/^/  /' >&2
     printf '%s\n' \
-      "Bring in origin/main (rebase if never pushed, otherwise merge), resolve," \
-      "then rerun make verify and make merge-check." >&2
+      "Rebase on origin/main, resolve, then rerun make verify and" \
+      "make merge-check." >&2
     exit 1
   fi
   ((code == 0)) || die "git merge-tree failed (Git 2.38 or newer is required)"
   behind=$(git -C "$HUB_DIR" rev-list --count "$commit..refs/remotes/origin/main")
   printf 'Merges cleanly into origin/main (%s commit(s) behind).\n' "$behind"
+  if ((behind > 0)); then
+    printf 'Rebase on origin/main before you hand the work over.\n'
+  fi
+  # Asked here because this runs before every push, when work changes hands.
+  printf 'Has someone who did not write it approved %s? %s\n' "${commit:0:7}" \
+    'If not, hand it over with a review request: docs/REVIEW.md'
 }
 
 cmd_list() {

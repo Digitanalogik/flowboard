@@ -42,6 +42,8 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | BL-59 | P2 S            | WS-3   | -     | -        | Add an app icon and a home-screen manifest, including the Dockerfile copy they need in the image. |
 | BL-60 | P2 S            | WS-2   | -     | -        | Clear 17 dev-only `glob` advisories and let browser tests start beside a running dev server; the stale-doc round is already completed by the living-doc distillation. |
 
+**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+
 `BL-19` (Wave 2 table) runs beside these slices as the test lane. It covers archive search, restore and column order before `BL-63`, `BL-73` and `BL-75` change them.
 
 ### 1.1.0 · Phone held upright
@@ -58,8 +60,9 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-65 | P1 S            | WS-1   | -     | AUD-29   | Refuse sign-ins that map to no role by default, instead of giving every accepted account read access to the whole board. |
-| BL-66 | P1 M            | WS-4   | BL-65 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, and record the live evidence issue #24 waits for. |
+| BL-66 | P1 M            | WS-4   | BL-65, BL-77 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, so that Google sign-in works on a phone at home. |
 | BL-67 | P2 M            | WS-1   | BL-65 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
+| BL-77 | P1 M            | WS-4   | BL-65 | AUD-29   | Build a staging cluster on AWS that one command creates and one removes, so the audit for issue #24 never touches the home network. |
 
 The frontend lane is free during this release. `BL-72` and `BL-73` (Wave 3 table) fit there once the archive passes 1,000 tasks; with 100 archived tasks the delete warning they speed up is ready in 42 ms.
 
@@ -128,6 +131,7 @@ make verify                        # baseline must be green before the first edi
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-52 | P3 L            | WS-2   | BL-46 | -        | Local EC2-style dashboard to see worktrees and start, open, and retire agent sessions. **Split:** pending — design note and maintainer decision come first |
+| BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try the 1.0.7 candidate with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
 
 ---
 
@@ -158,7 +162,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Keep 500-task boards and 10k+ archives fast. Start when the archive passes 1,000 tasks; lighter cards get a row when a board passes 300 (measurements in the spec). **Split:** BL-72, BL-73, BL-74, BL-75 |
 | BL-72 | P2 M            | WS-1   | BL-63                      | AUD-17                 | Return the active and archived task counts of one state or assignee in a single small read. **Parent:** BL-21 |
 | BL-73 | P2 M            | WS-3   | BL-19, BL-63, BL-65, BL-72 | AUD-23                 | Use those counts in both delete warnings, so opening a manager no longer downloads the whole archive twice. **Parent:** BL-21 |
-| BL-74 | P2 M            | WS-1   | BL-43, BL-63, BL-72        | AUD-17                 | Page and search the archive on the server with a stable order, keeping today's list response for existing clients. **Parent:** BL-21 |
+| BL-74 | P2 M            | WS-1   | BL-63, BL-72               | AUD-17                 | Page and search the archive on the server with a stable order, keeping today's list response for existing clients. **Parent:** BL-21 |
 | BL-75 | P2 M            | WS-3   | BL-19, BL-55, BL-63, BL-73, BL-74 | AUD-17, AUD-42  | Search and restore across archive pages without loading the rest of the archive. **Parent:** BL-21 |
 
 ---
@@ -169,24 +173,13 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
-| BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
-| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
-| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
+| BL-27 | P2 L            | WS-1   | BL-39, BL-42, BL-77        | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
+| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
+| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |
 
-### `BL-28` single-hypothesis experiment menu
-
-| Observed user friction              | Smallest reversible experiment                                                    | Proof to collect before shipping permanently                                              |
-| ----------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| One state visible at a time on a phone | States stacked in one vertical scroll on portrait phones (filed as `BL-61`)     | Seven-day trial: every move made on the phone succeeds without opening the edit form.     |
-| Too many tasks started concurrently | Advisory column WIP badge (`wipLimit?: number` on `WorkflowState`)                | Measure task cycle time and override frequency before considering hard WIP blocks.        |
-| Frequent mouse reach to search bar  | `/` keyboard shortcut focusing search (ignored inside inputs/modals/active drags) | Verify zero key conflicts across `TaskForm`, `Managers`, and `@dnd-kit` `KeyboardSensor`. |
-| Hard to group cross-column work     | Single lightweight tag/label filter (filed as `BL-71`)                            | Confirm combined URL filters still pause drag unambiguously (`AGENTS.md §4`).             |
-| Repeated release/QA steps missed    | Flat boolean checklist inside task detail                                         | Verify archive/restore fidelity and card height stability before considering subtasks.    |
-| Richer task context requested       | Sanitized plain-text formatting / strict Markdown preview                         | Red-team XSS + strict CSP (`script-src 'self'`) before persisting any markup.             |
-| Auditability of who changed what    | Read-only task activity log powered by `BL-24` + `BL-27` `RequestPrincipal`       | Confirm retention bounds, redaction rules, and storage growth first.                      |
-| Separate teams or projects needed   | Execute **`BL-44`** (multi-workspace RLS isolation) first                         | Zero cross-workspace read/write leaks proven in PostgreSQL RLS negative tests.            |
+The ideas that `BL-28` collects are in [its spec](backlog/BL-28.md).
 
 ---
 

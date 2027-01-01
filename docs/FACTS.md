@@ -30,6 +30,6 @@ Written by `node scripts/check-doc-facts.mjs --write-release` in the release pul
 ## How they are counted
 
 - **Production source:** `.ts`, `.tsx` and `.css` files in `backend/src` and `frontend/src`, without specs, `src/test/` and `*.d.ts`.
-- **Test cases:** each `it(...)` and `test(...)` in the source, plus one per row of an `it.each([...])` or `test.each([...])` list.
+- **Test cases:** each `it(...)` and `test(...)` in the source, plus one per row of an `it.each([...])` or `test.each([...])` list. A test inside a loop counts once, so Playwright reports more: it repeats some of them for several screen sizes.
 - **HTTP routes:** route decorators in `backend/src/**/*.controller.ts`.
 - **Image tags:** the default in `compose.yaml`, and every application image and `newTag` under `kubernetes/`.

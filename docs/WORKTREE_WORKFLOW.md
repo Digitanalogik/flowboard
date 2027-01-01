@@ -4,19 +4,42 @@ How a change gets from the backlog to `main`. It is the same for people and AI a
 
 ## 1. Claim
 
-1. Run `make check-roadmap`. Take an item only from **Ready now**. The other lines wait on the maintainer, on another item, or on being split.
+1. Run `make check-roadmap`. Take an item only from **Ready now**, and the items of the next release first. The other lines wait on the maintainer, on another item, or on being split.
 2. Check that no open issue, PR or worktree (`make ws-list`) already covers it.
 3. Record the claim in a [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md): the item, who does it, who reviews it, and the port slot.
 4. Create the worktree from the clean primary checkout:
 
 ```bash
 git fetch origin && git pull --ff-only origin main
-make ws-new SLUG=bl56-board-render SLOT=1
-cd ../Kanban-worktrees/bl56-board-render
+make ws-new SLUG=bl56-four-columns SLOT=1
+cd ../Kanban-worktrees/bl56-four-columns
 eval "$(./scripts/worktree.sh env)"   # ports, Compose project, image tag
 ```
 
-`ws-new` creates the branch `ws/<slug>`, installs the packages, and runs `make verify`. Start the slug with the item's ID so the checks can match the merge to its row. At most four implementation worktrees run at once, one per slot. Use fewer when reviews pile up.
+`ws-new` creates the branch `ws/<slug>`, installs the packages, and runs `make verify`. Start the slug with the item's ID so the checks can match the merge to its row.
+
+There are four slots, and a review checkout takes one too. Start with two writers and one reviewer, and keep the fourth for fixes or a second review.
+
+### Who does what
+
+| Who | Suits | Pass it on when |
+| --- | --- | --- |
+| A local model | One file: a test, a measurement, a survey | The same error comes back after one targeted fix |
+| A low-cost hosted model | A contained change against a settled contract | The contract or the write paths would have to change, or it is about caching and races |
+| A strong model | SQL, contracts, caching, drag and drop, security | It is ready for another session to review |
+| The maintainer | Sign-offs, staging, releases, what to build | - |
+
+This is a first guess, not a measurement. Fill in **Made with** in the PR for the next five items, compare items of the same size, and then correct the table.
+
+Any agent can start from this prompt:
+
+```text
+Do BL-<nn>. Read AGENTS.md, docs/backlog/BL-<nn>.md and the code it names.
+First confirm the origin/main commit, your write paths, your port slot and who
+reviews. Stay inside the spec. If something it needs is missing or reserved,
+stop and say so. Use made-up data. Finish with the review request described in
+docs/REVIEW.md. Never merge, deploy or release.
+```
 
 ## 2. Plan
 
@@ -41,30 +64,24 @@ Write a failing test first where that is practical, then the smallest fix. Updat
 
 Run `make verify` and the extra checks from [AGENTS.md](../AGENTS.md#commands). For concurrency or ordering changes, also prove the result with a direct SQL query after competing requests.
 
-## 4. Review
+## 4. Hand over
 
-Every PR is reviewed by a person or a fresh AI session that did not write it. Approving your own work does not count.
-
-```bash
-make ws-review SLUG=bl56-board-render SHA=<head sha>
-```
-
-The reviewer works in that separate checkout, tries to break the change with at least one probe of their own, and comments on the PR with the reviewed SHA, what they ran, and `APPROVE` or `REQUEST CHANGES`. Any later change, including a rebase, needs a new look.
-
-The maintainer also signs off on migrations, possible data loss, drag-and-drop architecture, sign-in, CORS, ingress, Kubernetes security and CI permissions.
+Commit, rebase on `origin/main`, and pass the checks again. Then hand the work over for an [independent review](REVIEW.md). Approving your own work does not count.
 
 ## 5. Merge and clean up
 
-Merge one PR at a time, with green CI on the reviewed SHA. Check that `main` stays green. Then, from the primary checkout:
+Merge one PR at a time, and only a commit that was approved. Prefer green CI on it, because CI is the only run on a clean machine. The maintainer may merge without it, for example when GitHub is down. Then run the same checks on that commit and write the results in the PR.
+
+Check that `main` stays green. Then, from the primary checkout:
 
 ```bash
 git pull --ff-only origin main
-make ws-rm SLUG=bl56-board-render
+make ws-rm SLUG=bl56-four-columns
 ```
 
 `ws-rm` stops the worktree's Compose stack and removes the checkout and its branch. It refuses if anything would be lost. Remove a review checkout with `SLUG=review-<slug>`.
 
-After a merge, other open branches may conflict. `make ws-list` shows which ones.
+After a merge, rebase the other open branches. `make ws-list` shows which ones conflict.
 
 ## Port slots
 

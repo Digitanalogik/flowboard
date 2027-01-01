@@ -38,7 +38,7 @@ You need:
 - a network plugin that enforces NetworkPolicy
 - a free NodePort `30080`
 
-Flowboard installs only into an empty database volume. An older volume keeps its old roles, and the migrations then fail even though PostgreSQL looks ready. Do not reuse volumes from before the Flowboard name. Remove them once nobody needs their data.
+Flowboard installs only into an empty database volume, because PostgreSQL creates the two roles on its first start.
 
 ## Install
 
@@ -161,7 +161,6 @@ kubectl -n flowboard describe pvc database-data-flowboard-database-0
 | `CreateContainerConfigError` | One of the two secrets is missing |
 | The init container keeps retrying | PostgreSQL is not ready, a secret is wrong, or DNS, storage or a network policy is failing |
 | The database log says that the role setup failed | A password is empty, or a role name is reserved or already exists. Fix the secrets and start with an empty volume |
-| The application role is a superuser | The volume is older than 1.0.5. See [older volumes](#volumes-from-before-105) |
 | A volume claim stays `Pending` | No matching StorageClass. This also keeps the backup job `Pending` |
 | `502` from the frontend | Nginx cannot reach the backend. Check the endpoint slices and network policies |
 | Reading works but saving fails in the browser | `CORS_ORIGINS` differs from the address in the browser, including the port |
@@ -277,7 +276,16 @@ Prepare the release in a pull request:
 1. Change the version everywhere it is pinned: both `package.json` files and their lockfiles, `compose.yaml`, both deployments in `kubernetes/base`, `newTag` in both overlays, `README.md`, and `TAG` in this file.
 2. Describe the changes in `CHANGELOG.md`.
 3. Run `node scripts/check-doc-facts.mjs --write` and `node scripts/check-doc-facts.mjs --write-release`. Then `make docs-check` names any version you missed.
-4. Merge when CI is green. Wait until CI is green on `main` too, and only then create the tag and the GitHub release.
+4. Try the candidate: the integration tests, `make e2e`, and the [container check](docs/KNOWLEDGE_MAP.md#container-check), which starts from an empty database. To prove that you can go back, add two lines to that check, just before `down --volumes`. They start the previous release on the same data and test it:
+
+   ```bash
+   IMAGE_TAG=<previous version> docker compose --env-file .env.example up -d --no-build --wait
+   ./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
+   ```
+
+   Keep `--no-build`. Without it, Compose builds a missing image from the new code and gives it the old version's name.
+5. Hand it over for [review](docs/REVIEW.md), and merge it.
+6. Wait until CI on `main` is green, and only then create the tag and the GitHub release. A tag can never be changed.
 
 Then deploy it:
 
@@ -307,10 +315,6 @@ kubectl -n flowboard scale statefulset/flowboard-database --replicas=0
 ```
 
 **Never delete the `flowboard` namespace, and never run `kubectl delete -k`, if you want to keep the data.** Both remove the volumes.
-
-### Volumes from before 1.0.5
-
-Older databases were created with `flowboard_app` as a superuser, and PostgreSQL 19 cannot demote that role. Start with an empty volume if you can. To keep the data, follow "Credential transition for existing installations" in `git show v1.0.6:KUBERNETES.md`.
 
 ## Configure
 
@@ -381,7 +385,7 @@ Keep `flowboard-backend` at one replica with `strategy: Recreate`. Its init cont
 
 ## Public ingress overlay
 
-**For a firewalled, disposable staging cluster only.** `kubernetes/overlays/public-ingress` puts an ingress with TLS in front of the frontend instead of the NodePort. It enforces sign-in and refuses to start without secure cookies. Running it is the work of [`BL-27`](docs/backlog/BL-27.md).
+**For a firewalled, disposable staging cluster only.** `kubernetes/overlays/public-ingress` puts an ingress with TLS in front of the frontend instead of the NodePort. It enforces sign-in and refuses to start without secure cookies. [`BL-77`](docs/backlog/BL-77.md) builds such a cluster on AWS, and [`BL-27`](docs/backlog/BL-27.md) is the audit that runs on it.
 
 ### What the cluster must provide
 
