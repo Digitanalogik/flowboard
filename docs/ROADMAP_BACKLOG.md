@@ -36,8 +36,9 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the filters behind one button with an active count on phones and in constrained split-screen widths, so tasks start near the top of the screen. |
+| BL-79 | P2 M            | WS-1   | -     | -        | Turn on a request-origin guard so another website cannot read or change the board through a visitor's browser: answer only under localhost, IP addresses and the host names in CORS_ORIGINS, and take writes only from the app itself with JSON bodies. |
 
-**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-79` is ready now and lands before any remote-hosting work, because the default install answers every website the network can reach. `BL-27` and `BL-28` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
@@ -79,7 +80,7 @@ To maximize parallel velocity across Flowboard's small codebase (current size an
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **WS-1 · Backend domain, persistence & auth**         | `backend/src/{database,tasks,states,assignees,health,auth,common.ts,main.ts}`, TypeORM migrations                   | Single active migration writer; targeted column-only SQL `UPDATE`s (never `repository.save(loadedEntity)` on partial updates); ascending-UUID `workflow_states` lock order. |
 | **WS-2 · Verification, contracts & governance**       | `backend/test/**`, `scripts/**`, `Makefile`, `eslint.config.*`, `.prettierrc*`, `.nvmrc`, OpenAPI contract checks   | Lands Wave 0 harnesses first (`BL-35` → `BL-09` → `BL-39`) so `WS-1` and `WS-3` code against stable fixtures and contract snapshots.                                        |
-| **WS-3 · Frontend UX, multi-device a11y & DnD**       | `frontend/src/**`, `frontend/e2e/**`, `frontend/playwright.config.ts`, `frontend/vite.config.ts`                    | Preserves projected-order DnD invariants (`AGENTS.md §4`); extracts `Board.tsx` seams (`BL-18`) before Wave 2 modal/filter additions.                                       |
+| **WS-3 · Frontend UX, multi-device a11y & DnD**       | `frontend/src/**`, `frontend/e2e/**`, `frontend/playwright.config.ts`, `frontend/vite.config.ts`                    | Preserves projected-order DnD invariants ([rules that must hold](../AGENTS.md#rules-that-must-hold)); extracts `Board.tsx` seams (`BL-18`) before Wave 2 modal/filter additions.                                       |
 | **WS-4 · Infrastructure, proxy, K8s & edge security** | `frontend/nginx.conf`, `*/Dockerfile`, `compose.yaml`, `kubernetes/**`, `aws/**`, `.github/workflows/ci.yml`, `KUBERNETES.md` | Enforces Compose ↔ K8s `Restricted` PSS parity, immutable tags, atomic `pg_restore -1 -e`, and TLS/rate-limit edge controls.                                                |
 
 ### Launch sequence (waves 0–2 delivered)
@@ -119,7 +120,6 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-52 | P3 L            | WS-2   | BL-46 | -        | Local EC2-style dashboard to see worktrees and start, open, and retire agent sessions. **Split:** pending — design note and maintainer decision come first |
 | BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try the 1.0.7 candidate with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
 
 ---
@@ -172,7 +172,6 @@ All Wave 2 items (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`,
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42, BL-77        | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74, BL-79, BL-80 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
-| BL-79 | P2 M            | WS-1   | -                          | -        | Turn on a request-origin guard so another website cannot read or change the board through a visitor's browser: answer only under localhost, IP addresses and the host names in CORS_ORIGINS, and take writes only from the app itself with JSON bodies. |
 | BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |

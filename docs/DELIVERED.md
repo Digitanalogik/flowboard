@@ -50,6 +50,7 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-48 | AUD-29 | `62452e4` | Default-deny auth guard with a trusted-LAN mode. |
 | BL-49 | AUD-29 | `fcbc49f` | OIDC sign-in with sessions, CSRF protection and three roles. |
 | BL-50 | AUD-30 | `bf48c37` | Measured polling with two clients and adopted it. |
+| BL-52 | - | `docs/deepseek-audit-sync` | Retired unstarted: `make ws-list` and Git already list worktrees, so a local dashboard would add a second control plane to secure. |
 | BL-53 | AUD-29 | `6878001` | Kubernetes sign-in wiring, and API docs behind the session. |
 | BL-54 | - | `ee62b67` | Aligned card titles and wider columns. |
 | BL-55 | - | `ws/bl55-split-files` | Split `styles.css` and `board.spec.ts` by component with no behavior change. |

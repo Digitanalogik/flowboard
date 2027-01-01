@@ -40,8 +40,8 @@ make ws-review SLUG=bl56-four-columns SHA=<commit>
 
 4. Answer on the PR: the commit, `APPROVE` or `REQUEST CHANGES`, what you ran, how you tried to break it, what you found and whether it blocks, and what you did not check.
 
-Every new head needs independent approval, including a sync with main. For a merge, inspect `git show --remerge-diff <merge>` for conflict resolutions. Compare the PR against its new base and test how the changes work together. For a rebase use `git range-diff <old-base>..<old-head> <new-base>..<new-head>` and check delivery references.
+A new head needs independent approval; the sync exception is below. For a merge, inspect `git show --remerge-diff <merge>` for conflict resolutions. Compare the PR against its new base and test how the changes work together. For a rebase use `git range-diff <old-base>..<old-head> <new-base>..<new-head>` and check delivery references.
 
-If only main advanced after approval, keep the approved head when the changes are unrelated, the trial merge is clean and checks pass on the combined result. Otherwise update the branch, rerun checks and request review again.
+When only main advanced, the approval survives if the changes are unrelated, the trial merge is clean and checks pass on the combined result. A conflict resolution, or a change to auth, data, drag and drop, ingress or Kubernetes security, needs a fresh review.
 
 The maintainer also signs off on migrations, possible data loss, drag-and-drop architecture, sign-in, CORS, ingress, Kubernetes security and CI permissions. An AI review does not replace that.
