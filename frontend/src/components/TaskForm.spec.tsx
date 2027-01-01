@@ -323,7 +323,8 @@ describe('TaskForm dirty-field patch and 409 conflict UX (BL-36)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     const alert = await screen.findByRole('alert');
-    expect(document.activeElement).toBe(alert);
+    // The banner takes the focus a moment after it appears.
+    await waitFor(() => expect(alert).toHaveFocus());
     expect(alert).toHaveTextContent('View full server description');
     expect(alert).toHaveTextContent('TAIL_MARKER_999');
     expect(screen.getByLabelText('Description')).toHaveValue(
