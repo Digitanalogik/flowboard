@@ -85,6 +85,16 @@ spec:
                 secretKeyRef:
                   name: flowboard-database
                   key: DB_PASSWORD
+            # BL-53: optional OIDC client secret for confidential clients. The
+            # external Secret is never committed to Git, and `optional: true`
+            # keeps a public PKCE client booting without it. Non-secret
+            # provider identity stays in the flowboard-backend-config ConfigMap.
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: flowboard-oidc
+                  key: OIDC_CLIENT_SECRET
+                  optional: true
           ports:
             - name: http
               containerPort: 8080

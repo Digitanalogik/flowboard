@@ -10,7 +10,7 @@ Read the [evidence register](docs/AUDIT_REPORT.md) and [wave delivery plan](docs
 
 ## Quick start
 
-Use Docker Engine with Compose v2 or newer. Sign-in is opt-in: the default `AUTH_MODE=disabled_trusted_lan` serves the board to anyone who can reach the port, and the default frontend port is published on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN unless `AUTH_MODE=enforced` is configured against an OIDC provider **and** Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) is completed — the delivered sign-in slices (`BL-48`, `BL-49`) are not the whole gate.
+Use Docker Engine with Compose v2 or newer. Sign-in is opt-in: the default `AUTH_MODE=disabled_trusted_lan` serves the board to anyone who can reach the port, and the default frontend port is published on all interfaces unless bound to loopback. Use only localhost or a firewalled trusted LAN unless `AUTH_MODE=enforced` is configured against an OIDC provider **and** Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) is completed — the delivered sign-in slices (`BL-48`, `BL-49`) are not the whole gate. The release tag `1.0.5` predates the auth code and ignores `AUTH_MODE`; enforcing sessions requires a build containing the auth slices.
 
 **Fresh installs only (`BL-33`):** no legacy `kanban`-era installation is supported — there are no `kanban-data` volumes, `kanban` / `kanban_app` databases, or PostgreSQL 17 data directories to upgrade. Wipe disposable state (`docker compose down -v`, or delete the StatefulSet PVCs) and let the committed migrations build a clean schema (`AUD-28`, `AUD-38`).
 
@@ -22,7 +22,7 @@ export IMAGE_TAG=dev-local FRONTEND_PORT=127.0.0.1:3000
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, with health at <http://localhost:8080/api/health>. The Compose stack runs the backend in production mode, so the OpenAPI 3.1 document (<http://localhost:8080/api/docs-json>) and Swagger UI (<http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets) return `404` by default (`BL-13`); export `ENABLE_SWAGGER=true` before `docker compose up --build` to serve both through the same-origin Nginx proxy (`BL-06`), and the backend URL also works directly.
+Open <http://localhost:3000>. Direct backend endpoints run on <http://localhost:8080/api>, with health at <http://localhost:8080/api/health>. The Compose stack runs the backend in production mode, so the OpenAPI 3.1 document (<http://localhost:8080/api/docs-json>) and Swagger UI (<http://localhost:3000/api/docs>, including its `/api/docs/*.{js,css}` assets) return `404` by default (`BL-13`); export `ENABLE_SWAGGER=true` before `docker compose up --build` to serve both through the same-origin Nginx proxy (`BL-06`), and the backend URL also works directly. When `AUTH_MODE=enforced`, those documentation routes require a signed-in session and answer `401` to anonymous clients (`BL-53`).
 
 The backend waits for PostgreSQL readiness, runs committed TypeORM migrations, and starts listening on `:8080`. The initial migration seeds the four starter columns: `ToDo`, `In Progress`, `Testing`, and `Done`.
 
@@ -30,7 +30,7 @@ Stop the stack with `docker compose down`. The named `flowboard-data` volume pre
 
 ## Kubernetes / local LAN
 
-A security-hardened Kustomize deployment (`pod-security.kubernetes.io/enforce: restricted` + default-deny `NetworkPolicies`) is provided for the local kubeadm cluster. Its LAN overlay exposes only the Nginx frontend at `http://10.15.10.4:30080`, keeping NestJS and PostgreSQL internal.
+A security-hardened Kustomize deployment (`pod-security.kubernetes.io/enforce: restricted` + default-deny `NetworkPolicies`) is provided for the local kubeadm cluster. Its LAN overlay exposes only the Nginx frontend at `http://10.15.10.4:30080`, keeping NestJS and PostgreSQL internal. Base and LAN overlays keep `AUTH_MODE=disabled_trusted_lan` with DNS and database egress only. The public-ingress overlay enforces OIDC sessions with `AUTH_MODE=enforced`, `PUBLIC_INTERNET_MODE=true` and `AUTH_COOKIE_SECURE=true`, reads `OIDC_CLIENT_SECRET` from the optional external `flowboard-oidc` Secret, and includes the `oidc-egress` component that allows backend TCP/443 to public addresses (any public address, with private and cluster ranges excluded; DNS stays in the shared DNS policy) (`BL-53`). The pinned `1.0.5` images predate the auth code, so enforcement only takes effect on a reviewed candidate build.
 
 See [`KUBERNETES.md`](KUBERNETES.md) for image building/import, Secret creation, dry-run validation, firewall rules, external smoke testing, and atomic backup/restore instructions.
 

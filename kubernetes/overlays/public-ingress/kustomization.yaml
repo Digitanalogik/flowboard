@@ -9,15 +9,35 @@ resources:
 patches:
   - path: frontend-ingress-netpol.patch.yaml
 
+components:
+  # BL-53: only the public-ingress posture adds backend OIDC egress (TCP/443
+  # to public addresses). The base and lan-nodeport renders keep database and
+  # DNS egress only, with no internet access.
+  - ../../components/oidc-egress
+
 configMapGenerator:
   - name: flowboard-backend-config
     behavior: merge
     literals:
       - CORS_ORIGINS=https://flowboard.example.internal
       - TRUST_PROXY=2
-      # BL-49: TLS terminates at the Ingress, so the session cookie must never
-      # be sent over plain HTTP. The base keeps false; a TLS-terminated edge
-      # forces Secure regardless of the scheme a proxy hop reports.
+      # BL-49/BL-53: the public-ingress posture enforces OIDC sessions on a
+      # public edge. PUBLIC_INTERNET_MODE=true refuses to boot unless
+      # AUTH_MODE=enforced and AUTH_COOKIE_SECURE=true are both set; the
+      # callback follows the HTTPS origin. The base and lan-nodeport overlays
+      # keep AUTH_MODE=disabled_trusted_lan.
+      #
+      # The pinned application tag (1.0.5) was released before the auth code
+      # landed and ignores AUTH_MODE; this overlay therefore only enforces
+      # sessions once both image tags point at a reviewed candidate build with
+      # BL-48/BL-49/BL-53 code. Before applying, substitute the real issuer,
+      # client id and callback host in the private copy, set both image tags to
+      # the reviewed `dev-<sha>` builds, and provide OIDC_CLIENT_SECRET through
+      # the external flowboard-oidc Secret when the provider client is
+      # confidential. Verify an anonymous `GET /api/tasks` returns 401.
+      - AUTH_MODE=enforced
+      - PUBLIC_INTERNET_MODE=true
+      - OIDC_REDIRECT_URI=https://flowboard.example.internal/api/auth/callback
       - AUTH_COOKIE_SECURE=true
 
 images:

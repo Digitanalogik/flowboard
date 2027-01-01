@@ -8,7 +8,7 @@ http://10.15.10.4:30080
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary (`AUD-29`):** the shipped ConfigMap keeps `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`) and the default-deny `RequestPrincipal` guard (`BL-48`) are delivered in code, but `BL-27` is not closed and Kubernetes sign-in is **not wired yet** — the backend NetworkPolicy allows only DNS and the database, and no manifest reads `OIDC_CLIENT_SECRET` from a Secret (tracked as the follow-up below). Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until that follow-up lands and Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27`, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and verified.
+> **Security boundary (`AUD-29`):** the base and `lan-nodeport` ConfigMaps keep `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`), the default-deny `RequestPrincipal` guard (`BL-48`), and the Kubernetes OIDC wiring (`BL-53`: a `backend-to-oidc` egress component included only by `public-ingress` allowing TCP/443 to public addresses, `OIDC_CLIENT_SECRET` from the external `flowboard-oidc` Secret, and `/api/docs*` gated behind the session inside the shared read budget) are delivered, but **`BL-27` is not closed**: live staging evidence and human security sign-off on [issue #24](https://github.com/Digitanalogik/flowboard/issues/24) are still outstanding. The pinned `1.0.5` application images were built before the auth code existed and ignore `AUTH_MODE`, so an enforcing deployment must run a reviewed candidate build. Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27`, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and passes negative-access verification.
 
 ## Runtime and trust-boundary contract
 
@@ -48,7 +48,7 @@ Backup and restore connections are governed separately, by libpq rather than by 
 
 - Restricted Pod Security namespace `flowboard`
 - hashed ConfigMaps for non-secret runtime configuration and the role-init/backup scripts
-- separate external Kubernetes Secrets for the bootstrap database administrator and the least-privilege application role (`BL-25`)
+- separate external Kubernetes Secrets for the bootstrap database administrator and the least-privilege application role (`BL-25`), plus the optional `flowboard-oidc` Secret carrying `OIDC_CLIENT_SECRET` for a confidential OIDC client (`BL-53`)
 - non-root frontend and backend Deployments
 - one-replica PostgreSQL StatefulSet with a 10 GiB `ReadWriteOnce` PVC and a fresh-install role-init script
 - migration init container running as the non-superuser application role, plus separate liveness/readiness probes
@@ -56,7 +56,7 @@ Backup and restore connections are governed separately, by libpq rather than by 
 - NodePort Service for the frontend in the LAN overlay
 - resource requests/limits, read-only root filesystems and dropped capabilities
 - digest-pinned base images (`@sha256`) and immutable application tag references
-- default-deny NetworkPolicies plus only the required DNS, application and backup flows
+- default-deny NetworkPolicies plus only the required DNS, application and backup flows, with an `oidc-egress` Kustomize component adding TCP/443 to public addresses for the OIDC issuer only in `public-ingress` (`BL-53`)
 - optional scheduled backup CronJob writing verified dumps to a 5 GiB `flowboard-backups` PVC
 - external-route smoke test, atomic backup/restore scripts and manifest validation tests
 
@@ -143,6 +143,18 @@ unset FLOWBOARD_DB_PASSWORD
 
 Both passwords must be non-empty and different. The init script creates the application role only on a fresh `PGDATA`; never copy production Secrets into a disposable test environment.
 
+An OIDC deployment whose provider client is confidential also needs an external `flowboard-oidc` Secret holding `OIDC_CLIENT_SECRET` (`BL-53`):
+
+```bash
+read -rsp "OIDC client secret: " FLOWBOARD_OIDC_CLIENT_SECRET; echo
+kubectl -n flowboard create secret generic flowboard-oidc \
+  --from-literal=OIDC_CLIENT_SECRET="$FLOWBOARD_OIDC_CLIENT_SECRET" \
+  --dry-run=client -o yaml | kubectl apply -f -
+unset FLOWBOARD_OIDC_CLIENT_SECRET
+```
+
+The backend Deployment reads that key through an optional `secretKeyRef`, so a public PKCE client (no client secret) boots and signs in without creating the Secret. Non-secret provider identity (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, claim and role mapping) lives in the ConfigMap; `OIDC_CLIENT_SECRET` is never placed there.
+
 For long-lived production use, prefer an external secret manager or encrypted Secret workflow. A Kubernetes Secret is base64-encoded, not intrinsically encrypted in etcd.
 
 ## 3. Render and validate before applying
@@ -155,7 +167,7 @@ kubectl apply --dry-run=server -f /tmp/flowboard-lan.yaml
 kubectl diff -k kubernetes/overlays/lan-nodeport || true
 ```
 
-`validate-manifests.sh` renders the base, LAN and public ingress overlays and checks Restricted PSS fields, default-deny NetworkPolicies, the backup CronJob/PVC wiring, separated role wiring, Compose hardening, and `@sha256` digest pins (it requires `kubectl`, `python3`, and PyYAML). `test-backup-scripts.sh` proves failure, interruption, truncation and existing-archive preservation behavior for the backup scripts without touching a database. `./kubernetes/scripts/verify-disaster-recovery.sh` runs the full disposable Docker/PostgreSQL 19 drill: fresh role-init install, denied admin operations as `flowboard_app`, app-role migrations and HTTP CRUD, atomic backup failure/interruption checks, fail-closed restore guards (kubectl errors, omitted replicas, Pending backend Pods, active backup Pods), populated restore with exact data/FK/ordering verification, post-restore CRUD, and atomic rollback of a deliberately failed restore (requires Docker, Docker Compose v2, curl, jq and backend `npm ci` dependencies).
+`validate-manifests.sh` renders the base, LAN and public ingress overlays and checks Restricted PSS fields, default-deny NetworkPolicies, the public-ingress-only `backend-to-oidc` component, the `flowboard-oidc` secret reference, the per-overlay auth posture (`disabled_trusted_lan` on base/LAN, enforced on public-ingress), the backup CronJob/PVC wiring, separated role wiring, Compose hardening, and `@sha256` digest pins (it requires `kubectl`, `python3`, and PyYAML). `test-backup-scripts.sh` proves failure, interruption, truncation and existing-archive preservation behavior for the backup scripts without touching a database. `./kubernetes/scripts/verify-disaster-recovery.sh` runs the full disposable Docker/PostgreSQL 19 drill: fresh role-init install, denied admin operations as `flowboard_app`, app-role migrations and HTTP CRUD, atomic backup failure/interruption checks, fail-closed restore guards (kubectl errors, omitted replicas, Pending backend Pods, active backup Pods), populated restore with exact data/FK/ordering verification, post-restore CRUD, and atomic rollback of a deliberately failed restore (requires Docker, Docker Compose v2, curl, jq and backend `npm ci` dependencies).
 
 Review the rendered image names, NodePort, CORS origin, PVC sizes, resource limits and namespace. The generated ConfigMap names contain content hashes, so a configuration change automatically changes a Pod template and triggers a rollout.
 
@@ -246,10 +258,14 @@ The global Nest guard shares counters across controller routes by Express
 
 CORS preflights answered by middleware never reach the guard. The edge covers
 those requests and static assets. Only `/api/health/live` and
-`/api/health/ready` bypass the guard. `/api/health` consumes reads. An app
-429 carries `Retry-After` and `X-Request-Id`. In-memory counters reset on
-restart and require the single backend replica with `Recreate`. Provision
-shared storage before scale-out.
+`/api/health/ready` bypass the guard. `/api/health` consumes reads. Swagger UI
+and the OpenAPI documents are registered on the HTTP adapter rather than the
+Nest router, so when `ENABLE_SWAGGER` serves them the `BL-53` docs gate
+increments the same per-client `read:<ip>` counter: anonymous `/api/docs*`
+requests answer `401` until that shared read allowance is spent and `429`
+afterwards. An app 429 carries `Retry-After` and `X-Request-Id`. In-memory
+counters reset on restart and require the single backend replica with
+`Recreate`. Provision shared storage before scale-out.
 
 The sign-in endpoints carry a third, tighter budget (`THROTTLE_AUTH_LIMIT=30`
 per `THROTTLE_AUTH_TTL_SEC=60` by default) keyed on the same per-client IP, so
@@ -263,17 +279,65 @@ signing in.
 | --- | --- | --- | --- |
 | Auth | `/api/auth/*` except `GET /api/auth/session` | `THROTTLE_AUTH_LIMIT=30` | `THROTTLE_AUTH_TTL_SEC=60` |
 
-### Kubernetes sign-in is a follow-up (`BL-53`)
+### Enforced sign-in on Kubernetes (`BL-49`, `BL-53`)
 
-`AUTH_MODE=enforced` needs two things no manifest provides yet: backend egress
-to the OIDC provider (the NetworkPolicy currently allows only DNS and the
-database) and `OIDC_CLIENT_SECRET` delivered from a Secret — the ConfigMap
-deliberately carries only the non-secret provider identity. `BL-53` also gates
-the Swagger/OpenAPI routes, which are still readable anonymously while
-`ENABLE_SWAGGER` is on. Until that slice lands, the cluster keeps
-`AUTH_MODE=disabled_trusted_lan` and relies on the NodePort firewall. The
-public-ingress overlay pins `AUTH_COOKIE_SECURE=true` so the session cookie can
-never be sent over plain HTTP once sign-in is enabled there.
+`base` and `lan-nodeport` keep `AUTH_MODE=disabled_trusted_lan` and
+`PUBLIC_INTERNET_MODE=false`, so the default LAN deployment relies on the
+NodePort firewall. The `public-ingress` overlay merges `AUTH_MODE=enforced`,
+`PUBLIC_INTERNET_MODE=true`, `AUTH_COOKIE_SECURE=true` and the HTTPS
+`OIDC_REDIRECT_URI`; the backend refuses to boot on a public edge unless
+sessions are enforced and the session cookie is `Secure`.
+
+- **Image requirement:** both overlays still pin the immutable `1.0.5`
+  application tag, which was released before the auth code landed and
+  **ignores `AUTH_MODE`** (an anonymous `GET /api/tasks` returns `200` on it).
+  Setting `AUTH_MODE=enforced` therefore has no effect until both image tags
+  point at a reviewed candidate build carrying `BL-48`/`BL-49`/`BL-53`. Confirm
+  enforcement with `curl -si "https://$HOST/api/tasks"` returning `401`.
+- **Secret wiring:** `OIDC_CLIENT_SECRET` is read from the external
+  `flowboard-oidc` Secret through an optional `secretKeyRef`. The ConfigMap
+  carries only non-secret provider identity (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_REDIRECT_URI`, claim and role mapping); the Deployment inlines no other
+  non-secret environment, so no env entry can override the ConfigMap. Public
+  PKCE clients leave the Secret unset and still boot.
+- **OIDC egress:** the `backend-to-oidc` NetworkPolicy lives in the
+  `kubernetes/components/oidc-egress` Kustomize component, included only by the
+  `public-ingress` overlay. `base` and `lan-nodeport` keep DNS and database
+  egress only and gain no internet access. When included, the policy allows
+  TCP/443 to public addresses only; `allow-dns-egress` supplies DNS to kube-dns
+  and `backend-to-database` stays the only pod-to-pod database flow. Kubernetes
+  NetworkPolicy matches addresses, not hostnames: the `ipBlock` CIDR covers
+  any public HTTPS issuer address and excludes cluster, private LAN, loopback,
+  link-local and carrier-NAT ranges. An issuer that resolves only to a private
+  address needs its CIDR added in a copy of the component.
+- **Authenticated API docs:** when documentation is enabled under
+  `AUTH_MODE=enforced`, `/api/docs`, `/api/docs/*`, `/api/docs-json` and
+  `/api/docs-yaml` require a valid session cookie and otherwise answer `401`;
+  `/api/health/live` and `/api/health/ready` stay `200` for probes. Those
+  requests share the per-client read budget and answer `429` once it is spent.
+  Production still serves `404` for documentation unless `ENABLE_SWAGGER=true`.
+- **Account scope warning:** Flowboard is a single workspace. Any account the
+  provider accepts and that resolves to no mapped role becomes a `viewer` with
+  read access to the whole board (`/api/tasks` returns `200`). Role mapping
+  only limits who can write: configuring `OIDC_ADMIN_EMAILS`/`OIDC_MEMBER_EMAILS`
+  or group claims does not deny an unmapped account read access. With a
+  provider such as Google that could be anyone with an account. Restrict the
+  accepted accounts or client audience at the provider itself (for example
+  Google Workspace domain or hosted-domain restrictions) before relying on
+  sign-in for confidentiality.
+- **Enforcing on the LAN overlay:** in a private copy, deploy a reviewed
+  candidate build (not `1.0.5`), set `AUTH_MODE=enforced`, `OIDC_ISSUER`,
+  `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` and the claim/email role mapping,
+  create `flowboard-oidc` when the client is confidential, and set
+  `AUTH_COOKIE_SECURE=true` when TLS terminates in front of the NodePort. The
+  LAN overlay deliberately includes no `oidc-egress` component; an issuer on a
+  public address needs that component added in the private copy, and the
+  default egress still blocks public TCP/443 otherwise.
+- **Remaining gate (`BL-27`):** `/api/docs*` is no longer anonymous under
+  `AUTH_MODE=enforced`, but the Public-Internet Launch Gate still requires the
+  live staging evidence on [issue #24](https://github.com/Digitanalogik/flowboard/issues/24)
+  and human security sign-off. Do not expose either overlay to the internet
+  until those pass.
 
 ### Controller prerequisites
 
@@ -307,13 +371,15 @@ Require NetworkPolicy enforcement and no additional frontend allow policies.
 
 ### Deploy and verify on disposable staging
 
-Check the context and complete the storage and database Secret prerequisites
-above. Keep real hostnames, issuers, credentials and certificates outside Git.
-Copy the manifests to a private temporary directory. Replace the placeholder
-in both Ingress host fields and the CORS origin, replace
-`flowboard-staging-issuer`, and set both image tags to the imported
-`dev-<reviewed-sha>` builds. Use a staging read budget of 5 per 60 seconds
-in the copied ConfigMap generator. Keep the candidate replica count at one.
+Check the context and complete the storage, database and optional OIDC Secret
+prerequisites above. Keep real hostnames, issuers, credentials and certificates
+outside Git. Copy the manifests to a private temporary directory. Replace the
+placeholder in both Ingress host fields, the CORS origin and
+`OIDC_REDIRECT_URI`, set the real `OIDC_ISSUER`/`OIDC_CLIENT_ID` (and role or
+email mapping), replace `flowboard-staging-issuer`, and set both image tags to
+the imported `dev-<reviewed-sha>` builds. Use a staging read budget of 5 per 60
+seconds in the copied ConfigMap generator. Keep the candidate replica count at
+one.
 
 ```bash
 kubectl config current-context
@@ -323,6 +389,7 @@ kubectl get clusterissuer
 kubectl kustomize kubernetes/overlays/public-ingress
 stage=$(mktemp -d)
 cp -R kubernetes/base "$stage/base"
+cp -R kubernetes/components "$stage/components"
 mkdir "$stage/overlays"
 overlay="$stage/overlays/public-ingress"
 cp -R kubernetes/overlays/public-ingress "$overlay"
@@ -348,10 +415,30 @@ openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error -
 openssl s_client -connect "$HOST:443" -servername "$HOST" -brief -tls1_2 </dev/null
 ```
 
-Start with fresh counters. On a single client expect five successes followed
-by app 429 with a request ID and sanitized body. Check controller access logs
-against the known LAN source and confirm that a second client with a distinct
-source still gets 200. Both probes must return 200 during the app block.
+Confirm the candidate build actually enforces auth before recording any result:
+the pinned `1.0.5` images ignore `AUTH_MODE` and return `200` for anonymous
+reads, so the copied overlay must use the reviewed candidate image tags. An
+anonymous `GET /api/tasks` returns `401` only on a build carrying the auth
+code. With `ENABLE_SWAGGER=true`, the documentation routes reject anonymous
+clients too while the probes stay public:
+
+```bash
+curl -si "https://$HOST/api/tasks"      # 401 without a session cookie
+curl -si "https://$HOST/api/docs"       # 401 without a session cookie
+curl -si "https://$HOST/api/docs-json"  # 401 without a session cookie
+```
+
+These requests spend the shared per-client read budget, which the docs requests
+now count against as well. Wait 60 seconds (or restart the backend) for fresh
+counters before the rate-limit probe below.
+
+With fresh counters, `AUTH_MODE=enforced` makes the guarded `/api/health`
+answer anonymous probes with `401` (not `200` as in the trusted-LAN posture),
+so on a single anonymous client expect five `401`s followed by app `429` with a
+request ID and sanitized body. Check controller access logs against the known
+LAN source and confirm that a second client with a distinct source still gets
+`401` (or `200` when it presents a valid session cookie). Both `live` and
+`ready` probes are public and must return `200` during the app block.
 
 ```bash
 for i in 1 2 3 4 5 6; do

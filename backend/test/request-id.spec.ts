@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { IsString } from 'class-validator';
 import { QueryFailedError } from 'typeorm';
 import { configureApp } from '../src/configure-app';
@@ -341,6 +342,9 @@ describe('HTTP request correlation and structured logging (BL-24)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
+      // BL-53: configureApp installs the Swagger/OpenAPI read-budget counter
+      // from ThrottlerModule when documentation is enabled outside production.
+      imports: [ThrottlerModule.forRoot([])],
       controllers: [ProbeController],
       providers: [
         {

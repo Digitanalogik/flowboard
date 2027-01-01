@@ -35,6 +35,91 @@ import yaml
 base_path, overlay_path, public_path, repo_root = sys.argv[1:]
 DIGEST_RE = re.compile(r'@sha256:[0-9a-f]{64}$')
 APP_IMAGE_PREFIX = 'localhost/digitanalogik/flowboard-'
+BACKEND_SELECTOR = {'matchLabels': {
+    'app.kubernetes.io/name': 'flowboard-backend',
+    'app.kubernetes.io/component': 'backend',
+}}
+FRONTEND_SELECTOR = {'matchLabels': {
+    'app.kubernetes.io/name': 'flowboard-frontend',
+    'app.kubernetes.io/component': 'frontend',
+}}
+DATABASE_SELECTOR = {'matchLabels': {
+    'app.kubernetes.io/name': 'flowboard-database',
+    'app.kubernetes.io/component': 'database',
+}}
+BACKUP_SELECTOR = {'matchLabels': {
+    'app.kubernetes.io/name': 'flowboard-backup',
+    'app.kubernetes.io/component': 'database-backup',
+}}
+# BL-53: DNS is granted by allow-dns-egress; OIDC egress is limited to
+# TCP/443 toward public addresses, never private, loopback, link-local,
+# carrier-NAT or cluster ranges.
+OIDC_EGRESS_RULES = [
+    {
+        'to': [{
+            'ipBlock': {
+                'cidr': '0.0.0.0/0',
+                'except': ['10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+                           '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16'],
+            },
+        }],
+        'ports': [{'protocol': 'TCP', 'port': 443}],
+    },
+    {
+        'to': [{
+            'ipBlock': {
+                'cidr': '::/0',
+                'except': ['fc00::/7', 'fe80::/10', '::1/128'],
+            },
+        }],
+        'ports': [{'protocol': 'TCP', 'port': 443}],
+    },
+]
+# Exact expected specs for every Egress NetworkPolicy. Whole-spec comparison
+# catches extra allow-all policies and broadened pod selectors that a
+# per-policy name check would miss.
+EXPECTED_EGRESS_SPECS = {
+    'allow-dns-egress': {
+        'podSelector': {},
+        'policyTypes': ['Egress'],
+        'egress': [{
+            'to': [{
+                'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}},
+                'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}},
+            }],
+            'ports': [{'protocol': 'UDP', 'port': 53}, {'protocol': 'TCP', 'port': 53}],
+        }],
+    },
+    'frontend-to-backend': {
+        'podSelector': FRONTEND_SELECTOR,
+        'policyTypes': ['Egress'],
+        'egress': [{
+            'to': [{'podSelector': BACKEND_SELECTOR}],
+            'ports': [{'protocol': 'TCP', 'port': 8080}],
+        }],
+    },
+    'backend-to-database': {
+        'podSelector': BACKEND_SELECTOR,
+        'policyTypes': ['Egress'],
+        'egress': [{
+            'to': [{'podSelector': DATABASE_SELECTOR}],
+            'ports': [{'protocol': 'TCP', 'port': 5432}],
+        }],
+    },
+    'backend-to-oidc': {
+        'podSelector': BACKEND_SELECTOR,
+        'policyTypes': ['Egress'],
+        'egress': OIDC_EGRESS_RULES,
+    },
+    'backup-to-database': {
+        'podSelector': BACKUP_SELECTOR,
+        'policyTypes': ['Egress'],
+        'egress': [{
+            'to': [{'podSelector': DATABASE_SELECTOR}],
+            'ports': [{'protocol': 'TCP', 'port': 5432}],
+        }],
+    },
+}
 errors = []
 
 
@@ -107,6 +192,8 @@ def check_security(where, pod_spec):
         for env in container.get('env') or []:
             if 'PASSWORD' in str(env.get('name', '')).upper() and 'value' in env:
                 fail(f'{cname}: secret env {env.get("name")} must use valueFrom')
+            if env.get('name') == 'OIDC_CLIENT_SECRET' and 'value' in env:
+                fail(f'{cname}: OIDC_CLIENT_SECRET must use secretKeyRef, not an inline value')
 
 
 def check_public(docs, policies, base_policies):
@@ -146,8 +233,10 @@ def check_public(docs, policies, base_policies):
     expected = dict(base_policies)
     if 'frontend-ingress' in expected:
         expected['frontend-ingress'] = dict(expected['frontend-ingress'], ingress=[rule])
+    # BL-53: the OIDC egress policy is a component included only by this overlay.
+    expected['backend-to-oidc'] = EXPECTED_EGRESS_SPECS['backend-to-oidc']
     if {name: doc['spec'] for name, doc in policies.items()} != expected:
-        fail('public-ingress: only frontend-ingress sources may change from base')
+        fail('public-ingress: only frontend-ingress and the OIDC egress component may change from base')
     for doc in docs:
         if doc['kind'] == 'Service' and doc['spec'].get('type', 'ClusterIP') != 'ClusterIP':
             fail('public-ingress: all Services must remain ClusterIP')
@@ -165,6 +254,12 @@ def check_public(docs, policies, base_policies):
     data = configs[0]['data'] if len(configs) == 1 else {}
     if data.get('CORS_ORIGINS') != 'https://' + host or data.get('TRUST_PROXY') != '2':
         fail('public-ingress: expected HTTPS origin and TRUST_PROXY=2')
+    if (data.get('AUTH_MODE') != 'enforced'
+            or data.get('PUBLIC_INTERNET_MODE') != 'true'
+            or data.get('AUTH_COOKIE_SECURE') != 'true'):
+        fail('public-ingress: expected AUTH_MODE=enforced, PUBLIC_INTERNET_MODE=true and AUTH_COOKIE_SECURE=true')
+    if data.get('OIDC_REDIRECT_URI') != 'https://' + host + '/api/auth/callback':
+        fail('public-ingress: expected HTTPS OIDC redirect URI')
     elif 'flowboard-backend' in deployments:
         backend = deployments['flowboard-backend']['spec']['containers'][0]
         source = {'configMapRef': {'name': configs[0]['metadata']['name']}}
@@ -218,6 +313,39 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
                 if required not in script:
                     fail(f'{label}: cluster backup script missing {required}')
 
+    backend_configs = [
+        doc for doc in docs
+        if doc.get('kind') == 'ConfigMap'
+        and doc['metadata']['name'].startswith('flowboard-backend-config-')
+    ]
+    if len(backend_configs) != 1:
+        fail(f'{label}: expected exactly one flowboard-backend-config ConfigMap')
+    else:
+        config_data = backend_configs[0]['data']
+        if 'OIDC_CLIENT_SECRET' in config_data:
+            fail(f'{label}: flowboard-backend-config must not contain OIDC_CLIENT_SECRET')
+        if label == 'public-ingress':
+            expected_auth = {
+                'AUTH_MODE': 'enforced',
+                'PUBLIC_INTERNET_MODE': 'true',
+                'AUTH_COOKIE_SECURE': 'true',
+                'OIDC_REDIRECT_URI': 'https://flowboard.example.internal/api/auth/callback',
+            }
+        else:
+            expected_auth = {
+                'AUTH_MODE': 'disabled_trusted_lan',
+                'PUBLIC_INTERNET_MODE': 'false',
+                'AUTH_COOKIE_SECURE': 'false',
+            }
+        for key, value in expected_auth.items():
+            if config_data.get(key) != value:
+                fail(f'{label}: backend ConfigMap {key} must be {value}')
+        for key in ('OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_REDIRECT_URI',
+                    'OIDC_ROLE_CLAIM', 'OIDC_ADMIN_ROLES', 'OIDC_MEMBER_ROLES',
+                    'OIDC_ADMIN_EMAILS', 'OIDC_MEMBER_EMAILS', 'SESSION_TTL_SEC'):
+            if key not in config_data:
+                fail(f'{label}: backend ConfigMap missing {key}')
+
     backend_deployments = [
         doc for doc in docs
         if doc.get('kind') == 'Deployment'
@@ -230,14 +358,41 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
         if (backend_spec.get('strategy') or {}).get('type') != 'Recreate':
             fail(f'{label}: flowboard-backend must keep strategy.type: Recreate at one replica')
         backend_pod = backend_spec.get('template', {}).get('spec', {})
+        config_source = (
+            {'configMapRef': {'name': backend_configs[0]['metadata']['name']}}
+            if len(backend_configs) == 1 else None)
         for container in (backend_pod.get('initContainers') or []) + (backend_pod.get('containers') or []):
+            cname = container.get('name')
             for env in container.get('env') or []:
                 secret_ref = (env.get('valueFrom') or {}).get('secretKeyRef') or {}
                 if secret_ref.get('name') == 'flowboard-database-admin':
-                    fail(f'{label}: backend container {container.get("name")} must never use flowboard-database-admin')
+                    fail(f'{label}: backend container {cname} must never use flowboard-database-admin')
             for source in container.get('envFrom') or []:
                 if (source.get('secretRef') or {}).get('name') == 'flowboard-database-admin':
-                    fail(f'{label}: backend container {container.get("name")} must never use flowboard-database-admin')
+                    fail(f'{label}: backend container {cname} must never use flowboard-database-admin')
+            # Everything except the two secrets comes from the hashed ConfigMap;
+            # an inline env entry would silently override auth, proxy, origin or
+            # OIDC settings from the generator (BL-53 review).
+            allowed_env = {'DB_PASSWORD'} | ({'OIDC_CLIENT_SECRET'} if cname == 'backend' else set())
+            inline_env = sorted(item.get('name') for item in container.get('env') or [])
+            if any(name not in allowed_env for name in inline_env):
+                fail(f'{label}: backend container {cname} may only inline {sorted(allowed_env)}; '
+                     f'non-secret config must come from the ConfigMap (found {inline_env})')
+            if config_source is not None and (container.get('envFrom') or []) != [config_source]:
+                fail(f'{label}: backend container {cname} must inherit exactly the '
+                     f'flowboard-backend-config ConfigMap and no other envFrom source')
+        backend_container = next(
+            (c for c in backend_pod.get('containers') or [] if c.get('name') == 'backend'), None)
+        if backend_container is None:
+            fail(f'{label}: backend Deployment has no backend container')
+        else:
+            env = {item.get('name'): item for item in backend_container.get('env') or []}
+            db_password = (env.get('DB_PASSWORD', {}).get('valueFrom') or {}).get('secretKeyRef')
+            if db_password != {'name': 'flowboard-database', 'key': 'DB_PASSWORD'}:
+                fail(f'{label}: backend DB_PASSWORD must come from the flowboard-database secretKeyRef')
+            oidc_secret = (env.get('OIDC_CLIENT_SECRET', {}).get('valueFrom') or {}).get('secretKeyRef')
+            if oidc_secret != {'name': 'flowboard-oidc', 'key': 'OIDC_CLIENT_SECRET', 'optional': True}:
+                fail(f'{label}: backend OIDC_CLIENT_SECRET must come from the optional flowboard-oidc secretKeyRef')
 
     statefulsets = [doc for doc in docs if doc.get('kind') == 'StatefulSet']
     if statefulsets:
@@ -296,16 +451,37 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
         check_public(docs, policies, base_policies)
     elif 'Ingress' in kinds:
         fail(f'{label}: unexpected Ingress')
-    for required in ('default-deny', 'allow-dns-egress', 'frontend-ingress', 'frontend-to-backend',
-                     'backend-from-frontend', 'backend-to-database', 'database-from-backend',
-                     'backup-to-database', 'database-from-backup'):
+    required_policies = ['default-deny', 'allow-dns-egress', 'frontend-ingress', 'frontend-to-backend',
+                         'backend-from-frontend', 'backend-to-database',
+                         'database-from-backend', 'backup-to-database', 'database-from-backup']
+    if label == 'public-ingress':
+        required_policies.append('backend-to-oidc')
+    for required in required_policies:
         if required not in policies:
             fail(f'{label}: missing NetworkPolicy {required}')
+    if label != 'public-ingress' and 'backend-to-oidc' in policies:
+        fail(f'{label}: backend-to-oidc egress must only be included by the public-ingress OIDC component')
     default_deny = policies.get('default-deny', {}).get('spec', {})
     if default_deny.get('podSelector') != {} or set(default_deny.get('policyTypes') or []) != {'Ingress', 'Egress'}:
         fail(f'{label}: default-deny must select all pods for Ingress and Egress')
     if default_deny.get('ingress') or default_deny.get('egress'):
         fail(f'{label}: default-deny must not allow any traffic')
+    allowed_egress = set(EXPECTED_EGRESS_SPECS)
+    if label != 'public-ingress':
+        allowed_egress.discard('backend-to-oidc')
+    for name, doc in policies.items():
+        spec = doc.get('spec') or {}
+        if name == 'default-deny':
+            continue
+        # Kubernetes infers Egress from an `egress` rule key even when
+        # `policyTypes` is omitted, so any policy carrying egress rules or
+        # declaring the Egress type must match an allowed spec exactly.
+        if 'egress' not in spec and 'Egress' not in (spec.get('policyTypes') or []):
+            continue
+        if name not in allowed_egress:
+            fail(f'{label}: unexpected Egress NetworkPolicy {name}')
+        elif spec != EXPECTED_EGRESS_SPECS[name]:
+            fail(f'{label}: {name} egress policy must match the expected spec (selector, rules and ports)')
     for db_policy in ('database-from-backend', 'database-from-backup'):
         spec = policies.get(db_policy, {}).get('spec', {})
         rules = spec.get('ingress') or []
@@ -317,13 +493,6 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
             ports = rule.get('ports') or []
             if not ports or any(p.get('port') != 5432 or p.get('protocol') != 'TCP' for p in ports):
                 fail(f'{label}: {db_policy} may only allow TCP/5432')
-    backup_egress = policies.get('backup-to-database', {}).get('spec', {})
-    for rule in backup_egress.get('egress') or []:
-        if not rule.get('to'):
-            fail(f'{label}: backup-to-database must not allow unrestricted egress')
-        ports = rule.get('ports') or []
-        if not ports or any(p.get('port') != 5432 or p.get('protocol') != 'TCP' for p in ports):
-            fail(f'{label}: backup-to-database may only allow TCP/5432')
 
 overlay_docs = load_docs(overlay_path)
 node_ports = [

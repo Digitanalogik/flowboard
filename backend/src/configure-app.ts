@@ -1,10 +1,20 @@
 import { isIP } from 'node:net';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import helmet from 'helmet';
+import { parseAuthMode, parseSessionConfig } from './auth/auth-config';
+import { parseCookies } from './auth/cookies';
+import {
+  attachPrincipal,
+  type RequestPrincipal,
+} from './auth/request-principal';
+import { InMemorySessionStore } from './auth/session-store';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { RequestErrorCodeInterceptor } from './common/request-error-code.interceptor';
+import { setRequestActorId } from './common/request-context';
 import { REQUEST_ID_HEADER } from './common/structured-logger';
+import { readTierBudget } from './common/throttler.guard';
 
 export function parseTrustProxy(raw?: string): false | number | string[] {
   if (raw === undefined || raw === '' || raw === 'false') return false;
@@ -32,6 +42,132 @@ export function parseTrustProxy(raw?: string): false | number | string[] {
     }
   }
   return proxies;
+}
+
+/** UI root plus the raw OpenAPI document routes `SwaggerModule.setup` mounts. */
+const SWAGGER_DOCUMENT_PATHS = new Set([
+  '/api/docs',
+  '/api/docs-json',
+  '/api/docs-yaml',
+]);
+
+/**
+ * Matches every route `SwaggerModule.setup('api/docs', ...)` registers: the UI
+ * (`/api/docs`, `/api/docs/`), its assets (`/api/docs/*`) and the raw documents
+ * (`/api/docs-json`, `/api/docs-yaml`). Express routing is case-insensitive, so
+ * the comparison is too.
+ */
+export function isSwaggerDocsPath(rawPath: string | undefined): boolean {
+  const path = (rawPath ?? '').toLowerCase();
+  const trimmed = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  return (
+    SWAGGER_DOCUMENT_PATHS.has(trimmed) || trimmed.startsWith('/api/docs/')
+  );
+}
+
+interface DocsGateRequest {
+  path?: string;
+  ip?: string;
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+interface DocsGateResponse {
+  status(code: number): DocsGateResponse;
+  json(body: unknown): void;
+  setHeader(name: string, value: string | number): void;
+}
+
+type DocsGateNext = (error?: unknown) => void;
+
+const READ_TIER_NAME = 'default';
+
+/**
+ * BL-53: `SwaggerModule.setup` registers its routes directly on the HTTP
+ * adapter, so neither the Nest `IpThrottlerGuard` nor the `AuthGuard` sees
+ * them. This middleware runs ahead of those routes and:
+ * - counts every documentation request against the same per-client-IP read
+ *   budget (`read:<ip>`) the global throttler uses, answering `429` with
+ *   `Retry-After` once it is spent;
+ * - when enforced auth is active (`sessions` is set), requires the same
+ *   session cookie the `AuthGuard` accepts before serving the Swagger UI, its
+ *   assets or the raw OpenAPI documents, answering `401` anonymously and
+ *   attaching the resolved principal for logging consistency.
+ * `disabled_trusted_lan` passes `sessions: undefined` and keeps documentation
+ * anonymous for local use.
+ */
+function createSwaggerDocsGate(
+  sessions: InMemorySessionStore | undefined,
+  storage: ThrottlerStorage
+) {
+  // Resolved once at boot, like `throttleOptions()`, so the docs budget can
+  // never drift from the throttler guard's read-tier limit.
+  const budget = readTierBudget();
+  return async (
+    request: DocsGateRequest,
+    response: DocsGateResponse,
+    next: DocsGateNext
+  ): Promise<void> => {
+    if (!isSwaggerDocsPath(request.path)) {
+      next();
+      return;
+    }
+    try {
+      // Mirrors `IpThrottlerGuard`'s `generateKey` output for a GET request:
+      // the docs routes share the `read:<ip>` counter with the REST API.
+      const key = `read:${request.ip ?? ''}`;
+      const record = await storage.increment(
+        key,
+        budget.ttl,
+        budget.limit,
+        budget.ttl,
+        READ_TIER_NAME
+      );
+      if (record.isBlocked) {
+        response.setHeader('Retry-After', record.timeToBlockExpire);
+        response.status(429).json({
+          statusCode: 429,
+          message: 'Too Many Requests',
+        });
+        return;
+      }
+      response.setHeader('X-RateLimit-Limit', budget.limit);
+      response.setHeader(
+        'X-RateLimit-Remaining',
+        Math.max(0, budget.limit - record.totalHits)
+      );
+      response.setHeader('X-RateLimit-Reset', record.timeToExpire);
+
+      if (sessions) {
+        const sessionConfig = parseSessionConfig();
+        const cookies = parseCookies(
+          request.headers?.cookie as string | undefined
+        );
+        const sessionId = cookies[sessionConfig.cookieName];
+        const session = sessionId ? sessions.getSession(sessionId) : undefined;
+        if (!session) {
+          response.status(401).json({
+            statusCode: 401,
+            message: 'Authentication required',
+            error: 'Unauthorized',
+          });
+          return;
+        }
+        const principal: RequestPrincipal = {
+          actorId: session.actorId,
+          actorType: session.actorType,
+          roles: session.roles,
+          scopes: session.scopes,
+          workspaceId: session.workspaceId,
+          ...(session.email === undefined ? {} : { email: session.email }),
+        };
+        attachPrincipal(request, principal);
+        setRequestActorId(principal.actorId);
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 export function configureApp(app: INestApplication) {
@@ -86,6 +222,16 @@ export function configureApp(app: INestApplication) {
         .setOpenAPIVersion('3.1.0')
         .build()
     );
+    // BL-53: the Swagger routes bypass the Nest router, so install the shared
+    // read-budget counter and (under enforced auth) the session gate ahead of
+    // them. Both providers are resolved eagerly so a missing one fails the
+    // boot closed instead of silently serving ungated documentation.
+    const storage = app.get(ThrottlerStorage, { strict: false });
+    const sessions =
+      parseAuthMode(process.env.AUTH_MODE) === 'enforced'
+        ? app.get(InMemorySessionStore, { strict: false })
+        : undefined;
+    app.use(createSwaggerDocsGate(sessions, storage));
     SwaggerModule.setup('api/docs', app, document);
   }
 }
