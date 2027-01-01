@@ -16,6 +16,7 @@ import { Public } from '../auth/request-principal';
 import { databaseErrorLabel } from '../common';
 import { getRequestContext } from '../common/request-context';
 import { databaseConnectionOptions } from '../database/data-source';
+import { TimeoutDroppingClient } from '../database/pg-client';
 import {
   DatabaseUnavailableDto,
   HealthDto,
@@ -62,6 +63,7 @@ export function createHealthProbePool(
     statement_timeout: HEALTH_PROBE_TIMEOUTS.statementTimeoutMs,
     query_timeout: HEALTH_PROBE_TIMEOUTS.queryTimeoutMs,
     application_name: HEALTH_PROBE_APPLICATION_NAME,
+    Client: TimeoutDroppingClient,
   });
   // An error on an idle client is emitted on the pool, and Node ends the
   // process when nothing listens for it. Only the sanitized code is logged;
