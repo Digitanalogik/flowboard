@@ -17,7 +17,7 @@ The maintainer decided the first three on 2027-01-01. The last two follow from t
 - The account holds other things: DNS, certificates and servers. Create everything in a CloudFormation stack of its own, with its own network, and change or delete nothing outside that stack.
 - The maintainer runs every command that reaches AWS, or gives an agent temporary access to that one stack. Agents do not use credentials they happen to find.
 - This repository is public. Keep account numbers, domain names, addresses, email addresses and server IDs out of Git, issues and pull requests. Pass them as parameters.
-- Use made-up data only.
+- Use made-up data only. Before any real daily-driver board data lives on a server here, add off-host encrypted backups and prove a timed restore; until then these are throwaway testing machines, not a backup of the board.
 
 ## What the options cost
 

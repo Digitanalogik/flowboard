@@ -35,21 +35,20 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the phone filters behind one button with an active count, so tasks start near the top of the screen. |
+| BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the filters behind one button with an active count on phones and in constrained split-screen widths, so tasks start near the top of the screen. |
 
 **This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
-**Responsive strategy, set by the maintainer on 2027-01-01:** on a computer, dragging is the main way to move a card. On a phone, tapping is, and dragging is kept for special cases. The starting point for phones is one state at a time with a tab per state. `BL-90` settles the rest before any of it is built.
+**Responsive strategy, set by the maintainer on 2027-01-01 and re-sequenced after the flagship audit:** dragging moves a card on a computer; tapping does on a phone, with dragging kept for special cases. The fixes that help every screen come first — the Move menu, the read view and one-step archiving — and the phone-only layout (`BL-61`) comes last. Before building tabs, try simple stacked sections plus the Move menu; the single real-device trial in `BL-76` (which folds in the old phone workshop) decides, so there is one evaluation, not two.
 
-| ID    | Priority / size | Stream | After                      | Evidence | Outcome |
-| ----- | --------------- | ------ | -------------------------- | -------- | ------- |
-| BL-90 | P1 S            | WS-3   | -                          | -        | Hold a one-hour phone UX workshop with the working prototype and record how phones show states, move cards and use dragging. **Waits on maintainer:** people and a date |
-| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58, BL-90 | -        | Show one workflow state at a time on portrait phones, with a tab and a count for every state; a seven-day trial decides ship, revise or retire. |
-| BL-62 | P1 M            | WS-3   | BL-55, BL-56, BL-61, BL-90 | -        | Make tapping the main way to move a card on phones and an alternative everywhere: any state in two taps, also while filters are active. |
-| BL-63 | P1 M            | WS-1   | BL-61, BL-62               | -        | Archive every task of a completion column in one confirmed action through a transactional endpoint. |
-| BL-64 | P1 M            | WS-3   | BL-55, BL-61, BL-62, BL-90 | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
+| ID    | Priority / size | Stream | After                                       | Evidence | Outcome |
+| ----- | --------------- | ------ | ------------------------------------------- | -------- | ------- |
+| BL-62 | P1 M            | WS-3   | BL-55, BL-56                                | -        | Make tapping the main way to move a card on phones and an alternative everywhere: any state in two taps, also while filters are active. |
+| BL-64 | P1 M            | WS-3   | BL-55, BL-62                                | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
+| BL-63 | P1 M            | WS-1   | BL-62                                       | -        | Archive every task of a completion column in one confirmed action through a transactional endpoint. |
+| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58, BL-62, BL-63, BL-64    | -        | Show one workflow state at a time on portrait phones, with a tab and a count for every state; a seven-day trial decides ship, revise or retire. |
 
 ### 1.2.0 · Google sign-in
 
@@ -172,7 +171,8 @@ All Wave 2 items (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`,
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42, BL-77        | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
-| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74, BL-80 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
+| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74, BL-79, BL-80 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
+| BL-79 | P2 M            | WS-1   | -                          | -        | Turn on a request-origin guard so another website cannot read or change the board through a visitor's browser: answer only under localhost, IP addresses and the host names in CORS_ORIGINS, and take writes only from the app itself with JSON bodies. |
 | BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |
