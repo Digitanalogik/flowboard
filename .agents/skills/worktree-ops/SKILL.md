@@ -20,7 +20,7 @@ folders such as `../Kanban-worktrees/`, `~/.ssh`, `.env`, network access
 ## What works
 
 - **Inside a worktree that is already set up:** start with
-  `cd ../Kanban-worktrees/<slug> && agy`. Editing, `make verify` and unit tests
+  `cd ../Kanban-worktrees/<slug> && ./scripts/worktree.sh with-slot agy`. Editing, `make verify` and unit tests
   then run inside the sandbox.
 - **Parallel research or review:** `invoke_subagent` with
   `Workspace: "share"` or `"branch"` stays inside the sandbox.

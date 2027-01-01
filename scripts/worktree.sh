@@ -11,6 +11,7 @@ LOCK_DIR=
 LOCK_FD=
 LOCK_HELD=0
 SLOT=
+SLOT_OWNER=
 FEATURE_COUNT=0
 PRINT_PATH=0
 WT_PATHS=()
@@ -38,7 +39,8 @@ usage() {
     "  env" \
     "  list" \
     "  merge-check [<commit>]" \
-    "  rm <slug> (use review-<slug> for review checkouts)" \
+    "  rm <slug> [--no-slot] (use review-<slug> for review checkouts)" \
+    "  --no-slot removes only a pristine, slotless checkout and keeps its branch." \
     "  help | --help" \
     "" \
     "Create isolated feature/review worktrees with unique host slots." \
@@ -184,10 +186,12 @@ read_slot() {
 
 slot_in_use() {
   local wanted=$1 except=${2:-} path slot=''
+  SLOT_OWNER=
   for path in "${WT_PATHS[@]}"; do
     [[ $path == "$except" ]] && continue
     slot=$(read_slot "$path/.worktree.env" || true)
     if [[ $slot == "$wanted" ]]; then
+      SLOT_OWNER=$path
       return 0
     fi
   done
@@ -199,7 +203,7 @@ select_slot() {
   if [[ -n $requested ]]; then
     validate_slot "$requested"
     if slot_in_use "$requested"; then
-      die "slot $requested is already in use"
+      die "slot $requested is already in use by $SLOT_OWNER"
     fi
     SLOT=$requested
     return
@@ -274,7 +278,7 @@ validate_slot_file() {
     die "$file does not match the worktree and slot $slot (see docs/WORKTREE_WORKFLOW.md#port-slots)"
   load_worktrees
   if slot_in_use "$slot" "$1"; then
-    die "slot $slot is also reserved by another worktree"
+    die "slot $slot is also reserved by $SLOT_OWNER"
   fi
 }
 
@@ -430,6 +434,8 @@ cmd_with_slot() {
   (($# > 0)) || die "with-slot requires a command"
   init_repo
   validate_slot_file "$CURRENT_ROOT"
+  # A child Bash must not reload another worktree's exports on startup.
+  unset BASH_ENV
   export "${SLOT_SETTINGS[@]}"
   exec "$@"
 }
@@ -501,6 +507,13 @@ merge_state() {
   esac
 }
 
+update_advice() {
+  # No upstream does not prove that the branch has never been published.
+  printf '%s\n' \
+    "Before the first push, use git rebase origin/main." \
+    "For a published branch, use git merge origin/main when an update is needed. Never force-push."
+}
+
 cmd_merge_check() {
   (($# <= 1)) || die "merge-check takes at most one commit"
   local commit=${1:-} status='' files='' code=0 behind
@@ -523,16 +536,15 @@ cmd_merge_check() {
   if ((code == 1)); then
     printf 'Conflicts with origin/main:\n' >&2
     printf '%s\n' "$files" | sed 's/^/  /' >&2
-    printf '%s\n' \
-      "Rebase on origin/main, resolve, then rerun make verify and" \
-      "make merge-check." >&2
+    update_advice >&2
+    printf 'Resolve conflicts, then rerun make verify and make merge-check.\n' >&2
     exit 1
   fi
   ((code == 0)) || die "git merge-tree failed (Git 2.38 or newer is required)"
   behind=$(git -C "$HUB_DIR" rev-list --count "$commit..refs/remotes/origin/main")
   printf 'Merges cleanly into origin/main (%s commit(s) behind).\n' "$behind"
   if ((behind > 0)); then
-    printf 'Rebase on origin/main before you hand the work over.\n'
+    update_advice
   fi
   # Asked here because this runs before every push, when work changes hands.
   printf 'Has someone who did not write it approved %s? %s\n' "${commit:0:7}" \
@@ -615,7 +627,7 @@ assert_detached_head_reachable() {
 }
 
 cmd_rm() {
-  (($# == 1)) || die "rm requires one slug"
+  [[ $# == 1 || ( $# == 2 && $2 == --no-slot ) ]] || die "usage: rm <slug> [--no-slot]"
   local target=$1 review=0 feature_slug=''
   feature_slug=$target
   if [[ $target == main || $target == master || $target == *..* || $target == */* ]]; then
@@ -633,6 +645,7 @@ cmd_rm() {
   acquire_lock
   local dir="$WORKTREES_DIR/$target"
   [[ -d $dir ]] || die "worktree directory not found: $dir"
+  [[ ! -L $dir ]] || die "refusing to remove a worktree through a symlink: $dir"
   [[ $dir != "$HUB_DIR" ]] || die "refusing to remove the repository hub"
 
   local status=''
@@ -643,6 +656,19 @@ cmd_rm() {
     die "refusing to remove dirty worktree: $dir"
   fi
   assert_detached_head_reachable "$dir"
+
+  # Raw setup can stop before it reserves a slot. Without a trusted project
+  # name we cannot touch Compose. Preserve the branch and any ignored data.
+  if [[ ${2:-} == --no-slot ]]; then
+    [[ ! -e $dir/.worktree.env && ! -L $dir/.worktree.env ]] ||
+      die "use normal removal for a worktree with a slot file"
+    status=$(git -C "$dir" status --porcelain --ignored --untracked-files=all) ||
+      die "could not inspect ignored files: $dir"
+    [[ -z $status ]] || die "save or move untracked and ignored files first: $dir"
+    git -C "$HUB_DIR" worktree remove "$dir"
+    printf 'Removed checkout only. Branch and Compose resources left untouched.\n'
+    return
+  fi
 
   validate_slot_file "$dir"
   if ! command -v docker >/dev/null 2>&1; then

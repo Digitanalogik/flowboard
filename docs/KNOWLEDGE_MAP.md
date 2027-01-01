@@ -207,7 +207,7 @@ No test drives a browser against the real backend.
 
 The suite creates its own `flowboard_it_*` database, migrates it, and drops it at the end. It refuses any other name. It needs a role that may create databases, so it uses the admin role rather than the application role.
 
-Run each block from a linked worktree with a [valid slot](WORKTREE_WORKFLOW.md#port-slots). **Both blocks delete the entire Compose database for that slot on success**, including any data already there. Only run them if you can discard it all. On failure, inspect the stack before retrying. `with-slot` checks all eight settings before starting a fresh shell. A missing or older helper stops the command.
+Run each block from a linked worktree with a [valid slot](WORKTREE_WORKFLOW.md#port-slots). **Both blocks delete the entire Compose database for that slot on success**, including any data already there. Only run them if you can discard it all. `with-slot` checks all eight settings before starting a fresh shell. A missing or older helper stops the command.
 
 ```bash
 ./scripts/worktree.sh with-slot bash -eu -c '
@@ -220,6 +220,14 @@ Run each block from a linked worktree with a [valid slot](WORKTREE_WORKFLOW.md#p
   docker compose --env-file .env.example down --volumes
 '
 ```
+
+If either check fails, inspect the stack from the same worktree. The calling shell may still point to another project, so use the helper for cleanup too. Run the second command only if the entire slot database can be deleted.
+
+```bash
+./scripts/worktree.sh with-slot docker compose --env-file .env.example ps
+```
+
+`./scripts/worktree.sh with-slot docker compose --env-file .env.example down --volumes`
 
 ### Container check
 

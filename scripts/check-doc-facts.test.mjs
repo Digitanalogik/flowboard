@@ -22,6 +22,7 @@ import {
   renderFacts,
   renderReleaseSnapshot,
   snapshotReleaseOf,
+  staleDeliveryCommits,
   unmappedMergedBranches,
   writeFacts,
 } from './check-doc-facts.mjs';
@@ -266,6 +267,41 @@ test('matches merged slice branches to rows and flags unmapped ones', t => {
   );
   assert.deepEqual(mergedNotDelivered(root), []);
   assert.deepEqual(unmappedMergedBranches(root), []);
+});
+
+test('syncing main into a worktree does not deliver the target branch', t => {
+  const root = makeMergedRepo(t, '');
+  for (const branch of ['ws/bl99-in-progress', 'ws/experiment']) {
+    git(root, ['checkout', '-q', '-b', branch, 'main~5']);
+    git(root, ['commit', '-q', '--allow-empty', '-m', 'local work']);
+    git(root, ['merge', '-q', '--no-edit', 'main']);
+    assert.deepEqual(
+      mergedNotDelivered(root).map(row => row.id),
+      ['BL-11']
+    );
+    assert.deepEqual(unmappedMergedBranches(root), [
+      'ws/document-distillation',
+    ]);
+  }
+});
+
+test('delivery SHAs must be reachable from HEAD even if old objects still exist', t => {
+  const root = makeMergedRepo(t, '');
+  const base = git(root, ['rev-parse', '--short', 'HEAD']).trim();
+  git(root, ['checkout', '-qb', 'old']);
+  git(root, ['commit', '-q', '--allow-empty', '-m', 'old version']);
+  const old = git(root, ['rev-parse', '--short', 'HEAD']).trim();
+  git(root, ['checkout', '-q', 'main']);
+  writeInto(
+    root,
+    DELIVERED_FILE,
+    [
+      '| BL-11 | - | `' + base + '` | Correct. |',
+      '| BL-12 | - | `' + old + '` | Rewritten. |',
+      '| BL-13 | - | `ws/removed-branch` | Historical name. |',
+    ].join('\n')
+  );
+  assert.deepEqual(staleDeliveryCommits(root), [{ id: 'BL-12', sha: old }]);
 });
 
 test('rejects delivered items in living docs but not in the registers', t => {

@@ -164,8 +164,14 @@ function portsFor(slot) {
   };
 }
 function buildCommands(slug, slot) {
-  const quick = `make ws-new SLUG=${slug} SLOT=${slot}`;
+  const clear = [
+    'unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT',
+    'unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS',
+  ];
+  const create = `make ws-new SLUG=${slug} SLOT=${slot}`;
+  const quick = [...clear, create].join(' &&\n');
   const start = [
+    ...clear,
     'test "$(git branch --show-current)" = main',
     'test -z "$(git status --porcelain)"',
     'git fetch origin',
@@ -176,7 +182,7 @@ function buildCommands(slug, slot) {
     'slot_env=$(./scripts/worktree.sh env)',
     'eval "$slot_env"',
   ];
-  const full = [...start, quick, enter, ...load].join(' &&\n');
+  const full = [...start, create, enter, ...load].join(' &&\n');
   const raw = [
     ...start,
     'mkdir -p ../Kanban-worktrees',

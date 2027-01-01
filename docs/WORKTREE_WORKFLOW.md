@@ -1,7 +1,5 @@
 # Workflow
 
-Keep enough context in the branch and its PR or issue for someone else to take over.
-
 ## 1. Claim
 
 1. Run `make check-roadmap`. Choose from **Ready now**, starting with the next release.
@@ -28,7 +26,7 @@ Of four slots, use two for writers, one for review and one for fixes or a second
 | A strong model | SQL, contracts, caching, drag and drop, security | It is ready for another session to review |
 | The maintainer | Sign-offs, staging, releases, what to build | - |
 
-This is a first guess, not a measurement. Fill in **Made with** in the PR for the next five items, compare items of the same size, and then correct the table.
+Use **Made with** in the next five PRs to compare similar items and refine this table.
 
 Any agent can start from this prompt:
 
@@ -65,11 +63,11 @@ Run `make verify` and the extra checks from [AGENTS.md](../AGENTS.md#commands). 
 
 ## 4. Hand over
 
-Commit, rebase on `origin/main`, and pass the checks again. Then hand the work over for an [independent review](REVIEW.md). Approving your own work does not count.
+Fetch and sync with `origin/main` before [first review](REVIEW.md). Rebase before the first push. After publication, merge updates into the branch. Never force-push. Pass `make verify` and `make merge-check` before each push. Use a branch name in the archive or verify the SHA after rebasing.
 
 ## 5. Merge and clean up
 
-Merge one PR at a time, and only a commit that was approved. Prefer green CI on it, because CI is the only run on a clean machine. The maintainer may merge without it, for example when GitHub is down. Then run the same checks on that commit and write the results in the PR.
+Merge one approved head at a time. Prefer green CI. If the maintainer merges without CI, run equivalent checks and record the results in the PR.
 
 Check that `main` stays green. Then, from the primary checkout:
 
@@ -78,13 +76,11 @@ git pull --ff-only origin main
 make ws-rm SLUG=bl56-four-columns
 ```
 
-`ws-rm` stops the worktree's Compose stack and removes the checkout and its branch. It refuses if anything would be lost. Remove a review checkout with `SLUG=review-<slug>`.
+`ws-rm` stops Compose and removes the checkout and its merged branch. For reviews use `SLUG=review-<slug>`. If raw setup failed before reserving a slot, `./scripts/worktree.sh rm <slug> --no-slot` removes only a pristine checkout without a slot file or ignored files. It keeps the branch and skips Docker.
 
-After a merge, rebase the other open branches. `make ws-list` shows which ones conflict.
+Check other branches with `make ws-list`. Follow the [review rules](REVIEW.md) if main advanced.
 
 ## Port slots
-
-Slots change only the host ports.
 
 | Slot | Frontend and Playwright | Backend | Database |
 | --- | --- | --- | --- |
@@ -94,7 +90,7 @@ Slots change only the host ports.
 | 3 | `3300` | `8380` | `5732` |
 | 4 | `3400` | `8480` | `5832` |
 
-Only linked worktrees have a slot. Load it in each new shell and after switching worktrees. On error, stop before running Compose.
+Only linked worktrees have slots. Reload after switching shells or worktrees. Stop on error.
 
 ```bash
 unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT

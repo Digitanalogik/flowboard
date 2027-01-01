@@ -26,4 +26,4 @@ Reviewer: `docs/REVIEW.md` says how to look for blind spots and what to answer.
 
 **Made with:** tool and model, number of attempts, whether the first run passed, API cost, the maintainer's own minutes
 
-- [ ] Rebased on `origin/main`. The docs match the code, the item's row is in `docs/DELIVERED.md`, and its spec is deleted
+- [ ] Current with `origin/main` at first review. Rebased only before the first push and preserved published history. The docs match the code, the item's row is in `docs/DELIVERED.md`, and its spec is deleted
