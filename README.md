@@ -48,7 +48,7 @@ Settings live in `.env`, and [`.env.example`](.env.example) explains them. You a
 | `DB_PASSWORD` | example value | Password of the application's database role |
 | `DB_ADMIN_PASSWORD` | example value | Password of the database administrator, for setup, backup and restore |
 | `FRONTEND_PORT` | `3000` | Port of the web page. `127.0.0.1:3000` keeps it on this computer |
-| `CORS_ORIGINS` | `http://localhost:3000` | The exact address people open in the browser |
+| `CORS_ORIGINS` | `http://localhost:3000` | The addresses people open in the browser, separated by commas. A host name such as `http://nas.local:3000` works only if it is listed |
 | `AUTH_MODE` | `disabled_trusted_lan` | `enforced` requires sign-in through your OIDC provider |
 | `ENABLE_SWAGGER` | off | `true` serves the API documentation at `/api/docs` |
 | `IMAGE_TAG` | `1.0.6` | Image version. Use a `dev-*` tag for your own builds |
