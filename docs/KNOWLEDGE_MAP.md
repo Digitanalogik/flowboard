@@ -159,7 +159,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 | `useBoardFilters` | Filters in the URL (`q`, `state`, `assignee`, `priority`), combined with AND |
 | `useTaskMutations` | Create, edit, archive, delete and quick assign, and merging the server's version after a conflict |
 | `useBoardDrag` | The whole drag, including saving the move |
-| `FilterBar` | The filter controls, with no logic of its own |
+| `FilterBar` | The filter controls; below 1,100 px wide one button opens the rest |
 
 **Task form.** It sends only the fields the user changed; after a `409` the draft stays and the user picks their version or the latest. Fields are 16 px up to 640 px wide and 14 px above; a task opened on a coarse pointer leaves the title unfocused.
 
@@ -210,8 +210,6 @@ The logic is in `useBoardDrag.ts`, with pure helpers in `dragAndDrop.ts` and inp
 | Containers | CI, `kubernetes/scripts/smoke-test.sh` | The hardened images work together and drain on shutdown |
 | Manifests | CI, `kubernetes/scripts/validate-manifests.sh` | Security settings, network policies and pins |
 | Backup and restore | CI, `kubernetes/scripts/test-backup-scripts.sh` and `verify-disaster-recovery.sh` | Interrupted backups, a full restore, and a failed one that rolls back |
-
-No test drives a browser against the real backend.
 
 ### Integration tests
 

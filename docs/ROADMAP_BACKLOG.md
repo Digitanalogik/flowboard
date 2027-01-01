@@ -33,11 +33,7 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 ### 1.0.7 · Daily use runs smoothly
 
-| ID    | Priority / size | Stream | After | Evidence | Outcome |
-| ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the filters behind one button with an active count on phones and in constrained split-screen widths, so tasks start near the top of the screen. |
-
-**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-79` has landed, so the default install no longer answers another website. `BL-58` is next and is ready now, before any remote-hosting work. `BL-27` and `BL-28` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+No open rows: `BL-58` is delivered, in [DELIVERED.md](DELIVERED.md). `BL-79` has landed, so the default install no longer answers another website, and `BL-52` is retired. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
