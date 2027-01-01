@@ -8,7 +8,7 @@ http://10.15.10.4:30080
 
 Only the frontend is exposed. Nginx serves React and proxies `/api` to the internal NestJS Service. The backend and PostgreSQL remain `ClusterIP` services and are restricted with NetworkPolicies.
 
-> **Security boundary (`AUD-29`):** the base and `lan-nodeport` ConfigMaps keep `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`), the default-deny `RequestPrincipal` guard (`BL-48`), and the Kubernetes OIDC wiring (`BL-53`: a `backend-to-oidc` egress component included only by `public-ingress` allowing TCP/443 to public addresses, `OIDC_CLIENT_SECRET` from the external `flowboard-oidc` Secret, and `/api/docs*` gated behind the session inside the shared read budget) are delivered, but **`BL-27` is not closed**: live staging evidence and human security sign-off on [issue #24](https://github.com/Digitanalogik/flowboard/issues/24) are still outstanding. The pinned `1.0.5` application images were built before the auth code existed and ignore `AUTH_MODE`, so an enforcing deployment must run a reviewed candidate build. Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27`, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and passes negative-access verification.
+> **Security boundary (`AUD-29`):** the base and `lan-nodeport` ConfigMaps keep `AUTH_MODE=disabled_trusted_lan`, so every client that can reach the NodePort can create, change, archive, and permanently delete data. OIDC session sign-in (`AUTH_MODE=enforced`, `BL-49`), the default-deny `RequestPrincipal` guard (`BL-48`), and the Kubernetes OIDC wiring (`BL-53`: a `backend-to-oidc` egress component included only by `public-ingress` allowing TCP/443 to public addresses, `OIDC_CLIENT_SECRET` from the external `flowboard-oidc` Secret, and `/api/docs*` gated behind the session inside the shared read budget) are delivered, but **`BL-27` is not closed**: live staging evidence and human security sign-off on [issue #24](https://github.com/Digitanalogik/flowboard/issues/24) are still outstanding. The pinned `1.0.6` application images carry the auth code and honour `AUTH_MODE`, but the outstanding evidence and sign-off below still gate any internet-facing deployment. Restrict TCP/30080 strictly to the trusted LAN. **Never expose Flowboard to the public internet** until Wave 4's Public-Internet Launch Gate (`BL-42` TLS/Ingress/rate-limiting overlay + `BL-27`, detailed in [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md)) is deployed and passes negative-access verification.
 
 ## Runtime and trust-boundary contract
 
@@ -83,7 +83,7 @@ If `kubectl get storageclass` shows no `(default)` class, add `storageClassName`
 
 ## Fresh-install policy & immutable tags
 
-The commands below describe the pinned `1.0.5` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.6`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
+The commands below describe the pinned `1.0.6` configuration. Never rebuild an existing release tag from changed sources; select a new immutable tag (e.g., `1.0.7`) and update every image reference together before publishing. See [`docs/ROADMAP_BACKLOG.md`](docs/ROADMAP_BACKLOG.md) for outstanding `P0` release gates.
 
 **Fresh installs only (`BL-33`, `AUD-28`, `AUD-38`):** Flowboard supports no legacy installation — there are no `kanban-data` volumes, `kanban` / `kanban_app` credentials, or PostgreSQL 17 `PGDATA` directories to upgrade. If a cluster still carries pre-rebrand StatefulSets, PVCs, or `PGDATA` volumes, delete them (the StatefulSet plus its PVCs, or the whole namespace) so the next apply provisions a fresh volume: the Postgres entrypoint then runs `initdb` and the `database-migration` init container builds the current schema from scratch. Never rebind an old volume: `StatefulSet` `selector` and `volumeClaimTemplates` are immutable, and an already-initialized `PGDATA` skips entrypoint role/database creation while `pg_isready` still reports `Ready`, stranding the migration init container (`AUD-38`).
 
@@ -96,32 +96,32 @@ Run from the repository root. The exact image names and tags must match the over
 Using Podman:
 
 ```bash
-podman build -t localhost/digitanalogik/flowboard-backend:1.0.5 ./backend
-podman build -t localhost/digitanalogik/flowboard-frontend:1.0.5 ./frontend
+podman build -t localhost/digitanalogik/flowboard-backend:1.0.6 ./backend
+podman build -t localhost/digitanalogik/flowboard-frontend:1.0.6 ./frontend
 podman save --format docker-archive --multi-image-archive \
-  -o /tmp/flowboard-images-1.0.5.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.5 \
-  localhost/digitanalogik/flowboard-frontend:1.0.5
+  -o /tmp/flowboard-images-1.0.6.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.6 \
+  localhost/digitanalogik/flowboard-frontend:1.0.6
 ```
 
 Docker can be used equivalently:
 
 ```bash
-docker build -t localhost/digitanalogik/flowboard-backend:1.0.5 ./backend
-docker build -t localhost/digitanalogik/flowboard-frontend:1.0.5 ./frontend
-docker save -o /tmp/flowboard-images-1.0.5.tar \
-  localhost/digitanalogik/flowboard-backend:1.0.5 \
-  localhost/digitanalogik/flowboard-frontend:1.0.5
+docker build -t localhost/digitanalogik/flowboard-backend:1.0.6 ./backend
+docker build -t localhost/digitanalogik/flowboard-frontend:1.0.6 ./frontend
+docker save -o /tmp/flowboard-images-1.0.6.tar \
+  localhost/digitanalogik/flowboard-backend:1.0.6 \
+  localhost/digitanalogik/flowboard-frontend:1.0.6
 ```
 
 Import the archive on **every schedulable node**. For the current single-node containerd setup:
 
 ```bash
-sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.5.tar
-sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.5'
+sudo ctr -n k8s.io images import /tmp/flowboard-images-1.0.6.tar
+sudo ctr -n k8s.io images list | grep -E 'flowboard-(backend|frontend).*1.0.6'
 ```
 
-The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.5`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
+The manifests use `imagePullPolicy: IfNotPresent`. `localhost/digitanalogik` is the requested application image prefix; building a tag does not create or start a registry. Import these exact names into each node as above, or push them to a registry actually reachable by the node. Never replace the contents of tag `1.0.6`; build a new tag for each release. In a multi-node setup, prefer a node-reachable private registry and change `newName`/`newTag` in `kubernetes/overlays/lan-nodeport/kustomization.yaml`.
 
 ## 2. Create the namespace and database Secrets
 
@@ -288,12 +288,11 @@ NodePort firewall. The `public-ingress` overlay merges `AUTH_MODE=enforced`,
 `OIDC_REDIRECT_URI`; the backend refuses to boot on a public edge unless
 sessions are enforced and the session cookie is `Secure`.
 
-- **Image requirement:** both overlays still pin the immutable `1.0.5`
-  application tag, which was released before the auth code landed and
-  **ignores `AUTH_MODE`** (an anonymous `GET /api/tasks` returns `200` on it).
-  Setting `AUTH_MODE=enforced` therefore has no effect until both image tags
-  point at a reviewed candidate build carrying `BL-48`/`BL-49`/`BL-53`. Confirm
-  enforcement with `curl -si "https://$HOST/api/tasks"` returning `401`.
+- **Image requirement:** both overlays pin the immutable `1.0.6`
+  application tag, which carries the `BL-48`/`BL-49`/`BL-53` auth code and
+  honours `AUTH_MODE` (an anonymous `GET /api/tasks` returns `401` under
+  `AUTH_MODE=enforced`). Confirm enforcement with
+  `curl -si "https://$HOST/api/tasks"` returning `401`.
 - **Secret wiring:** `OIDC_CLIENT_SECRET` is read from the external
   `flowboard-oidc` Secret through an optional `secretKeyRef`. The ConfigMap
   carries only non-secret provider identity (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
@@ -326,7 +325,8 @@ sessions are enforced and the session cookie is `Secure`.
   Google Workspace domain or hosted-domain restrictions) before relying on
   sign-in for confidentiality.
 - **Enforcing on the LAN overlay:** in a private copy, deploy a reviewed
-  candidate build (not `1.0.5`), set `AUTH_MODE=enforced`, `OIDC_ISSUER`,
+  build carrying the auth code (the pinned `1.0.6` tag does), set
+  `AUTH_MODE=enforced`, `OIDC_ISSUER`,
   `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` and the claim/email role mapping,
   create `flowboard-oidc` when the client is confidential, and set
   `AUTH_COOKIE_SECURE=true` when TLS terminates in front of the NodePort. The
@@ -415,11 +415,11 @@ openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error -
 openssl s_client -connect "$HOST:443" -servername "$HOST" -brief -tls1_2 </dev/null
 ```
 
-Confirm the candidate build actually enforces auth before recording any result:
-the pinned `1.0.5` images ignore `AUTH_MODE` and return `200` for anonymous
-reads, so the copied overlay must use the reviewed candidate image tags. An
-anonymous `GET /api/tasks` returns `401` only on a build carrying the auth
-code. With `ENABLE_SWAGGER=true`, the documentation routes reject anonymous
+Confirm the deployment actually enforces auth before recording any result:
+an overlay copied from an older release would pin images that ignore
+`AUTH_MODE` and return `200` for anonymous reads, so the copied overlay must
+use the reviewed image tags. An anonymous `GET /api/tasks` returns `401` only
+on a build carrying the auth code. With `ENABLE_SWAGGER=true`, the documentation routes reject anonymous
 clients too while the probes stay public:
 
 ```bash
@@ -671,7 +671,7 @@ PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --single-transaction --exit-on-error 
 
 ### Release update
 
-1. Build and test new immutable tags, for example `1.0.5`.
+1. Build and test new immutable tags, for example `1.0.7`.
 2. Import them into every node or push them to the configured registry.
 3. Change both `newTag` values in the LAN overlay.
 4. Back up PostgreSQL with `./kubernetes/scripts/backup-database.sh` (verified before publication).

@@ -42,7 +42,8 @@ import type { Task } from '../types';
  * | 5 s poll comparison (6 samples, 30 s)       | 299/341/1929/2827/3886/4302 ms;       |
  * |                                             | 36 GET/min (2× cost)                  |
  *
- * Decision — **adopt polling; `BL-51` (SSE) stays unjustified**. Half of all
+ * Decision — **adopt polling; SSE streaming stays unjustified** (the planned
+ * SSE slice was retired unimplemented by maintainer decision). Half of all
  * remote edits land on an idle client within ~5 s and every one within 9 s,
  * while a client that the user actually returns to converges in 12 ms. Buying
  * sub-second guarantees for a tab nobody is looking at is not worth a
@@ -55,7 +56,8 @@ import type { Task } from '../types';
  * NodePort, whose default `Cluster` `externalTrafficPolicy` SNATs every browser
  * onto the node IP.
  *
- * Re-open `BL-51` when either falsifier fires: an always-visible board needs
+ * Revisit SSE streaming (file a new `BL-*` row first) when either falsifier
+ * fires: an always-visible board needs
  * sub-second freshness that focus-refetch cannot deliver, or concurrent visible
  * clients approach that read budget. Both are measurable with the same
  * two-client harness.

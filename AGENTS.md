@@ -43,7 +43,7 @@ All implementation work is partitioned into **4 durable file-aligned tracks** (`
 ├── AGENTS.md                    # You are here
 ├── README.md                    # Quick start, product rules, API & scope overview
 ├── KUBERNETES.md                # K8s build, secret, deploy, atomic backup/restore runbook
-├── CHANGELOG.md                 # Release history (currently 1.0.5 + [Unreleased])
+├── CHANGELOG.md                 # Release history (currently 1.0.6 + [Unreleased])
 ├── .githooks/pre-push           # Blocks pushing a branch that conflicts with origin/main
 ├── .github/workflows/ci.yml     # CI pipeline (backend, frontend/Playwright, Compose/K8s)
 ├── .agents/skills/worktree-ops/ # Antigravity skill for worktree commands & sandbox handoffs
@@ -188,7 +188,7 @@ Agents MUST preserve these invariants unless the user explicitly authorizes a pr
 
 ### Infrastructure, Backup/Restore & Container Security
 
-1. **Port & immutable tag contract:** Frontend `3000`, Backend `8080`, PostgreSQL `5432`, LAN NodePort `30080`. Never mutate an existing release tag (`1.0.5`); bump tags atomically across packages, Compose, Kustomize, and `CHANGELOG.md`.
+1. **Port & immutable tag contract:** Frontend `3000`, Backend `8080`, PostgreSQL `5432`, LAN NodePort `30080`. Never mutate an existing release tag (`1.0.6`); bump tags atomically across packages, Compose, Kustomize, and `CHANGELOG.md`.
 2. **Restricted PSS & Compose parity:** Keep all workloads compliant with `pod-security.kubernetes.io/enforce: restricted` (non-root, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `readOnlyRootFilesystem: true`, `RuntimeDefault` seccomp, `automountServiceAccountToken: false`) and mirror read-only/dropped-capability constraints in `compose.yaml` (`BL-38`).
 3. **Single-replica migration rule & atomic restore:** Keep `flowboard-backend` at `replicas: 1` with `strategy: Recreate` while migrations run in its init container. Database restores MUST run with `pg_restore --single-transaction --exit-on-error` (`-1 -e`, `BL-25`). Never commit `.env`, `kubernetes/secret.yaml`, or `.dump` files.
 

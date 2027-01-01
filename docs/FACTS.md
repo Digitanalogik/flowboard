@@ -16,9 +16,9 @@ kept in [`ROADMAP_BACKLOG.md`](ROADMAP_BACKLOG.md) and
 | Fact | Value |
 | --- | --- |
 | Runtime | Node `26` (.nvmrc); engines.node `>=26.0.0` backend, `>=26.0.0` frontend |
-| Package versions | `flowboard-backend` 1.0.5; `flowboard-frontend` 1.0.5 |
-| Compose image tag default | `1.0.5` |
-| Kustomize image tags | `1.0.5` |
+| Package versions | `flowboard-backend` 1.0.6; `flowboard-frontend` 1.0.6 |
+| Compose image tag default | `1.0.6` |
+| Kustomize image tags | `1.0.6` |
 | HTTP routes | 24 |
 <!-- facts:end -->
 
@@ -31,12 +31,12 @@ PRs leave this block alone.
 <!-- release-snapshot:start -->
 | Fact | Value |
 | --- | --- |
-| Release | 1.0.5 |
-| Production source | 49 files; 7,406 LOC |
-| Backend unit tests | 9 suites; 116 cases |
-| Backend integration tests | 7 suites; 76 cases |
-| Frontend unit tests | 11 suites; 80 cases |
-| Browser E2E | 1 suite; 19 cases |
+| Release | 1.0.6 |
+| Production source | 67 files; 11,060 LOC |
+| Backend unit tests | 9 suites; 124 cases |
+| Backend integration tests | 11 suites; 138 cases |
+| Frontend unit tests | 17 suites; 167 cases |
+| Browser E2E | 3 suites; 40 cases |
 <!-- release-snapshot:end -->
 
 ## Counting rules
