@@ -150,8 +150,8 @@ async function lifeCycleWorkspace(page: Page): Promise<LifeCycle> {
   return { calls, creates, patches };
 }
 
-/** True while the create dialog's title field is rejected by the browser. */
-async function titleRefusedByBrowser(page: Page): Promise<boolean | null> {
+/** True while the create dialog's title field passes the browser's own check. */
+async function titleAcceptedByBrowser(page: Page): Promise<boolean | null> {
   return page.evaluate(() => {
     const field = document.getElementById('task-title');
     return field instanceof HTMLInputElement ? field.checkValidity() : null;
@@ -169,13 +169,14 @@ for (const viewport of [
     const { calls, creates, patches } = await lifeCycleWorkspace(page);
 
     // An empty title is refused by the form: the browser blocks the submit, the
-    // dialog stays open and nothing is sent.
+    // dialog stays open and nothing is sent. The helper reports whether the
+    // field passes the browser's own check, so a refusal is `false`.
     await page.getByRole('button', { name: 'Add task to To do' }).click();
     const create = page.getByRole('dialog', { name: 'Create task' });
     await expect(create).toBeVisible();
     const title = create.getByLabel(/Title/);
     await create.getByRole('button', { name: 'Create task' }).click();
-    await expect.poll(() => titleRefusedByBrowser(page)).toBe(false);
+    await expect.poll(() => titleAcceptedByBrowser(page)).toBe(false);
     await expect(create).toBeVisible();
 
     // A blank title passes the browser check and is refused by the form itself.
@@ -187,7 +188,9 @@ for (const viewport of [
     // Create.
     await title.fill('Write the release notes');
     await create.getByLabel('Description').fill('Draft the January notes.');
-    await create.getByRole('button', { name: 'Create task' }).click();
+    // A keyboard user submits from the field with Enter, without reaching the
+    // button. The button is an implicit submit, so this takes the same path.
+    await title.press('Enter');
     await expect(create).toBeHidden();
     await expect.poll(() => calls).toEqual(['POST /api/tasks']);
     expect(creates).toEqual([

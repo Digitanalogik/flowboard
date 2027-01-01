@@ -206,7 +206,9 @@ for (const viewport of [
     await dialog
       .getByRole('combobox', { name: 'Destination state' })
       .selectOption('done');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // Escape leaves the topmost dialog the keyboard way, and it must not
+    // delete anything.
+    await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     expect(deletes).toEqual([]);
 

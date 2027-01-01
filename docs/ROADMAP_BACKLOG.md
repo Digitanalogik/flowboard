@@ -43,8 +43,6 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 **This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
-
-
 ### 1.1.0 · Phone held upright
 
 | ID    | Priority / size | Stream | After                      | Evidence | Outcome |

@@ -94,7 +94,13 @@ async function archiveWorkspace(page: Page) {
     });
   });
 
-  await page.goto('/archive');
+  // Enter through the board, the way a user does. `main.tsx` keeps every query
+  // fresh for 15 s, so the board's cached active list is still warm when the
+  // archive opens: a restore that forgets to invalidate it leaves the card off
+  // the board until the next poll, and only this route exposes that.
+  await page.goto('/board');
+  await expect(page.locator('.board')).toBeVisible();
+  await page.getByRole('link', { name: 'Archive' }).click();
   await expect(page.locator('.archive-card')).toHaveCount(3);
   return { calls };
 }
