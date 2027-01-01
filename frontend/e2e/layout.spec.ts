@@ -64,12 +64,16 @@ for (const device of deviceViewports) {
     });
     await expect(workflowButton).toBeVisible();
 
-    // Drag handle meets WCAG 2.5.8 minimum target size (24x24px).
+    // Drag handle meets WCAG 2.5.8 minimum target size (24x24px). A phone held
+    // upright has a Move button for the thumb instead.
+    const phone = device.width <= 640;
     const handleBox = await bounds(
-      page.locator('[data-task-id="a"] .drag-handle')
+      page.locator(
+        `[data-task-id="a"] ${phone ? '.move-button' : '.drag-handle'}`
+      )
     );
-    expect(handleBox.width).toBeGreaterThanOrEqual(24);
-    expect(handleBox.height).toBeGreaterThanOrEqual(24);
+    expect(handleBox.width).toBeGreaterThanOrEqual(phone ? 44 : 24);
+    expect(handleBox.height).toBeGreaterThanOrEqual(phone ? 44 : 24);
     const titleBox = await bounds(
       page.locator('[data-task-id="a"] .card-title')
     );
@@ -82,22 +86,25 @@ for (const device of deviceViewports) {
     expect(Math.abs(todoBox.height - doneBox.height)).toBeLessThanOrEqual(2);
 
     // Board typography stays readable even when space is tight.
-    const fontSizes = await page.evaluate(() => {
-      const read = (selector: string) =>
-        parseFloat(
-          getComputedStyle(document.querySelector(selector)!).fontSize
-        );
-      return {
-        heading: read('.column-header h2'),
-        title: read('[data-task-id="a"] .card-title'),
-        description: read('[data-task-id="a"] .description-preview'),
-        priority: read('[data-task-id="a"] .priority'),
-        avatar: read('[data-task-id="a"] .avatar'),
-        dueDate: read('[data-task-id="a"] .due-date'),
-        assigneeSelect: read('[data-task-id="a"] .quick-assignee select'),
-      };
-    });
-    expect(fontSizes.heading).toBeGreaterThanOrEqual(14);
+    const fontSizes = await page.evaluate(
+      heading => {
+        const read = (selector: string) =>
+          parseFloat(
+            getComputedStyle(document.querySelector(selector)!).fontSize
+          );
+        return {
+          heading: read(heading),
+          title: read('[data-task-id="a"] .card-title'),
+          description: read('[data-task-id="a"] .description-preview'),
+          priority: read('[data-task-id="a"] .priority'),
+          avatar: read('[data-task-id="a"] .avatar'),
+          dueDate: read('[data-task-id="a"] .due-date'),
+          assigneeSelect: read('[data-task-id="a"] .quick-assignee select'),
+        };
+      },
+      phone ? '.state-tabs button' : '.column-header h2'
+    );
+    expect(fontSizes.heading).toBeGreaterThanOrEqual(phone ? 13 : 14);
     expect(fontSizes.title).toBeGreaterThanOrEqual(14);
     expect(fontSizes.description).toBeGreaterThanOrEqual(13);
     expect(fontSizes.priority).toBeGreaterThanOrEqual(12);

@@ -1,5 +1,10 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { Calendar, GripVertical, UserRound } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Calendar,
+  GripVertical,
+  UserRound,
+} from 'lucide-react';
 import { isTaskOverdue } from '../isTaskOverdue';
 import type { ButtonHTMLAttributes, Ref } from 'react';
 import type { Assignee, Task } from '../types';
@@ -86,6 +91,7 @@ function TaskCardContents({
   preview,
   onEdit,
   onAssign,
+  onMove,
 }: {
   task: Task;
   assignees: Assignee[];
@@ -97,6 +103,7 @@ function TaskCardContents({
   preview?: boolean;
   onEdit?: () => void;
   onAssign?: (assigneeId: string | null) => void;
+  onMove?: () => void;
 }) {
   const now = new Date();
   const overdue = isTaskOverdue(
@@ -113,15 +120,17 @@ function TaskCardContents({
             <GripVertical size={17} />
           </span>
         ) : (
-          <button
-            ref={dragHandleRef}
-            className="drag-handle"
-            aria-label={`Drag ${task.title}`}
-            {...dragHandleProps}
-            aria-disabled={dragDisabled}
-          >
-            <GripVertical size={17} />
-          </button>
+          !onMove && (
+            <button
+              ref={dragHandleRef}
+              className="drag-handle"
+              aria-label={`Drag ${task.title}`}
+              {...dragHandleProps}
+              aria-disabled={dragDisabled}
+            >
+              <GripVertical size={17} />
+            </button>
+          )
         )}
         {preview ? (
           <span className="card-title">{task.title}</span>
@@ -186,6 +195,18 @@ function TaskCardContents({
             <span className="visually-hidden">{due.full}</span>
           </span>
         )}
+        {onMove && (
+          <button
+            type="button"
+            className="button move-button"
+            aria-label={`Move ${task.title}`}
+            disabled={busy}
+            onClick={onMove}
+          >
+            <ArrowRightLeft size={17} aria-hidden="true" />
+            <span>Move</span>
+          </button>
+        )}
       </div>
     </>
   );
@@ -200,6 +221,7 @@ export function TaskCard({
   dragPlaceholder = false,
   onEdit,
   onAssign,
+  onMove,
 }: {
   task: Task;
   assignees: Assignee[];
@@ -209,6 +231,8 @@ export function TaskCard({
   dragPlaceholder?: boolean;
   onEdit: () => void;
   onAssign: (assigneeId: string | null) => void;
+  /** Given on a phone held upright: a Move button takes the handle's place. */
+  onMove?: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } =
     useSortable({
@@ -226,7 +250,7 @@ export function TaskCard({
     <article
       ref={setNodeRef}
       data-task-id={task.id}
-      className={`task-card ${isDragging || dragPlaceholder ? 'drag-placeholder' : ''}`}
+      className={`task-card ${onMove ? 'without-handle' : ''} ${isDragging || dragPlaceholder ? 'drag-placeholder' : ''}`}
     >
       <TaskCardContents
         task={task}
@@ -238,6 +262,7 @@ export function TaskCard({
         dragHandleProps={dragHandleProps}
         onEdit={onEdit}
         onAssign={onAssign}
+        onMove={onMove}
       />
     </article>
   );

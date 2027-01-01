@@ -383,7 +383,7 @@ test('opening an existing task on a touch device keeps focus in the dialog witho
     await expect(dialog).toBeHidden();
 
     // A new task is opened in order to type, so the title still takes focus.
-    await page.getByRole('button', { name: 'Add task to To do' }).click();
+    await page.getByRole('button', { name: 'Add task', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create task' });
     await expect(create).toBeVisible();
     await expect(create.getByLabel(/Title/)).toBeFocused();

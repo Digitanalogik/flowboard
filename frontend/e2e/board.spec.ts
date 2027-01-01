@@ -12,6 +12,11 @@ import {
   workspace,
 } from './fixtures';
 
+// A phone held upright has no dragging (see phone.spec.ts). These two keep the
+// narrow cases: columns that do not fit side by side, and a page that scrolls.
+const narrowWindow = { width: 700, height: 900 };
+const smallLandscapePhone = { width: 568, height: 320 };
+
 test('pointer tracks across columns; release keeps the displayed slot through a delayed save and reload', async ({
   page,
 }) => {
@@ -153,7 +158,7 @@ test('keyboard moves between cards and into an empty column, restoring handle fo
 test('keyboard Escape cancels a cross-column move and keeps handle focus in view', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(narrowWindow);
   const { moves } = await workspace(page);
   const handle = page.getByRole('button', { name: 'Drag Task A', exact: true });
   await handle.focus();
@@ -192,10 +197,7 @@ test('keyboard Tab completes a drag and persists the target slot', async ({
     .toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
 });
 
-for (const viewport of [
-  { width: 320, height: 568 },
-  { width: 390, height: 844 },
-])
+for (const viewport of [smallLandscapePhone, narrowWindow])
   test(`keyboard single ArrowRight inserts at index 0 on ${viewport.width}x${viewport.height}`, async ({
     page,
   }) => {
@@ -218,10 +220,7 @@ for (const viewport of [
       .toEqual([{ id: 'a', stateId: 'doing', targetIndex: 0 }]);
   });
 
-for (const viewport of [
-  { width: 1280, height: 900 },
-  { width: 390, height: 844 },
-])
+for (const viewport of [{ width: 1280, height: 900 }, narrowWindow])
   test(`keyboard rapid consecutive ArrowRight reaches Done without intermediate waits (${viewport.width}x${viewport.height})`, async ({
     page,
   }) => {
@@ -344,7 +343,7 @@ test('touch handle can move to an empty column with dark theme and reduced motio
 test('keyboard reaches an offscreen empty column on a narrow board', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(narrowWindow);
   const { moves } = await workspace(page);
   await page.getByRole('button', { name: 'Drag Task A', exact: true }).focus();
   await page.keyboard.press('Space');
@@ -421,7 +420,7 @@ test('quick touch swipe on a drag handle scrolls natively without activating dra
 }) => {
   const context = await browser.newContext({
     hasTouch: true,
-    viewport: { width: 390, height: 844 },
+    viewport: narrowWindow,
   });
   try {
     const page = await context.newPage();
@@ -720,7 +719,7 @@ test('BL-41 edge auto-scroll engages inside the dragged column only', async ({
 test('BL-54 aligns titles, descriptions and metadata beside different priorities', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
+  await page.setViewportSize(narrowWindow);
   const person: Assignee = {
     id: 'long',
     name: 'LongName'.repeat(8),
@@ -815,7 +814,7 @@ test('BL-41 every palmbook drop lane stays inside the viewport beside a tall col
 });
 
 for (const viewport of [
-  { name: 'phone', width: 390, height: 844, lockedShell: false },
+  { name: 'narrow window', ...narrowWindow, lockedShell: false },
   { name: 'tablet', width: 768, height: 1024, lockedShell: true },
 ] as const)
   test(`BL-41 touch gate on the ${viewport.width}x${viewport.height} ${viewport.name}`, async ({
@@ -860,7 +859,7 @@ for (const viewport of [
           .toBeGreaterThan(50);
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
       } else {
-        // Phone posture keeps the BL-40 page-level scroll.
+        // Below tablet width the page itself scrolls (BL-40).
         await expect
           .poll(() => page.evaluate(() => window.scrollY))
           .toBeGreaterThan(windowScrollBefore + 50);
@@ -872,7 +871,7 @@ for (const viewport of [
         exact: true,
       });
       // Momentum can outlive touchEnd. Reveal the handle inside a scrolling
-      // lane or reset the phone page so the sticky header cannot cover it.
+      // lane or reset the page so the sticky header cannot cover it.
       if (viewport.lockedShell) await handle.scrollIntoViewIfNeeded();
       else await page.evaluate(() => window.scrollTo(0, 0));
       await handle.tap({ trial: true });

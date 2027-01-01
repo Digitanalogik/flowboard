@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import type {
   Assignee,
   Task,
@@ -86,6 +86,33 @@ export function useTaskMutations({
       });
     },
   });
+  // The move menu. A state change goes to the end of the other column, and its
+  // version check catches a card that somebody else has edited meanwhile.
+  const changeState = useMutation({
+    mutationFn: ({ task, state }: { task: Task; state: WorkflowState }) =>
+      api.updateTask(task.id, {
+        stateId: state.id,
+        expectedVersion: task.version,
+      }),
+    onSuccess: async (_saved, { state }) => {
+      await refreshTasks();
+      notify(`Moved to ${state.name}.`);
+    },
+    onError: reportMoveError,
+  });
+  const changeOrder = useMutation({
+    mutationFn: ({ task, index }: { task: Task; index: number }) =>
+      api.moveTask(task.id, task.stateId, index),
+    onSuccess: refreshTasks,
+    onError: reportMoveError,
+  });
+
+  function reportMoveError(error: unknown) {
+    if (error instanceof ApiError && error.currentTask)
+      handleConflictDetected(error.currentTask);
+    else void refreshTasks();
+    notify(error instanceof Error ? error.message : 'Move failed', true);
+  }
 
   async function createTask(input: TaskInput) {
     await create.mutateAsync(input);
@@ -106,6 +133,15 @@ export function useTaskMutations({
   function assignTask(task: Task, assigneeId: string | null) {
     if (pendingAssignIds.has(task.id)) return;
     assign.mutate({ task, assigneeId });
+  }
+
+  /** Settles when the board shows the result. Errors are already reported. */
+  async function moveToState(task: Task, state: WorkflowState) {
+    await changeState.mutateAsync({ task, state }).catch(() => undefined);
+  }
+
+  function moveToIndex(task: Task, index: number) {
+    changeOrder.mutate({ task, index });
   }
 
   function handleConflictDetected(latestTask: Task) {
@@ -145,6 +181,9 @@ export function useTaskMutations({
     archiveTask,
     deleteTask,
     assignTask,
+    moveToState,
+    moveToIndex,
+    moveBusy: changeState.isPending || changeOrder.isPending,
     handleConflictDetected,
     pendingAssignIds,
     editorBusy:

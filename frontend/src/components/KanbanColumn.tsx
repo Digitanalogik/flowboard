@@ -19,9 +19,11 @@ export function KanbanColumn({
   pendingAssignIds,
   activeTaskId,
   isDropTarget,
+  showHeader = true,
   onAdd,
   onEdit,
   onAssign,
+  onMove,
 }: {
   state: WorkflowState;
   tasks: Task[];
@@ -31,9 +33,12 @@ export function KanbanColumn({
   pendingAssignIds: ReadonlySet<string>;
   activeTaskId: string | null;
   isDropTarget: boolean;
-  onAdd: () => void;
+  /** Off when a tab above the board already shows the name and the count. */
+  showHeader?: boolean;
+  onAdd?: () => void;
   onEdit: (task: Task) => void;
   onAssign: (task: Task, assigneeId: string | null) => void;
+  onMove?: (task: Task) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `column:${state.id}`,
@@ -44,20 +49,28 @@ export function KanbanColumn({
       className={`kanban-column ${isOver || isDropTarget ? 'column-over' : ''}`}
       ref={setNodeRef}
       data-state-id={state.id}
+      aria-label={showHeader ? undefined : state.name}
     >
-      <header className="column-header">
-        <span className="state-dot" style={{ backgroundColor: state.color }} />
-        <h2>{state.name}</h2>
-        <span className="count-badge">{tasks.length}</span>
-        <button
-          className="icon-button"
-          disabled={busy}
-          onClick={onAdd}
-          aria-label={`Add task to ${state.name}`}
-        >
-          <Plus size={18} />
-        </button>
-      </header>
+      {showHeader && (
+        <header className="column-header">
+          <span
+            className="state-dot"
+            style={{ backgroundColor: state.color }}
+          />
+          <h2>{state.name}</h2>
+          <span className="count-badge">{tasks.length}</span>
+          {onAdd && (
+            <button
+              className="icon-button"
+              disabled={busy}
+              onClick={onAdd}
+              aria-label={`Add task to ${state.name}`}
+            >
+              <Plus size={18} />
+            </button>
+          )}
+        </header>
+      )}
       <SortableContext
         items={tasks.map(task => task.id)}
         strategy={projectedOrderStrategy}
@@ -74,10 +87,15 @@ export function KanbanColumn({
               dragPlaceholder={task.id === activeTaskId}
               onEdit={() => onEdit(task)}
               onAssign={id => onAssign(task, id)}
+              onMove={onMove && (() => onMove(task))}
             />
           ))}
           {!tasks.length && (
-            <div className="column-empty">Drop work here or create a task.</div>
+            <div className="column-empty">
+              {onMove
+                ? 'No tasks in this state.'
+                : 'Drop work here or create a task.'}
+            </div>
           )}
         </div>
       </SortableContext>

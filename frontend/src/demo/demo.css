@@ -37,7 +37,9 @@
 .board {
   min-height: calc(100vh - 140px - var(--demo-bar));
 }
-@media (min-width: 768px) and (min-height: 480px) {
+@media (min-width: 768px) and (min-height: 480px),
+  (max-width: 500px),
+  (max-width: 640px) and (orientation: portrait) {
   .app-shell:has(.board) {
     height: calc(100dvh - var(--demo-bar));
   }
@@ -47,4 +49,12 @@
 }
 .toast-stack {
   bottom: calc(24px + var(--demo-bar));
+}
+.add-button {
+  bottom: calc(16px + var(--demo-bar));
+}
+@media (max-width: 500px), (max-width: 640px) and (orientation: portrait) {
+  .toast-stack {
+    bottom: calc(84px + var(--demo-bar));
+  }
 }

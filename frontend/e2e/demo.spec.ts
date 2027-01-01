@@ -3,10 +3,6 @@ import { expect, test, type Page } from '@playwright/test';
 // Nothing is stubbed here. The demo answers its own calls, so a request to
 // `/api` that reaches the network is a fault.
 const TITLE = 'Water the plants';
-const column = (page: Page, name: string) =>
-  page
-    .locator('.kanban-column')
-    .filter({ has: page.getByRole('heading', { name, exact: true }) });
 const open = (page: Page) =>
   page.getByRole('button', { name: TITLE, exact: true }).click();
 
@@ -27,23 +23,32 @@ for (const [device, viewport] of [
       await expect(
         page.getByText('Your tasks stay in this browser.')
       ).toBeVisible();
+      // The columns are in the order of the states on both layouts.
+      const column = (index: number) =>
+        page.locator('.kanban-column').nth(index).getByText(TITLE);
+      const [todo, done] = [column(0), column(3)];
 
       // Create.
-      await page.getByRole('button', { name: 'Add task to ToDo' }).click();
+      await page
+        .getByRole('button', {
+          name: device === 'phone' ? 'Add task' : 'Add task to ToDo',
+          exact: true,
+        })
+        .click();
       await page.getByRole('dialog').getByLabel(/Title/).fill(TITLE);
       await page.getByRole('button', { name: 'Create task' }).click();
-      await expect(column(page, 'ToDo').getByText(TITLE)).toBeVisible();
+      await expect(todo).toBeVisible();
       await page.reload();
-      await expect(column(page, 'ToDo').getByText(TITLE)).toBeVisible();
+      await expect(todo).toBeVisible();
 
-      // Move to another column through the form, as a phone user can.
+      // Move to another state through the form.
       await open(page);
       const editor = page.getByRole('dialog', { name: 'Edit task' });
       await editor.getByLabel('State').selectOption({ label: 'Done' });
       await editor.getByRole('button', { name: 'Save changes' }).click();
-      await expect(column(page, 'Done').getByText(TITLE)).toBeVisible();
+      await expect(done).toBeVisible();
       await page.reload();
-      await expect(column(page, 'Done').getByText(TITLE)).toBeVisible();
+      await expect(done).toBeVisible();
 
       // Archive, then restore after a reload of the archive page itself.
       await open(page);
@@ -59,7 +64,7 @@ for (const [device, viewport] of [
       await page.reload();
       await page.getByRole('button', { name: 'Restore' }).click();
       await page.getByRole('link', { name: 'Board', exact: true }).click();
-      await expect(column(page, 'Done').getByText(TITLE)).toBeVisible();
+      await expect(done).toBeVisible();
 
       // Reset asks first.
       await page.getByRole('button', { name: 'Reset' }).click();
@@ -68,7 +73,9 @@ for (const [device, viewport] of [
         .getByRole('button', { name: 'Reset' })
         .click();
       await expect(page.getByText(TITLE)).toHaveCount(0);
-      await expect(column(page, 'ToDo').locator('.task-card')).toHaveCount(3);
+      await expect(
+        page.locator('.kanban-column').first().locator('.task-card')
+      ).toHaveCount(3);
 
       expect(calls).toEqual([]);
       expect(

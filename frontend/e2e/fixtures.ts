@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Assignee, Task, WorkflowState } from '../src/types';
+import type {
+  Assignee,
+  Task,
+  UpdateTaskInput,
+  WorkflowState,
+} from '../src/types';
 
 // Only HTTP is stubbed. Components, dnd-kit, sensors, layout and animations run
 // in Chromium. This suite does not exercise PostgreSQL persistence.
@@ -94,6 +99,7 @@ export async function workspace(
     }
   }
   const moves: { id: string; stateId: string; targetIndex: number }[] = [];
+  const patches: ({ id: string } & UpdateTaskInput)[] = [];
   let release!: () => void;
   const gate = new Promise<void>(resolve => {
     release = resolve;
@@ -134,6 +140,30 @@ export async function workspace(
       return route.fulfill({ json: moving });
     }
     if (url.pathname === '/api/tasks') return route.fulfill({ json: tasks });
+    if (
+      route.request().method() === 'PATCH' &&
+      url.pathname.startsWith('/api/tasks/')
+    ) {
+      // A state change appends to the other column, as the backend does.
+      const input = route.request().postDataJSON() as UpdateTaskInput;
+      const id = url.pathname.split('/')[3];
+      patches.push({ id, ...input });
+      const changed = tasks.find(task => task.id === id)!;
+      const stateId = input.stateId ?? changed.stateId;
+      if (stateId !== changed.stateId) {
+        const behind = tasks.filter(
+          task =>
+            task.stateId === changed.stateId && task.position > changed.position
+        );
+        for (const task of behind) task.position -= 1;
+        changed.position = tasks.filter(
+          task => task.stateId === stateId
+        ).length;
+        changed.state = columns.find(state => state.id === stateId)!;
+      }
+      Object.assign(changed, input, { version: changed.version + 1 });
+      return route.fulfill({ json: changed });
+    }
     return route.fulfill({
       status: 404,
       json: { message: 'Unknown test route' },
@@ -141,7 +171,7 @@ export async function workspace(
   });
   await page.goto('/board');
   await expect(page.locator(`[data-task-id="${tasks[0].id}"]`)).toBeVisible();
-  return { moves, release };
+  return { moves, patches, release };
 }
 
 export async function pickUp(page: Page, id = 'a') {

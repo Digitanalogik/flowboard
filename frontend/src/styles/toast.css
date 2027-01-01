@@ -10,6 +10,12 @@
   gap: 8px;
   pointer-events: none;
 }
+/* A phone held upright has the Add button in the corner below. */
+@media (max-width: 500px), (max-width: 640px) and (orientation: portrait) {
+  .toast-stack {
+    bottom: 84px;
+  }
+}
 .toast {
   width: 100%;
   border: 0;

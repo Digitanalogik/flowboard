@@ -38,14 +38,14 @@ Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, 
 
 ### 1.1.0 · Phone held upright
 
-**Responsive strategy, decided by the maintainer in the phone workshop on 2027-01-01:** dragging moves a card on a computer and a tablet; on a phone held upright a Move button on the card does, and there is no dragging. That phone shows one state at a time with a tab for each, one fixed Add button and, during a search, one list with the hits of every state. The fixes that help every screen still come first — the Move menu, the read view and one-step archiving — and the phone-only layout (`BL-61`) comes last. `BL-76` checks these choices on real phones.
+**Responsive strategy, decided by the maintainer in the phone workshop on 2027-01-01:** dragging moves a card on a computer and a tablet; on a phone held upright a Move button on the card does, and there is no dragging. That phone shows one state at a time with a tab for each, one fixed Add button and, during a search, one list with the hits of every state. This layout was built first, after the maintainer tried 1.0.7 on a phone on 2027-01-02. The Move button on other screens, the read view and one-step archiving come next. `BL-76` checks these choices on real phones.
 
 | ID    | Priority / size | Stream | After                                       | Evidence | Outcome |
 | ----- | --------------- | ------ | ------------------------------------------- | -------- | ------- |
-| BL-62 | P1 M            | WS-3   | BL-55, BL-56                                | -        | Make tapping the main way to move a card on phones and an alternative everywhere: any state in two taps, also while filters are active. |
+| BL-62 | P1 S            | WS-3   | BL-55, BL-56                                | -        | Bring the phone's Move menu to every other screen, beside the drag handle: any state in two taps, also while filters are active. |
 | BL-64 | P1 M            | WS-3   | BL-55, BL-62                                | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
 | BL-63 | P1 M            | WS-1   | BL-62                                       | -        | Archive every task of a completion column in one confirmed action through a transactional endpoint. |
-| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58, BL-62, BL-63, BL-64    | -        | Show one workflow state at a time on portrait phones, with a tab and a count for every state; a seven-day trial decides ship, revise or retire. |
+| BL-61 | P1 S            | WS-3   | BL-55, BL-56, BL-58                         | -        | Decide whether phones keep one state at a time with tabs: ship, revise or retire. **Waits on maintainer:** seven days of use on a real phone |
 
 ### 1.2.0 · Google sign-in
 
@@ -99,7 +99,7 @@ Use `BL-76` for field feedback. Confirm a week of daily use without a blocker be
 | --- | --- |
 | K A1/B, D A1–2/B1 · request origin and database waits | `BL-79` and `BL-80` merged, including discarding a timed-out connection. Check the real candidate through its proxy. A per-statement limit is not a request deadline. |
 | K A2/D, D A3/B1 · authority | [Session invalidation](backlog/BL-67.md), [viewer controls](backlog/BL-91.md) and [role policy](backlog/BL-27.md) have separate checks. Decide who may administer a shared board before inviting others. |
-| K A3/D, D D1–3 · phone | `BL-58` reached the 170 px target with a pinned header. Start with [Move](backlog/BL-62.md). Filtered results allow a state change. Reordering requires the full list. The maintainer chose tabs after comparing both layouts. Validate on [real devices](backlog/BL-76.md) before the phone layout. |
+| K A3/D, D D1–3 · phone | `BL-58` reached the 170 px target with a pinned header. Phones have the Move menu, and [other screens](backlog/BL-62.md) come next. Filtered results allow a state change. Reordering requires the full list. The maintainer chose tabs after comparing both layouts. Validate them on [real devices](backlog/BL-76.md). |
 | K A4/B, D A4–5/B2 · environments | [Choose the target](backlog/BL-77.md) before building. [Private testing](backlog/BL-83.md) uses disposable data. Neither a reboot nor a different identity provider proves launch readiness. |
 | K C, D C1–2 · scale and tenancy | [Measure the serving process](backlog/BL-21.md). Replace full-list counts before pagination. Keep drag rollback. Require a real machine client for `BL-43` and a second team for [isolation](backlog/BL-44.md). Labels group work without changing access. |
 | K A5/E, D A6/E · process | Keep independent review and reservations. Compare active branches to the register at handoff. Record the exact tested image in the release PR. Keep `BL-52` retired. File individual [experiments](backlog/BL-28.md) only for observed friction. Mine, quick add, undo and history are suggestions, not commitments. |

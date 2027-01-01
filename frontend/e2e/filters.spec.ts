@@ -23,6 +23,14 @@ function filterToggle(page: Page) {
   return page.getByRole('button', { name: /^Filters(, \d+ active)?$/ });
 }
 
+/** How wide the board is, and how wide its content is. */
+function boardWidths(page: Page) {
+  return page.locator('.board').evaluate(el => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+}
+
 for (const device of filterViewports) {
   test(`responsive filter bar on ${device.name} (${device.width}x${device.height})`, async ({
     page,
@@ -64,9 +72,13 @@ for (const device of filterViewports) {
     }
 
     // Activate a filter: Clear filters + .filter-note only mount then,
-    // and that is the worst-case width for the bar.
+    // and that is the worst-case width for the bar. The note is about dragging,
+    // which a phone held upright does not have.
     await search.fill('Task A');
-    await expect(page.locator('.filter-note')).toBeVisible();
+    await expect(page.locator('[data-task-id="b"]')).toHaveCount(0);
+    await expect(page.locator('.filter-note')).toHaveCount(
+      device.width <= 640 ? 0 : 1
+    );
     if (compact) {
       await expect(toggle).toHaveAccessibleName('Filters, 1 active');
       // BL-58 · The count is painted on the button, not only in its name.
@@ -142,14 +154,11 @@ for (const device of filterViewports) {
       }
     }
 
-    if (device.width <= 390) {
-      // Horizontal column scrolling stays strictly inside .board.
-      const board = await page.evaluate(() => {
-        const el = document.querySelector<HTMLElement>('.board')!;
-        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
-      });
-      expect(board.scrollWidth).toBeGreaterThan(board.clientWidth);
-      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+    if (device.width <= 640) {
+      // A phone held upright lists the hits below each other, so nothing is
+      // left to scroll sideways while the search has text.
+      const board = await boardWidths(page);
+      expect(board.scrollWidth).toBe(board.clientWidth);
     }
 
     if (compact) {
@@ -165,6 +174,17 @@ for (const device of filterViewports) {
       await expect(search).toHaveValue('');
       await expect(selects[2]).toHaveValue('');
       await expect(toggle).toHaveAccessibleName('Filters');
+    }
+
+    if (device.width <= 640) {
+      // Without a filter the states are side by side again, and sideways
+      // scrolling stays strictly inside .board.
+      const board = await boardWidths(page);
+      expect(board.scrollWidth).toBeGreaterThan(board.clientWidth);
+      const pageWidth = await page.evaluate(
+        () => document.documentElement.scrollWidth
+      );
+      expect(pageWidth).toBeLessThanOrEqual(device.width);
     }
   });
 }
@@ -201,7 +221,6 @@ test('BL-58 a shared link shows the active filters without opening the panel', a
   await expect(page.locator('.filter-panel')).toBeHidden();
   await expect(page.locator('[data-task-id="a"]')).toBeVisible();
   await expect(page.locator('[data-task-id="b"]')).toHaveCount(0);
-  await expect(page.locator('.filter-note')).toBeVisible();
 
   // A select filter behaves the same way.
   await page.goto('/board?priority=HIGH');

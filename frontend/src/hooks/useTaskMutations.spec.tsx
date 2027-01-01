@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   updateTask: vi.fn(),
   archiveTask: vi.fn(),
   deleteTask: vi.fn(),
+  moveTask: vi.fn(),
 }));
 
 vi.mock('../api', async () => {
@@ -450,5 +451,50 @@ describe('useTaskMutations', () => {
     expect(client.getQueryData<Task[]>(['tasks', false])).toEqual([
       existing[1],
     ]);
+  });
+
+  it('moves a task to another state with its version and says where it went', async () => {
+    const { result, client, notify, onEditorSuccess } = setup();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const task = makeTask({ version: 7 });
+    apiMocks.updateTask.mockResolvedValue(makeTask({ stateId: done.id }));
+    await act(() => result.current.moveToState(task, done));
+    expect(apiMocks.updateTask).toHaveBeenCalledWith('task-1', {
+      stateId: done.id,
+      expectedVersion: 7,
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['tasks'] });
+    expect(notify).toHaveBeenCalledExactlyOnceWith('Moved to Done.');
+    expect(onEditorSuccess).not.toHaveBeenCalled();
+  });
+
+  it('shows the newer task when somebody else changed it before the move', async () => {
+    const { result, client, notify } = setup();
+    const task = makeTask();
+    const newer = makeTask({ title: 'Edited elsewhere', version: 2 });
+    client.setQueryData<Task[]>(['tasks', false], [task]);
+    apiMocks.updateTask.mockRejectedValue(
+      new ApiError('This task was updated by another session.', 409, newer)
+    );
+    await act(() => result.current.moveToState(task, done));
+    expect(client.getQueryData<Task[]>(['tasks', false])).toEqual([newer]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'This task was updated by another session.',
+      true
+    );
+    await waitFor(() => expect(result.current.moveBusy).toBe(false));
+  });
+
+  it('changes the order inside the state through the move endpoint', async () => {
+    const { result, notify } = setup();
+    const task = makeTask({ position: 2 });
+    const pending = deferred<Task>();
+    apiMocks.moveTask.mockReturnValue(pending.promise);
+    act(() => result.current.moveToIndex(task, 0));
+    await waitFor(() => expect(result.current.moveBusy).toBe(true));
+    expect(apiMocks.moveTask).toHaveBeenCalledWith('task-1', todo.id, 0);
+    await act(async () => pending.resolve(task));
+    await waitFor(() => expect(result.current.moveBusy).toBe(false));
+    expect(notify).not.toHaveBeenCalled();
   });
 });

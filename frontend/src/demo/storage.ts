@@ -32,6 +32,11 @@ export const tasksAreKept = ((): boolean => {
         removeItem: (key: string) => void memory.delete(key),
       },
     });
+    // `api.ts` looks for a sign-in cookie, and such a view refuses that too.
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      value: '',
+    });
     return false;
   }
 })();
@@ -106,7 +111,7 @@ export function exampleBoard(): DemoData {
       [
         [
           'Move me to Done',
-          'Drag the card by its handle, or open it and choose another state.',
+          'Use the Move button on a phone. On a computer, drag the card.',
           'HIGH',
           sam.id,
           2,

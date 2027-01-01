@@ -1,14 +1,19 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { useQuery } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { api } from '../api';
 import { FilterBar } from '../components/FilterBar';
 import { KanbanColumn } from '../components/KanbanColumn';
 import { Modal } from '../components/Modal';
+import { MoveMenu } from '../components/MoveMenu';
+import { StateTabs } from '../components/StateTabs';
 import { TaskCardPreview } from '../components/TaskCard';
 import { TaskForm } from '../components/TaskForm';
 import { useBoardDrag } from '../hooks/useBoardDrag';
 import { useBoardFilters } from '../hooks/useBoardFilters';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
+import { useStateTabs } from '../hooks/useStateTabs';
 import { useTaskMutations } from '../hooks/useTaskMutations';
 import type { Task } from '../types';
 
@@ -127,6 +132,21 @@ export function Board({
     filtered,
     notify,
   });
+  // A phone held upright shows one state at a time, and a search replaces the
+  // tabs with one list of the hits in every state.
+  const phone = usePhoneLayout();
+  const listingHits = phone && filters.search.trim() !== '';
+  const tabs = useStateTabs({
+    boardRef: drag.boardRef,
+    stateIds: shownStates.map(state => state.id),
+    enabled:
+      phone &&
+      !listingHits &&
+      Boolean(statesQuery.data && assigneesQuery.data && tasksQuery.data),
+  });
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const closeMoveMenu = useCallback(() => setMovingId(null), []);
+  const moving = tasks.find(task => task.id === movingId);
   // Pause convergence for the whole gesture lifetime: an active drag
   // (`activeTaskId` with the frozen `dragSnapshot`), the drop settlement window
   // (`settlingDrop` + synchronous `moveLocked`, surfaced as `drag.busy`), and
@@ -137,7 +157,10 @@ export function Board({
   // dirty patches with `expectedVersion` — so pausing there is about not
   // spending reads and not moving cards behind the modal while the user types.
   pollingPaused.current =
-    editor !== null || drag.activeTaskId !== null || drag.busy;
+    editor !== null ||
+    moving !== undefined ||
+    drag.activeTaskId !== null ||
+    drag.busy;
 
   if (statesQuery.isLoading || assigneesQuery.isLoading || tasksQuery.isLoading)
     return (
@@ -171,6 +194,14 @@ export function Board({
       </div>
     );
 
+  const columns = shownStates
+    .map(state => ({
+      state,
+      tasks: drag.boardTasks
+        .filter(task => task.stateId === state.id)
+        .sort((a, b) => a.position - b.position),
+    }))
+    .filter(column => !listingHits || column.tasks.length > 0);
   return (
     <>
       <FilterBar
@@ -194,38 +225,52 @@ export function Board({
           </button>
         </p>
       )}
-      {filtered && (
+      {filtered && !phone && (
         <p className="filter-note">
           Active filters are stored in the URL. Dragging is paused until filters
           are cleared to keep persistent ordering unambiguous.
         </p>
       )}
+      {phone && !listingHits && (
+        <StateTabs
+          columns={columns.map(column => ({
+            state: column.state,
+            count: column.tasks.length,
+          }))}
+          currentId={tabs.currentId}
+          onSelect={tabs.show}
+        />
+      )}
       <DndContext {...drag.dndContextProps}>
         <main
           ref={drag.boardRef}
-          className="board"
+          className={listingHits ? 'board board-hits' : 'board'}
           aria-label="Kanban board"
           aria-busy={drag.busy}
           tabIndex={-1}
+          onScroll={tabs.followScroll}
         >
-          {shownStates.map(state => (
+          {columns.map(({ state, tasks: columnTasks }) => (
             <KanbanColumn
               key={state.id}
               state={state}
-              tasks={drag.boardTasks
-                .filter(task => task.stateId === state.id)
-                .sort((a, b) => a.position - b.position)}
+              tasks={columnTasks}
               assignees={assignees}
               dragDisabled={drag.dragDisabled}
               busy={drag.controlsDisabled}
               pendingAssignIds={mutations.pendingAssignIds}
               activeTaskId={drag.activeTaskId}
               isDropTarget={drag.projectionTarget?.stateId === state.id}
-              onAdd={() => setEditor({ stateId: state.id })}
+              showHeader={!phone || listingHits}
+              onAdd={phone ? undefined : () => setEditor({ stateId: state.id })}
               onEdit={task => setEditor({ task, stateId: task.stateId })}
               onAssign={mutations.assignTask}
+              onMove={phone ? task => setMovingId(task.id) : undefined}
             />
           ))}
+          {listingHits && columns.length === 0 && (
+            <p className="column-empty">No task matches the search.</p>
+          )}
         </main>
         <DragOverlay
           className="task-drag-overlay"
@@ -235,6 +280,41 @@ export function Board({
           {drag.activeTask ? <TaskCardPreview task={drag.activeTask} /> : null}
         </DragOverlay>
       </DndContext>
+      {phone && shownStates.length > 0 && (
+        <button
+          type="button"
+          className="add-button"
+          aria-label="Add task"
+          disabled={drag.controlsDisabled}
+          onClick={() => setEditor({ stateId: shownStates[0].id })}
+        >
+          <Plus size={26} aria-hidden="true" />
+        </button>
+      )}
+      {moving && (
+        <MoveMenu
+          task={moving}
+          states={states}
+          order={
+            filtered
+              ? null
+              : {
+                  index: moving.position,
+                  count: tasks.filter(task => task.stateId === moving.stateId)
+                    .length,
+                }
+          }
+          busy={mutations.moveBusy}
+          onMoveToState={state =>
+            void mutations.moveToState(moving, state).then(closeMoveMenu)
+          }
+          onMoveToIndex={index => mutations.moveToIndex(moving, index)}
+          onClose={closeMoveMenu}
+          // A card that changed state is mounted again in another column, so
+          // its Move button is gone. Focus then goes to the board.
+          restoreFocusFallbackRef={drag.boardRef}
+        />
+      )}
       {editor && (
         <Modal
           title={editor.task ? 'Edit task' : 'Create task'}

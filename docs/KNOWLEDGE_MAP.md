@@ -158,7 +158,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 | Part | Owns |
 | --- | --- |
 | `useBoardFilters` | Filters in the URL (`q`, `state`, `assignee`, `priority`), combined with AND |
-| `useTaskMutations` | Create, edit, archive, delete and quick assign, and merging the server's version after a conflict |
+| `useTaskMutations` | Create, edit, move by menu, archive, delete, quick assign, and merging after a conflict |
 | `useBoardDrag` | The whole drag, including saving the move |
 | `FilterBar` | The filter controls; below 1,100 px wide one button opens the rest |
 
@@ -168,9 +168,9 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Dialogs.** `Modal` and `ConfirmDialog` share one stack, and only the topmost reacts to Escape and Tab. Closing returns focus to the trigger, or to a fallback region if the trigger is gone.
 
-**Layout.** From 768 px wide and 480 px tall, the board fills the window and each column scrolls on its own. On phones the page scrolls. Columns share the width between 250 and 400 px from 768 px wide (285 to 400 px on phones), then the board scrolls sideways.
+**Layout.** From 768 px wide and 480 px tall, the board fills the window and each column scrolls on its own. Below that the page scrolls. Columns are 250 to 400 px wide, or at least 285 px below 768 px, and then the board scrolls sideways. **A phone held upright** (`usePhoneLayout`) shows one column at a time: `useStateTabs` follows the sideways scroll, and `MoveMenu` replaces dragging.
 
-**Card dates.** A due date shows the day and short month in the viewer's locale, with the year only when it differs from the current year. The full date stays in the accessible text, which a lane keeps inside its own scroll area. In a 250 px lane the date wraps below the assignee picker instead of squeezing it.
+**Card dates.** A due date shows the day and short month in the viewer's locale, with the year only when it differs from the current year. The full date stays in the accessible text.
 
 **Toasts.** At most five at a time. Errors stay for 8 seconds and are announced immediately. Others stay for 4.
 

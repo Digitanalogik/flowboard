@@ -3,6 +3,7 @@
 A Kanban board for one team, hosted on your own network. NestJS and PostgreSQL 19 behind a React app, started with Docker Compose or Kubernetes.
 
 - Drag cards between and within columns with a mouse, touch or the keyboard
+- On a phone held upright, see one column at a time and move cards with a button
 - Your own columns, colours, assignees, priorities and due dates
 - Filters that live in the URL, so a filtered board can be shared as a link
 - An archive, and permanent deletion with a confirmation

@@ -171,7 +171,14 @@ for (const viewport of [
     // An empty title is refused by the form: the browser blocks the submit, the
     // dialog stays open and nothing is sent. The helper reports whether the
     // field passes the browser's own check, so a refusal is `false`.
-    await page.getByRole('button', { name: 'Add task to To do' }).click();
+    // A phone held upright has one Add button, and it adds to the first state.
+    const phone = viewport.width <= 640;
+    await page
+      .getByRole('button', {
+        name: phone ? 'Add task' : 'Add task to To do',
+        exact: true,
+      })
+      .click();
     const create = page.getByRole('dialog', { name: 'Create task' });
     await expect(create).toBeVisible();
     const title = create.getByLabel(/Title/);

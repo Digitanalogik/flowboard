@@ -210,6 +210,69 @@
   font-weight: 700;
 }
 
+/* A phone held upright: the Move button replaces the handle, and the text gets
+   the handle's place. */
+.without-handle .card-topline {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.without-handle .card-title {
+  font-size: 16px;
+}
+.without-handle .description-preview {
+  margin-left: 0;
+  font-size: 14px;
+}
+.without-handle .card-meta {
+  margin-left: 0;
+}
+.move-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.move-menu,
+.move-menu [role='group'] {
+  display: grid;
+  gap: 10px;
+}
+.move-menu-task,
+.move-menu-order {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.move-menu-task {
+  font-weight: 650;
+}
+.move-menu-order {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.move-menu .button {
+  min-height: 48px;
+  font-size: 15px;
+}
+.move-menu .move-menu-state {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.move-menu .move-menu-steps {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* On a phone the menu rises from the bottom edge, where the thumb is. */
+@media (max-width: 500px), (max-width: 640px) and (orientation: portrait) {
+  .modal-backdrop:has(.move-menu) {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .modal:has(.move-menu) {
+    width: 100%;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .task-card,
   .task-drag-overlay {

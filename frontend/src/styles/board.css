@@ -150,3 +150,129 @@
     padding-right: 14px;
   }
 }
+
+/* A phone held upright, as in `usePhoneLayout`: one state fills the screen and
+   a tab above the board leads to each of the others. The header, the search
+   and the tabs stay in place, and every state scrolls by itself. */
+.state-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+.state-tabs button {
+  flex: 1 0 auto;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 3px 7px 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.state-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.state-tabs button[aria-current] {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+}
+.state-tabs .state-dot {
+  flex: none;
+  box-shadow: none;
+}
+.state-tab-name {
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.add-button {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 15;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 18px;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme='dark'] .add-button {
+  color: #111827;
+}
+@media (max-width: 500px), (max-width: 640px) and (orientation: portrait) {
+  .app-shell:has(.board) {
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .route-content:has(> .board) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .board {
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 0;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .kanban-column {
+    flex: 0 0 100%;
+    max-width: none;
+    min-height: 0;
+    padding: 10px 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  /* The last card scrolls clear of the Add button. */
+  .task-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 88px;
+  }
+  .task-list > * {
+    flex: 0 0 auto;
+  }
+  .board-hits {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-snap-type: none;
+    padding-bottom: 88px;
+  }
+  .board-hits .kanban-column {
+    flex: none;
+  }
+  .board-hits .task-list {
+    flex: none;
+    overflow: visible;
+    padding-bottom: 6px;
+  }
+  .board-hits > .column-empty {
+    margin: 10px 12px;
+  }
+}

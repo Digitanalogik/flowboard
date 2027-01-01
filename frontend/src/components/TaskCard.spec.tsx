@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Task, WorkflowState } from '../types';
 import { avatarTextColor, contrastRatio, TaskCard } from './TaskCard';
@@ -172,5 +172,38 @@ describe('card due dates', () => {
     expect(texts.full).toBe(
       new Date(`${dueDate}T00:00:00`).toLocaleDateString()
     );
+  });
+});
+
+describe('moving a card', () => {
+  afterEach(cleanup);
+
+  const show = (onMove?: () => void) =>
+    render(
+      <TaskCard
+        task={makeTask('#1d4ed8')}
+        assignees={[]}
+        dragDisabled={false}
+        busy={false}
+        onEdit={vi.fn()}
+        onAssign={vi.fn()}
+        onMove={onMove}
+      />
+    );
+
+  it('has a drag handle and no Move button by default', () => {
+    show();
+    expect(
+      screen.getByRole('button', { name: 'Drag Sample task' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Move/ })).toBeNull();
+  });
+
+  it('has a Move button instead of the handle on a phone held upright', () => {
+    const onMove = vi.fn();
+    show(onMove);
+    expect(screen.queryByRole('button', { name: /^Drag/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sample task' }));
+    expect(onMove).toHaveBeenCalledOnce();
   });
 });
