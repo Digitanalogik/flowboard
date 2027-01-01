@@ -1,3 +1,4 @@
+/// <reference path="../types/pg.d.ts" />
 import { Client } from 'pg';
 import type { QueryCallback, QueryResult } from 'pg';
 

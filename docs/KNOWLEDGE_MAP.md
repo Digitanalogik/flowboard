@@ -117,7 +117,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Limits, health and logs**
 
-- Rate limits count per client IP: 300 reads, 120 writes and 30 sign-ins a minute. The two probes are exempt.
+- Rate limits count per client IP: 300 reads, 120 writes and 30 sign-ins a minute. Only live and ready are exempt.
 - `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on their own connection and answer a plain `503` when it is down. The serving pool limits each statement — 2 s connect, 25 s lock, 27 s statement, 27.5 s client, 10 s idle in a transaction; a client timeout drops that connection; migrations keep none. Nginx cuts a request at 30 s.
 - Every response carries `X-Request-Id`. Each request logs one JSON line: method, path, status, duration, actor. Bodies, query strings, cookies and tokens are never logged.
 - On `SIGTERM` the server finishes open requests and closes both database pools.
