@@ -61,11 +61,11 @@
       "minimatch": "11.0.31"
     },
     "jest": {
-      "glob": "14.0.9",
+      "glob": "15.0.21",
       "minimatch": "11.0.31"
     },
     "test-exclude": {
-      "glob": "14.0.9",
+      "glob": "15.0.21",
       "minimatch": "11.0.31"
     },
     "@babel/core": {

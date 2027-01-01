@@ -35,7 +35,9 @@ export default defineConfig({
       : {},
   },
   webServer: {
-    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+    // Vite 8 locks the project folder against a second dev server, so the
+    // tests would not start while `npm run dev` runs in this checkout.
+    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort --bypass-lock`,
     url: baseURL,
     reuseExistingServer: !process.env.CI && !process.env.PLAYWRIGHT_PORT,
   },
