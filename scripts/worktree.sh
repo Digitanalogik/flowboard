@@ -94,7 +94,7 @@ init_repo() {
     HUB_DIR=$GIT_COMMON_DIR
   fi
   [[ -n $HUB_DIR && -d $HUB_DIR ]] || die "could not locate the repository hub"
-  WORKTREES_DIR="$(dirname "$HUB_DIR")/Kanban-worktrees"
+  WORKTREES_DIR="$(dirname "$HUB_DIR")/flowboard-worktrees"
 }
 
 release_lock() {

@@ -1,3 +1,5 @@
+# No fixed `name:` here. A worktree whose slot is not loaded would then share
+# the primary checkout's containers and data, and could rebuild or delete them.
 services:
   database:
     # BL-25: base image pinned by registry digest, not a mutable tag.

@@ -177,7 +177,7 @@ function buildCommands(slug, slot) {
     'git fetch origin',
     'git pull --ff-only origin main',
   ];
-  const enter = `cd "../Kanban-worktrees/${slug}"`;
+  const enter = `cd "../flowboard-worktrees/${slug}"`;
   const load = [
     'slot_env=$(./scripts/worktree.sh env)',
     'eval "$slot_env"',
@@ -185,8 +185,8 @@ function buildCommands(slug, slot) {
   const full = [...start, create, enter, ...load].join(' &&\n');
   const raw = [
     ...start,
-    'mkdir -p ../Kanban-worktrees',
-    `git worktree add --no-track -b "ws/${slug}" "../Kanban-worktrees/${slug}" origin/main`,
+    'mkdir -p ../flowboard-worktrees',
+    `git worktree add --no-track -b "ws/${slug}" "../flowboard-worktrees/${slug}" origin/main`,
     enter,
     `./scripts/worktree.sh init-slot ${slot}`,
     ...load,
@@ -204,7 +204,7 @@ function render() {
   slugInput.setAttribute('aria-invalid', String(!valid && slug.length > 0));
   statusEl.className = error ? 'error' : (valid ? 'ok' : '');
   statusEl.textContent = valid
-    ? `Valid slug. Branch: ws/${slug} · Path: ../Kanban-worktrees/${slug}` : error;
+    ? `Valid slug. Branch: ws/${slug} · Path: ../flowboard-worktrees/${slug}` : error;
 
   const p = portsFor(slot);
   summaryEl.innerHTML = '';

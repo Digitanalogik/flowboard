@@ -14,13 +14,13 @@ The commands themselves are in
 is different in Antigravity.
 
 The sandbox limits commands to the open workspace. These may be blocked: sibling
-folders such as `../Kanban-worktrees/`, `~/.ssh`, `.env`, network access
+folders such as `../flowboard-worktrees/`, `~/.ssh`, `.env`, network access
 (`git fetch`, `git push`, `npm ci`) and Docker.
 
 ## What works
 
 - **Inside a worktree that is already set up:** start with
-  `cd ../Kanban-worktrees/<slug> && ./scripts/worktree.sh with-slot agy`. Editing, `make verify` and unit tests
+  `cd ../flowboard-worktrees/<slug> && ./scripts/worktree.sh with-slot agy`. Editing, `make verify` and unit tests
   then run inside the sandbox.
 - **Parallel research or review:** `invoke_subagent` with
   `Workspace: "share"` or `"branch"` stays inside the sandbox.

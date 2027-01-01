@@ -64,7 +64,7 @@ function writeExecutable(path, lines) {
 }
 
 function worktreePath(fixture, name) {
-  return join(fixture.root, 'Kanban-worktrees', name);
+  return join(fixture.root, 'flowboard-worktrees', name);
 }
 
 function makeFixture(t, { gitDelay = '0' } = {}) {

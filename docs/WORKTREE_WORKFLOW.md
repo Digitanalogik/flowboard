@@ -10,7 +10,7 @@
 ```bash
 git fetch origin && git pull --ff-only origin main
 make ws-new SLUG=bl56-four-columns SLOT=1
-cd ../Kanban-worktrees/bl56-four-columns
+cd ../flowboard-worktrees/bl56-four-columns
 ```
 
 `ws-new` creates `ws/<slug>`, installs packages and runs `make verify`. Start the slug with the item's ID. Then [load the slot](#port-slots).

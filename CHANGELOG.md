@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
+
 ## 1.0.7 — 2027-01-01
 
 Trusted-LAN release for daily use, on top of `1.0.6`: four columns fit a half-width window, the task form is readable on every screen, phone filters stay out of the way, and sign-in, request origins and database waits are hardened. Flowboard still has **no public-internet clearance**: keep deployments on localhost or a firewalled trusted LAN until Wave 4's launch gate (`BL-42` live ingress evidence plus `BL-27` negative-access verification and the human security sign-off on issue #24) passes.
