@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { BrowserRouter, useSearchParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +29,8 @@ vi.mock('./api', async importOriginal => {
   return { ...actual, api: apiMocks };
 });
 
-// Like the real board, the stub keeps its filters in the address.
+// Like the real board, the stub keeps its filters in the address. It also shows
+// the address as the router knows it, which follows the browser's with a delay.
 vi.mock('./pages/Board', () => ({
   Board: function BoardStub() {
     const [params, setParams] = useSearchParams();
@@ -39,6 +41,7 @@ vi.mock('./pages/Board', () => ({
     };
     return (
       <div data-testid="board-stub">
+        <span data-testid="router-search">{params.toString()}</span>
         <button onClick={search}>Search for plan</button>
       </div>
     );
@@ -296,6 +299,9 @@ describe('App session UI (BL-49)', () => {
 
     // The router has to forget the marker too, or the next filter brings it
     // back and a reload repeats the message.
+    await waitFor(() =>
+      expect(screen.getByTestId('router-search')).toBeEmptyDOMElement()
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Search for plan' }));
     expect(window.location.search).toBe('?q=plan');
 

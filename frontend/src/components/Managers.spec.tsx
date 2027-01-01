@@ -166,8 +166,10 @@ describe('AssigneeManager confirmations (BL-16)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Delete assignee',
     });
-    expect(dialog).toHaveTextContent(
-      'Delete Ada? 1 assigned task will become Unassigned.'
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent(
+        'Delete Ada? 1 assigned task will become Unassigned.'
+      )
     );
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -234,7 +236,9 @@ describe('StateManager confirmations (BL-16)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Delete workflow state',
     });
-    expect(dialog).toHaveTextContent('Delete the empty “Empty One” state?');
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Delete the empty “Empty One” state?')
+    );
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(apiMocks.deleteState).not.toHaveBeenCalled();
@@ -503,8 +507,10 @@ describe('AssigneeManager task counts (BL-17)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Delete assignee',
     });
-    expect(dialog).toHaveTextContent(
-      'Delete Ada? 1 assigned task will become Unassigned. 2 archived tasks will also become Unassigned.'
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent(
+        'Delete Ada? 1 assigned task will become Unassigned. 2 archived tasks will also become Unassigned.'
+      )
     );
   });
 
@@ -517,7 +523,9 @@ describe('AssigneeManager task counts (BL-17)', () => {
     let dialog = await screen.findByRole('alertdialog', {
       name: 'Delete assignee',
     });
-    expect(dialog).toHaveTextContent('Task counts are still loading');
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Task counts are still loading')
+    );
     expect(dialog).not.toHaveTextContent('0 assigned');
     unmount();
 
@@ -529,7 +537,9 @@ describe('AssigneeManager task counts (BL-17)', () => {
     dialog = await screen.findByRole('alertdialog', {
       name: 'Delete assignee',
     });
-    expect(dialog).toHaveTextContent('Task counts could not be loaded');
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Task counts could not be loaded')
+    );
     expect(dialog).not.toHaveTextContent('0 assigned');
   });
 
