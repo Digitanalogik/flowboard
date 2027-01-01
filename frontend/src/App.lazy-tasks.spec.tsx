@@ -10,7 +10,7 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import type { Assignee, SessionInfo, WorkflowState } from './types';
+import type { Assignee, SessionInfo, Task, WorkflowState } from './types';
 
 const apiMocks = vi.hoisted(() => ({
   session: vi.fn(),
@@ -20,6 +20,13 @@ const apiMocks = vi.hoisted(() => ({
   tasks: vi.fn(),
   states: vi.fn(),
   assignees: vi.fn(),
+  deleteState: vi.fn(),
+  deleteAssignee: vi.fn(),
+  updateState: vi.fn(),
+  updateAssignee: vi.fn(),
+  createState: vi.fn(),
+  createAssignee: vi.fn(),
+  reorderStates: vi.fn(),
 }));
 
 vi.mock('./api', async importOriginal => {
@@ -61,12 +68,43 @@ const todo: WorkflowState = {
   ...stamp,
 };
 
+const emptyOne: WorkflowState = {
+  id: 'e1',
+  name: 'Empty One',
+  color: '#f59e0b',
+  position: 1,
+  isCompletionState: false,
+  ...stamp,
+};
+
 const ada: Assignee = {
   id: 'p1',
   name: 'Ada',
   avatarColor: '#6366f1',
   ...stamp,
 };
+
+function taskFixture(
+  id: string,
+  state: WorkflowState,
+  archivedAt: string | null = null
+): Task {
+  return {
+    id,
+    title: `Task ${id}`,
+    description: '',
+    stateId: state.id,
+    state,
+    assigneeId: ada.id,
+    assignee: ada,
+    priority: 'MEDIUM',
+    dueDate: null,
+    position: 0,
+    version: 1,
+    archivedAt,
+    ...stamp,
+  };
+}
 
 function makeClient() {
   return new QueryClient({
@@ -93,8 +131,10 @@ describe('App lazy task loading (BL-17, AUD-23)', () => {
     apiMocks.session.mockResolvedValue(trustedLanSession);
     apiMocks.logout.mockResolvedValue(undefined);
     apiMocks.tasks.mockResolvedValue([]);
-    apiMocks.states.mockResolvedValue([todo]);
+    apiMocks.states.mockResolvedValue([todo, emptyOne]);
     apiMocks.assignees.mockResolvedValue([ada]);
+    apiMocks.deleteState.mockResolvedValue(undefined);
+    apiMocks.deleteAssignee.mockResolvedValue(undefined);
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
       value: () => ({
@@ -159,5 +199,126 @@ describe('App lazy task loading (BL-17, AUD-23)', () => {
     });
     expect(dialog).toHaveTextContent('Task counts could not be loaded');
     expect(dialog).not.toHaveTextContent('0 assigned');
+  });
+
+  it('counts a task archived by another client instead of calling the column empty', async () => {
+    let active = [taskFixture('t1', emptyOne)];
+    let archived: Task[] = [];
+    apiMocks.tasks.mockImplementation(async (isArchived: boolean) =>
+      isArchived ? archived : active
+    );
+    const client = makeClient();
+    renderApp(client, '/board');
+    await screen.findByTestId('board-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow' }));
+    await screen.findByLabelText('Name for Empty One');
+    await waitFor(() =>
+      expect(apiMocks.tasks.mock.calls.some(call => call[0] === true)).toBe(
+        true
+      )
+    );
+
+    // Another client archives the task; only the active list is polled.
+    active = [];
+    archived = [taskFixture('t1', emptyOne, '2026-10-02T00:00:00Z')];
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['tasks', false] });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent(
+      'Move 1 archived task(s) before deleting “Empty One”'
+    );
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Delete workflow state' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('never calls a state empty when only the archived list fails', async () => {
+    apiMocks.tasks.mockImplementation(async (isArchived: boolean) => {
+      if (isArchived) throw new Error('Request failed (503)');
+      return [];
+    });
+    renderApp(makeClient(), '/board');
+    await screen.findByTestId('board-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow' }));
+    await screen.findByLabelText('Name for Empty One');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent('Task counts could not be loaded');
+    expect(box).not.toHaveTextContent('Delete the empty');
+  });
+
+  it('never calls a state empty when only the active list fails', async () => {
+    apiMocks.tasks.mockImplementation(async (isArchived: boolean) => {
+      if (!isArchived) throw new Error('Request failed (503)');
+      return [];
+    });
+    renderApp(makeClient(), '/board');
+    await screen.findByTestId('board-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow' }));
+    await screen.findByLabelText('Name for Empty One');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent('Task counts could not be loaded');
+    expect(box).not.toHaveTextContent('Delete the empty');
+  });
+
+  it('counts an archived task in the assignee warning after another client archives it', async () => {
+    let active = [taskFixture('t1', emptyOne)];
+    let archived: Task[] = [];
+    apiMocks.tasks.mockImplementation(async (isArchived: boolean) =>
+      isArchived ? archived : active
+    );
+    const client = makeClient();
+    renderApp(client, '/board');
+    await screen.findByTestId('board-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'Assignees' }));
+    await screen.findByLabelText('Name for Ada');
+    await waitFor(() =>
+      expect(apiMocks.tasks.mock.calls.some(call => call[0] === true)).toBe(
+        true
+      )
+    );
+
+    active = [];
+    archived = [taskFixture('t1', emptyOne, '2026-10-02T00:00:00Z')];
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['tasks', false] });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Delete assignee',
+    });
+    expect(dialog).toHaveTextContent(
+      '1 archived task will also become Unassigned.'
+    );
+    expect(dialog).not.toHaveTextContent('No archived tasks');
+  });
+
+  it('does not query task lists after a signed-out session settles', async () => {
+    apiMocks.session.mockResolvedValue({
+      authenticated: false,
+      mode: 'enforced',
+      principal: null,
+    });
+    const client = makeClient();
+    renderApp(client, '/board');
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Flowboard' })
+    ).toBeInTheDocument();
+    const initialCalls = apiMocks.tasks.mock.calls.length;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['tasks'] });
+    });
+    expect(apiMocks.tasks).toHaveBeenCalledTimes(initialCalls);
   });
 });

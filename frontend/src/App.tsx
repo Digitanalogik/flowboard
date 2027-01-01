@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -24,11 +24,12 @@ import {
   AssigneeManager,
   StateManager,
   combineTaskCounts,
+  type TaskCounts,
 } from './components/Managers';
 import { ToastProvider, useToasts } from './components/Toast';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
-import type { SessionInfo } from './types';
+import type { SessionInfo, Task } from './types';
 
 type Theme = 'light' | 'dark';
 
@@ -119,6 +120,31 @@ function AppContent() {
     active: activeTasksQuery,
     archived: archivedTasksQuery,
   });
+  // A deletion warning must not trust these cached lists: only the active list
+  // is polled (by `pages/Board.tsx`), so a task archived or restored by another
+  // client would otherwise drop out of both counts. Opening a warning therefore
+  // refetches both lists and reports a failed or pending list as its own state
+  // instead of reading it as zero tasks.
+  const refreshTaskCounts = useCallback(async (): Promise<TaskCounts> => {
+    try {
+      await queryClient.refetchQueries({ queryKey: ['tasks'] });
+    } catch {
+      // `refetchQueries` swallows refetch errors by default; the query states
+      // read below report the failure.
+    }
+    const source = (queryKey: readonly unknown[]) => {
+      const state = queryClient.getQueryState<Task[]>(queryKey);
+      return {
+        data: state?.data,
+        isPending: !state || state.status === 'pending',
+        isError: state?.status === 'error',
+      };
+    };
+    return combineTaskCounts({
+      active: source(['tasks', false]),
+      archived: source(['tasks', true]),
+    });
+  }, [queryClient]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -284,12 +310,20 @@ function AppContent() {
       </div>
       {manager === 'assignees' && (
         <Modal title="Manage assignees" onClose={() => setManager(null)} wide>
-          <AssigneeManager taskCounts={taskCounts} notify={notify} />
+          <AssigneeManager
+            taskCounts={taskCounts}
+            refreshTaskCounts={refreshTaskCounts}
+            notify={notify}
+          />
         </Modal>
       )}
       {manager === 'states' && (
         <Modal title="Manage workflow" onClose={() => setManager(null)} wide>
-          <StateManager taskCounts={taskCounts} notify={notify} />
+          <StateManager
+            taskCounts={taskCounts}
+            refreshTaskCounts={refreshTaskCounts}
+            notify={notify}
+          />
         </Modal>
       )}
     </div>
