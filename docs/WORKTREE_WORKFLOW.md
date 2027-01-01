@@ -1,10 +1,10 @@
 # Workflow
 
-How a change gets from the backlog to `main`. It is the same for people and AI agents. Anyone must be able to continue the work from the branch and its PR or issue alone.
+Keep enough context in the branch and its PR or issue for someone else to take over.
 
 ## 1. Claim
 
-1. Run `make check-roadmap`. Take an item only from **Ready now**, and the items of the next release first. The other lines wait on the maintainer, on another item, or on being split.
+1. Run `make check-roadmap`. Choose from **Ready now**, starting with the next release.
 2. Check that no open issue, PR or worktree (`make ws-list`) already covers it.
 3. Record the claim in a [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md): the item, who does it, who reviews it, and the port slot.
 4. Create the worktree from the clean primary checkout:
@@ -17,7 +17,7 @@ cd ../Kanban-worktrees/bl56-four-columns
 
 `ws-new` creates `ws/<slug>`, installs packages and runs `make verify`. Start the slug with the item's ID. Then [load the slot](#port-slots).
 
-There are four slots, and a review checkout takes one too. Start with two writers and one reviewer, and keep the fourth for fixes or a second review.
+Of four slots, use two for writers, one for review and one for fixes or a second review.
 
 ### Who does what
 
@@ -84,7 +84,7 @@ After a merge, rebase the other open branches. `make ws-list` shows which ones c
 
 ## Port slots
 
-Slots change host ports only. Inside the containers the ports stay the same.
+Slots change only the host ports.
 
 | Slot | Frontend and Playwright | Backend | Database |
 | --- | --- | --- | --- |
@@ -94,18 +94,17 @@ Slots change host ports only. Inside the containers the ports stay the same.
 | 3 | `3300` | `8380` | `5732` |
 | 4 | `3400` | `8480` | `5832` |
 
-Load the slot in every new shell and after switching worktrees. If this fails, stop before running any Compose command.
+Only linked worktrees have a slot. Load it in each new shell and after switching worktrees. On error, stop before running Compose.
 
 ```bash
 unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT
 unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS
-slot_env=$(./scripts/worktree.sh env) && eval "$slot_env" &&
-  : "${WORKTREE_SLOT:?}" "${COMPOSE_PROJECT_NAME:?}" "${IMAGE_TAG:?}" \
-    "${FRONTEND_PORT:?}" "${PLAYWRIGHT_PORT:?}" "${BACKEND_PORT:?}" \
-    "${DB_EXPOSE_PORT:?}" "${CORS_ORIGINS:?}"
+slot_env=$(./scripts/worktree.sh env) && eval "$slot_env"
 ```
 
-For disposable tests, use the [guarded commands](KNOWLEDGE_MAP.md#integration-tests).
+If `.worktree.env` is missing or stale after a rename, check the original reservation and `make ws-list`. Confirm the old stack is stopped. Move a stale file outside the repo. Never copy another worktree's file. From the worktree root run `./scripts/worktree.sh init-slot 2` (use your free slot), then reload. The helper locks the reservation and refuses overwrites.
+
+Use `./scripts/worktree.sh with-slot agy` to launch a single command. The [test commands](KNOWLEDGE_MAP.md#integration-tests) delete the slot's database.
 
 `tools/worktree-command-generator.html` generates setup commands offline.
 

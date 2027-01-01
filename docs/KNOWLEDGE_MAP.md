@@ -207,29 +207,18 @@ No test drives a browser against the real backend.
 
 The suite creates its own `flowboard_it_*` database, migrates it, and drops it at the end. It refuses any other name. It needs a role that may create databases, so it uses the admin role rather than the application role.
 
-Run each block from the root of a disposable worktree. Both blocks clear inherited [slot settings](WORKTREE_WORKFLOW.md#port-slots) and check the new ones before calling Compose. Keep the assignment separate from `eval`. Otherwise a failed load can look successful and `down --volumes` can delete another worktree's data.
+Run each block from a linked worktree with a [valid slot](WORKTREE_WORKFLOW.md#port-slots). **Both blocks delete the entire Compose database for that slot on success**, including any data already there. Only run them if you can discard it all. On failure, inspect the stack before retrying. `with-slot` checks all eight settings before starting a fresh shell. A missing or older helper stops the command.
 
 ```bash
-(
-  set -eu
-  unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT
-  unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS
-  slot_env=$(./scripts/worktree.sh env) || exit 1
-  eval "$slot_env"
-  : "${WORKTREE_SLOT:?}" "${FRONTEND_PORT:?}" "${PLAYWRIGHT_PORT:?}"
-  : "${BACKEND_PORT:?}" "${DB_EXPOSE_PORT:?}" "${CORS_ORIGINS:?}"
-  case "$COMPOSE_PROJECT_NAME" in flowboard-*-slot[1-4]) ;; *)
-    echo "refusing: '$COMPOSE_PROJECT_NAME' is not a slot project" >&2; exit 1 ;; esac
-  case "$IMAGE_TAG" in dev-?*) ;; *)
-    echo "refusing: '$IMAGE_TAG' is not a dev-* tag" >&2; exit 1 ;; esac
+./scripts/worktree.sh with-slot bash -eu -c '
   export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
-  docker compose --env-file .env.example config --quiet
-  docker compose --env-file .env.example up -d --wait database
+  docker compose --env-file .env.example config --quiet || exit 1
+  docker compose --env-file .env.example up -d --wait database || exit 1
   (cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT="$DB_EXPOSE_PORT" \
     INTEGRATION_DB_USER=flowboard_admin INTEGRATION_DB_PASSWORD="$DB_ADMIN_PASSWORD" \
-    INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration)
+    INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration) || exit 1
   docker compose --env-file .env.example down --volumes
-)
+'
 ```
 
 ### Container check
@@ -237,24 +226,13 @@ Run each block from the root of a disposable worktree. Both blocks clear inherit
 Builds both images and runs the smoke test through Nginx. `dev-*` image tags from the slot keep release images safe.
 
 ```bash
-(
-  set -eu
-  unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT
-  unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS
-  slot_env=$(./scripts/worktree.sh env) || exit 1
-  eval "$slot_env"
-  : "${WORKTREE_SLOT:?}" "${FRONTEND_PORT:?}" "${PLAYWRIGHT_PORT:?}"
-  : "${BACKEND_PORT:?}" "${DB_EXPOSE_PORT:?}" "${CORS_ORIGINS:?}"
-  case "$COMPOSE_PROJECT_NAME" in flowboard-*-slot[1-4]) ;; *)
-    echo "refusing: '$COMPOSE_PROJECT_NAME' is not a slot project" >&2; exit 1 ;; esac
-  case "$IMAGE_TAG" in dev-?*) ;; *)
-    echo "refusing: '$IMAGE_TAG' is not a dev-* tag" >&2; exit 1 ;; esac
+./scripts/worktree.sh with-slot bash -eu -c '
   export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
-  docker compose --env-file .env.example config --quiet
-  docker compose --env-file .env.example up --build -d --wait --wait-timeout 240
-  ./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
+  docker compose --env-file .env.example config --quiet || exit 1
+  docker compose --env-file .env.example up --build -d --wait --wait-timeout 240 || exit 1
+  ./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS" || exit 1
   docker compose --env-file .env.example down --volumes
-)
+'
 ```
 
 ## Prepared but not built

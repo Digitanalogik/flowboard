@@ -8,11 +8,13 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const helperPath = fileURLToPath(new URL('./worktree.sh', import.meta.url));
@@ -91,6 +93,8 @@ function makeFixture(t, { gitDelay = '0' } = {}) {
   runOk(realGit, ['init', '--bare', remote], { env });
   runOk(realGit, ['init', '-b', 'main', hub], { env });
   writeFileSync(join(hub, '.gitignore'), '.env\n.worktree.env\n');
+  mkdirSync(join(hub, 'scripts'));
+  copyFileSync(helperPath, join(hub, 'scripts/worktree.sh'));
   writeFileSync(join(hub, '.env.example'), 'FIXTURE=value\n');
   git(hub, ['add', '.'], env);
   git(
@@ -486,9 +490,8 @@ test('list reports conflicts from uncommitted work without staging it', t => {
 test('make hooks blocks a conflicting push but not tags or deletions', t => {
   const fixture = makeFixture(t);
   const dir = createFeature(fixture, 'hooked', 1);
-  for (const sub of ['.githooks', 'scripts']) mkdirSync(join(dir, sub));
+  mkdirSync(join(dir, '.githooks'));
   copyFileSync(hookPath, join(dir, '.githooks/pre-push'));
-  copyFileSync(helperPath, join(dir, 'scripts/worktree.sh'));
   copyFileSync(makefilePath, join(dir, 'Makefile'));
   commitFile(fixture, dir, 'shared.txt', 'branch\n');
   runOk('make', ['hooks'], { cwd: dir, env: fixture.env });
@@ -528,4 +531,230 @@ test('make hooks keeps a hooksPath the user configured', t => {
     git(fixture.hub, ['config', '--get', 'core.hooksPath'], fixture.env),
     'mine'
   );
+});
+
+test('env validates every field before exporting anything and rm uses the same checks', t => {
+  const fixture = makeFixture(t);
+  const dir = createFeature(fixture, 'alpha', 1);
+  const review = createReview(fixture, 'alpha', 2);
+  const file = join(dir, '.worktree.env');
+  const contents = readFileSync(file, 'utf8');
+  const fields = contents.trim().split('\n');
+  const load = cwd => runHelper(fixture, ['env'], { cwd });
+  assert.match(load(review).stdout, /flowboard-review-alpha-slot2/);
+  assert.equal(load(dir).status, 0);
+  assert.equal(fields.length, 8);
+  const invalid = [
+    '',
+    readFileSync(join(review, '.worktree.env'), 'utf8'),
+    contents + 'EXTRA=unknown\n',
+    contents + 'export COMPOSE_PROJECT_NAME=flowboard-other-slot2\n',
+  ];
+  for (const line of fields) {
+    const key = line.split('=')[0];
+    invalid.push(
+      contents.replace(line, ''),
+      contents.replace(line, key + '='),
+      contents.replace(line, key + '=wrong'),
+      contents + line + '\n'
+    );
+  }
+  for (const bad of invalid) {
+    writeFileSync(file, bad);
+    const result = load(dir);
+    assert.notEqual(result.status, 0, bad);
+    assert.equal(result.stdout, '');
+  }
+  const log = join(fixture.root, 'docker.log');
+  const result = runHelper(fixture, ['rm', 'alpha'], {
+    env: { DOCKER_STUB_LOG: log },
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(existsSync(log), false);
+  assert.ok(existsSync(dir));
+  rmSync(file);
+  const missing = runHelper(fixture, ['rm', 'alpha'], {
+    env: { DOCKER_STUB_LOG: log },
+  });
+  assert.notEqual(missing.status, 0);
+  assert.equal(existsSync(log), false);
+  assert.ok(existsSync(dir));
+  const linkTarget = join(fixture.root, 'outside');
+  writeFileSync(linkTarget, contents);
+  symlinkSync(linkTarget, file);
+  assert.notEqual(load(dir).status, 0);
+  assert.notEqual(
+    runHelper(fixture, ['init-slot', '3'], { cwd: dir }).status,
+    0
+  );
+  assert.equal(readFileSync(linkTarget, 'utf8'), contents);
+});
+
+test('init-slot recovers only a missing file in a linked worktree with a free slot', t => {
+  const fixture = makeFixture(t);
+  const busy = createFeature(fixture, 'busy', 1);
+  const cwd = createReview(fixture, 'restore', 2);
+  const file = join(cwd, '.worktree.env');
+  const original = readFileSync(file, 'utf8');
+  const init = (slot, dir = cwd) =>
+    runHelper(fixture, ['init-slot', slot], { cwd: dir });
+  assert.notEqual(init('3', fixture.hub).status, 0);
+  assert.notEqual(init('3').status, 0);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  rmSync(file);
+  assert.notEqual(init('1').status, 0);
+  assert.notEqual(init('5').status, 0);
+  assert.equal(existsSync(file), false);
+  const restored = init('2');
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  assert.equal(runHelper(fixture, ['env'], { cwd }).status, 0);
+  // Even a manually adjusted name cannot take over an occupied port range.
+  const conflict = readFileSync(join(busy, '.worktree.env'), 'utf8').replaceAll(
+    'busy',
+    'review-restore'
+  );
+  writeFileSync(file, conflict);
+  const duplicate = runHelper(fixture, ['env'], { cwd });
+  assert.notEqual(duplicate.status, 0);
+  assert.match(duplicate.stderr, /also reserved/);
+});
+
+test('the printed new command never starts agy after a failed slot load', t => {
+  const fixture = makeFixture(t);
+  const created = runHelper(fixture, [
+    'new',
+    'demo',
+    '--slot',
+    '3',
+    '--no-verify',
+  ]);
+  assert.equal(created.status, 0, created.stderr);
+  const next = created.stdout.match(/^Next: (.*)$/m)?.[1];
+  assert.ok(next);
+  writeExecutable(
+    join(fixture.root, 'bin/agy'),
+    '#!/bin/sh\necho "agy $COMPOSE_PROJECT_NAME"\n'
+  );
+  const start = () =>
+    run(realBash, ['-c', next], {
+      cwd: fixture.hub,
+      env: fixture.helperEnv({ COMPOSE_PROJECT_NAME: 'flowboard-other-slot2' }),
+    });
+  assert.equal(start().stdout.trim(), 'agy flowboard-demo-slot3');
+  rmSync(join(worktreePath(fixture, 'demo'), '.worktree.env'));
+  const failed = start();
+  assert.notEqual(failed.status, 0);
+  assert.equal(failed.stdout, '');
+});
+
+test('both generated scripts reserve the requested slot and load it in the shell', t => {
+  const html = readFileSync(
+    new URL('../tools/worktree-command-generator.html', import.meta.url),
+    'utf8'
+  );
+  const functions = html.slice(
+    html.indexOf('function buildCommands('),
+    html.indexOf('function render(')
+  );
+  const { raw, full } = runInNewContext(
+    functions + "\nbuildCommands('example', '3')"
+  );
+  for (const script of [raw, full]) {
+    const fixture = makeFixture(t);
+    writeExecutable(join(fixture.root, 'bin/make'), [
+      '#!/bin/sh',
+      'if [ "$1" = ws-new ]; then',
+      '  exec ./scripts/worktree.sh new "${2#SLUG=}" --slot "${3#SLOT=}"',
+      'fi',
+      'exit 0',
+    ]);
+    const output = runOk(
+      realBash,
+      ['-c', script + ' && echo "$COMPOSE_PROJECT_NAME $DB_EXPOSE_PORT"'],
+      { cwd: fixture.hub, env: fixture.helperEnv() }
+    );
+    assert.match(output, /flowboard-example-slot3 5732$/);
+    const cwd = worktreePath(fixture, 'example');
+    const loaded = runHelper(fixture, ['env'], { cwd });
+    assert.equal(loaded.status, 0, loaded.stderr);
+    assert.match(loaded.stdout, /flowboard-example-slot3/);
+  }
+});
+
+test('documented Compose checks stop on stale settings and on failures even inside if or &&', t => {
+  const fixture = makeFixture(t);
+  const cwd = createFeature(fixture, 'checks', 2);
+  const docs = readFileSync(
+    new URL('../docs/KNOWLEDGE_MAP.md', import.meta.url),
+    'utf8'
+  );
+  const blocks = [...docs.matchAll(/^```bash\n([\s\S]*?)\n```/gm)]
+    .map(m => m[1])
+    .filter(b => b.includes('down --volumes'));
+  assert.equal(blocks.length, 2);
+  const log = join(fixture.root, 'calls');
+  const file = join(cwd, '.worktree.env');
+  const valid = readFileSync(file, 'utf8');
+  mkdirSync(join(cwd, 'backend'));
+  mkdirSync(join(cwd, 'kubernetes/scripts'), { recursive: true });
+  for (const [path, action] of [
+    [join(fixture.root, 'bin/docker'), '$4'],
+    [join(fixture.root, 'bin/npm'), 'test'],
+    [join(cwd, 'kubernetes/scripts/smoke-test.sh'), 'test'],
+  ]) {
+    writeExecutable(path, [
+      '#!/bin/sh',
+      'step=' + action,
+      'echo "$step $COMPOSE_PROJECT_NAME" >> "$LOG"',
+      'if [ "$FAIL" = "$step" ]; then exit 23; fi',
+      'exit 0',
+    ]);
+  }
+  for (const block of blocks) {
+    const execute = (code, fail = '') => {
+      writeFileSync(log, '');
+      const result = run(realBash, ['-c', code], {
+        cwd,
+        env: fixture.helperEnv({
+          LOG: log,
+          FAIL: fail,
+          COMPOSE_PROJECT_NAME: 'flowboard-other-slot1',
+          IMAGE_TAG: 'dev-other-slot1',
+        }),
+      });
+      return { status: result.status, calls: readFileSync(log, 'utf8') };
+    };
+    rmSync(file);
+    const missing = execute(block);
+    assert.notEqual(missing.status, 0);
+    assert.equal(missing.calls, '');
+    writeFileSync(file, valid.replaceAll('checks', 'other'));
+    const copied = execute(block);
+    assert.notEqual(copied.status, 0);
+    assert.equal(copied.calls, '');
+    writeFileSync(file, valid);
+    const ok = execute(block);
+    assert.equal(ok.status, 0);
+    assert.equal(
+      ok.calls,
+      ['config', 'up', 'test', 'down']
+        .map(step => step + ' flowboard-checks-slot2\n')
+        .join('')
+    );
+    for (const code of [
+      block,
+      block + ' && echo OK',
+      'if ' + block + '; then exit 0; else exit 1; fi',
+    ]) {
+      for (const fail of ['config', 'up', 'test', 'down']) {
+        const result = execute(code, fail);
+        assert.notEqual(result.status, 0, fail);
+        assert.ok(
+          result.calls.endsWith(fail + ' flowboard-checks-slot2\n'),
+          result.calls
+        );
+      }
+    }
+  }
 });

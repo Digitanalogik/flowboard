@@ -16,8 +16,7 @@ PRINT_PATH=0
 WT_PATHS=()
 WT_BRANCHES=()
 WT_HEADS=()
-SLOT_COMPOSE_PROJECT=
-SLOT_IMAGE_TAG=
+SLOT_SETTINGS=()
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -34,6 +33,8 @@ usage() {
     "" \
     "  new <slug> [--slot <1-4>] [--no-verify] [--print-path]" \
     "  review <slug> <sha> [--slot <1-4>] [--no-verify]" \
+    "  init-slot <1-4> (reserve a free slot for a missing .worktree.env)" \
+    "  with-slot <command> [args...] (run with validated slot settings)" \
     "  env" \
     "  list" \
     "  merge-check [<commit>]" \
@@ -182,8 +183,9 @@ read_slot() {
 }
 
 slot_in_use() {
-  local wanted=$1 path slot=''
+  local wanted=$1 except=${2:-} path slot=''
   for path in "${WT_PATHS[@]}"; do
+    [[ $path == "$except" ]] && continue
     slot=$(read_slot "$path/.worktree.env" || true)
     if [[ $slot == "$wanted" ]]; then
       return 0
@@ -221,59 +223,68 @@ count_feature_worktrees() {
   done
 }
 
-set_slot_names() {
-  local slug=$1 slot=$2 kind=$3
-  if [[ $kind == review ]]; then
-    SLOT_COMPOSE_PROJECT="flowboard-review-$slug-slot$slot"
-    SLOT_IMAGE_TAG="dev-review-$slug-slot$slot"
-  else
-    SLOT_COMPOSE_PROJECT="flowboard-$slug-slot$slot"
-    SLOT_IMAGE_TAG="dev-$slug-slot$slot"
-  fi
+# Only generated values are exported. The directory includes the review-
+# prefix for detached reviews, independent of the current branch.
+set_slot_settings() {
+  local dir=$1 slot=$2 name=${1##*/}
+  [[ $dir != "$HUB_DIR" && $dir == "$WORKTREES_DIR/$name" ]] ||
+    die "run this in a linked worktree under $WORKTREES_DIR"
+  validate_slug "${name#review-}"
+  validate_slot "$slot"
+  SLOT_SETTINGS=(
+    "WORKTREE_SLOT=$slot"
+    "COMPOSE_PROJECT_NAME=flowboard-$name-slot$slot"
+    "IMAGE_TAG=dev-$name-slot$slot"
+    "FRONTEND_PORT=127.0.0.1:3${slot}00"
+    "PLAYWRIGHT_PORT=3${slot}00"
+    "BACKEND_PORT=8${slot}80"
+    "DB_EXPOSE_PORT=$((5432 + slot * 100))"
+    "CORS_ORIGINS=http://localhost:3${slot}00"
+  )
 }
 
 write_slot_env() {
-  local dir=$1 slug=$2 slot=$3 kind=$4
-  # Keep primary PostgreSQL 5432 reserved; allocated slots use 5532..5832.
-  local db_expose_port=$((5432 + slot * 100))
-  set_slot_names "$slug" "$slot" "$kind"
+  local file=$1/.worktree.env
+  set_slot_settings "$1" "$2"
+  [[ ! -e $file && ! -L $file ]] || die "refusing to overwrite $file"
   (
     umask 077
-    {
-      printf 'WORKTREE_SLOT=%s\n' "$slot"
-      printf 'COMPOSE_PROJECT_NAME=%s\n' "$SLOT_COMPOSE_PROJECT"
-      printf 'IMAGE_TAG=%s\n' "$SLOT_IMAGE_TAG"
-      printf 'FRONTEND_PORT=127.0.0.1:3%s00\n' "$slot"
-      printf 'PLAYWRIGHT_PORT=3%s00\n' "$slot"
-      printf 'BACKEND_PORT=8%s80\n' "$slot"
-      printf 'DB_EXPOSE_PORT=%s\n' "$db_expose_port"
-      printf 'CORS_ORIGINS=http://localhost:3%s00\n' "$slot"
-    } > "$dir/.worktree.env"
+    set -C
+    printf '%s\n' "${SLOT_SETTINGS[@]}" > "$file"
   )
-  chmod 600 "$dir/.worktree.env"
 }
 
-export_slot_env() {
-  local slug=$1 slot=$2 kind=$3
-  local db_expose_port=$((5432 + slot * 100))
-  set_slot_names "$slug" "$slot" "$kind"
-  export WORKTREE_SLOT="$slot"
-  export COMPOSE_PROJECT_NAME="$SLOT_COMPOSE_PROJECT"
-  export IMAGE_TAG="$SLOT_IMAGE_TAG"
-  export FRONTEND_PORT="127.0.0.1:3${slot}00"
-  export PLAYWRIGHT_PORT="3${slot}00"
-  export BACKEND_PORT="8${slot}80"
-  export DB_EXPOSE_PORT="$db_expose_port"
-  export CORS_ORIGINS="http://localhost:3${slot}00"
+validate_slot_file() {
+  local file=$1/.worktree.env slot line='' actual expected
+  [[ -f $file && ! -L $file ]] ||
+    die "missing or unsafe $file (see docs/WORKTREE_WORKFLOW.md#port-slots)"
+  slot=$(read_slot "$file") || die "invalid WORKTREE_SLOT in $file"
+  set_slot_settings "$1" "$slot"
+  # Compare the complete lists, preserving duplicates. A first-match lookup
+  # alone would miss a second assignment overriding an earlier one.
+  expected=$(printf '%s\n' "${SLOT_SETTINGS[@]}" | LC_ALL=C sort)
+  actual=$(
+    while IFS= read -r line || [[ -n $line ]]; do
+      line=${line%$'\r'}
+      [[ -z $line || $line == \#* ]] && continue
+      printf '%s\n' "${line#export }"
+    done < "$file" | LC_ALL=C sort
+  )
+  [[ $actual == "$expected" ]] ||
+    die "$file does not match the worktree and slot $slot (see docs/WORKTREE_WORKFLOW.md#port-slots)"
+  load_worktrees
+  if slot_in_use "$slot" "$1"; then
+    die "slot $slot is also reserved by another worktree"
+  fi
 }
 
 bootstrap_worktree() {
-  local dir=$1 slug=$2 slot=$3 kind=$4 no_verify=$5
+  local dir=$1 slot=$2 no_verify=$3
   (
     cd "$dir"
     test -e .env || install -m 600 .env.example .env
-    write_slot_env "$dir" "$slug" "$slot" "$kind"
-    export_slot_env "$slug" "$slot" "$kind"
+    write_slot_env "$dir" "$slot"
+    export "${SLOT_SETTINGS[@]}"
     make install
     if [[ $no_verify == 0 ]]; then
       make verify
@@ -304,7 +315,7 @@ print_new_result() {
     printf '%s\n' "$dir" >&3
   else
     printf 'Created %s\n' "$dir"
-    printf 'Next: cd "%s" && eval "$(./scripts/worktree.sh env)" && agy\n' "$dir"
+    printf 'Next: cd %q && ./scripts/worktree.sh with-slot agy\n' "$dir"
   fi
 }
 
@@ -359,7 +370,7 @@ cmd_new() {
   maybe_fast_forward_hub
   mkdir -p "$WORKTREES_DIR"
   git -C "$HUB_DIR" worktree add --no-track -b "ws/$slug" "$new_dir" origin/main
-  bootstrap_worktree "$new_dir" "$slug" "$SLOT" feature "$no_verify"
+  bootstrap_worktree "$new_dir" "$SLOT" "$no_verify"
   print_new_result "$new_dir"
 }
 
@@ -401,65 +412,33 @@ cmd_review() {
   fi
   mkdir -p "$WORKTREES_DIR"
   git -C "$HUB_DIR" worktree add --detach "$review_dir" "$sha"
-  bootstrap_worktree "$review_dir" "$slug" "$SLOT" review "$no_verify"
+  bootstrap_worktree "$review_dir" "$SLOT" "$no_verify"
   printf 'Created review worktree %s\n' "$review_dir"
+}
+
+cmd_init_slot() {
+  (($# == 1)) || die "init-slot requires a slot from 1 to 4"
+  init_repo
+  acquire_lock
+  load_worktrees
+  validate_slot "$1"
+  select_slot "$1"
+  write_slot_env "$CURRENT_ROOT" "$SLOT"
+}
+
+cmd_with_slot() {
+  (($# > 0)) || die "with-slot requires a command"
+  init_repo
+  validate_slot_file "$CURRENT_ROOT"
+  export "${SLOT_SETTINGS[@]}"
+  exec "$@"
 }
 
 cmd_env() {
   (($# == 0)) || die "env takes no arguments"
-  local root file line='' key value escaped unsupported=0
-  if ! root=$(git rev-parse --show-toplevel 2>/dev/null); then
-    die "run env from inside a Git worktree"
-  fi
-  file="$root/.worktree.env"
-  [[ -f $file ]] || die "missing $file"
-  local -a output=()
-  while IFS= read -r line || [[ -n $line ]]; do
-    line=${line%$'\r'}
-    [[ -z $line || $line == \#* ]] && continue
-    line=${line#export }
-    [[ $line == *=* ]] || {
-      unsupported=1
-      continue
-    }
-    key=${line%%=*}
-    value=${line#*=}
-    case $key in
-      WORKTREE_SLOT|COMPOSE_PROJECT_NAME|IMAGE_TAG|FRONTEND_PORT|PLAYWRIGHT_PORT|BACKEND_PORT|DB_EXPOSE_PORT|CORS_ORIGINS)
-        ;;
-      *)
-        unsupported=1
-        continue
-        ;;
-    esac
-    escaped=${value//\'/\'\\\'\'}
-    output+=("export $key='$escaped'")
-  done < "$file"
-  if ((unsupported)); then
-    warn "ignored unsupported entries in .worktree.env"
-  fi
-  ((${#output[@]} > 0)) || die "no supported slot exports found in $file"
-  printf '%s\n' "${output[@]}"
-}
-
-read_compose_project() {
-  local file=$1 line='' value
-  [[ -f $file ]] || return 1
-  while IFS= read -r line || [[ -n $line ]]; do
-    line=${line%$'\r'}
-    line=${line#export }
-    case $line in
-      COMPOSE_PROJECT_NAME=*)
-        value=${line#COMPOSE_PROJECT_NAME=}
-        if [[ $value =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
-          printf '%s\n' "$value"
-          return 0
-        fi
-        return 1
-        ;;
-    esac
-  done < "$file"
-  return 1
+  init_repo
+  validate_slot_file "$CURRENT_ROOT"
+  printf 'export %s\n' "${SLOT_SETTINGS[@]}"
 }
 
 # Trial merge that writes objects only: no ref, index, or file changes.
@@ -665,30 +644,16 @@ cmd_rm() {
   fi
   assert_detached_head_reachable "$dir"
 
-  if [[ -f $dir/.worktree.env ]]; then
-    local slot='' project='' expected_project='' kind=feature
-    slot=$(read_slot "$dir/.worktree.env" || true)
-    [[ $slot =~ ^[1-4]$ ]] ||
-      die "cannot safely stop Compose: invalid WORKTREE_SLOT in $dir/.worktree.env"
-    project=$(read_compose_project "$dir/.worktree.env" || true)
-    [[ -n $project ]] ||
-      die "cannot safely stop Compose: invalid COMPOSE_PROJECT_NAME in $dir/.worktree.env"
-    if ((review)); then
-      kind=review
-    fi
-    set_slot_names "$feature_slug" "$slot" "$kind"
-    expected_project=$SLOT_COMPOSE_PROJECT
-    [[ $project == "$expected_project" ]] ||
-      die "COMPOSE_PROJECT_NAME in $dir/.worktree.env does not match $expected_project"
-    if ! command -v docker >/dev/null 2>&1; then
-      die "cannot safely stop Compose: docker is unavailable; keeping $dir"
-    fi
-    if ! (
-      cd "$dir" &&
-        COMPOSE_PROJECT_NAME="$expected_project" docker compose down
-    ); then
-      die "Compose teardown failed; keeping worktree and slot reservation: $dir"
-    fi
+  validate_slot_file "$dir"
+  if ! command -v docker >/dev/null 2>&1; then
+    die "cannot safely stop Compose: docker is unavailable; keeping $dir"
+  fi
+  if ! (
+    cd "$dir" &&
+      export "${SLOT_SETTINGS[@]}" &&
+      docker compose down
+  ); then
+    die "Compose teardown failed; keeping worktree and slot reservation: $dir"
   fi
 
   git -C "$HUB_DIR" worktree remove "$dir"
@@ -712,6 +677,12 @@ main() {
       ;;
     review)
       cmd_review "$@"
+      ;;
+    init-slot)
+      cmd_init_slot "$@"
+      ;;
+    with-slot)
+      cmd_with_slot "$@"
       ;;
     env)
       cmd_env "$@"

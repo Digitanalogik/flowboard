@@ -164,48 +164,30 @@ function portsFor(slot) {
   };
 }
 function buildCommands(slug, slot) {
-  const p = portsFor(slot);
   const quick = `make ws-new SLUG=${slug} SLOT=${slot}`;
-  const full = [
-    '# Run from the clean primary main hub (/home/tatu/Code/Kanban)',
-    'set -e',
-    'git status --short --branch',
+  const start = [
     'test "$(git branch --show-current)" = main',
     'test -z "$(git status --porcelain)"',
     'git fetch origin',
     'git pull --ff-only origin main',
-    '',
-    quick,
-    `cd "../Kanban-worktrees/${slug}"`,
-    '',
-    '# Slot environment (also written to .worktree.env by the helper)',
-    `export WORKTREE_SLOT=${slot}`,
-    `export COMPOSE_PROJECT_NAME=flowboard-${slug}-slot${slot}`,
-    `export IMAGE_TAG=dev-${slug}-slot${slot}`,
-    `export FRONTEND_PORT=${p.frontend}`,
-    `export PLAYWRIGHT_PORT=${p.playwright}`,
-    `export BACKEND_PORT=${p.backend}`,
-    `export DB_EXPOSE_PORT=${p.db}`,
-    `export CORS_ORIGINS=${p.cors}`,
-    '',
-    'make verify',
-  ].join('\n');
+  ];
+  const enter = `cd "../Kanban-worktrees/${slug}"`;
+  const load = [
+    'slot_env=$(./scripts/worktree.sh env)',
+    'eval "$slot_env"',
+  ];
+  const full = [...start, quick, enter, ...load].join(' &&\n');
   const raw = [
-    'git fetch origin && git pull --ff-only origin main',
+    ...start,
     'mkdir -p ../Kanban-worktrees',
     `git worktree add --no-track -b "ws/${slug}" "../Kanban-worktrees/${slug}" origin/main`,
-    `cd "../Kanban-worktrees/${slug}"`,
-    'test -e .env || install -m 600 .env.example .env',
-    `export WORKTREE_SLOT=${slot}`,
-    `export COMPOSE_PROJECT_NAME=flowboard-${slug}-slot${slot}`,
-    `export IMAGE_TAG=dev-${slug}-slot${slot}`,
-    `export FRONTEND_PORT=${p.frontend}`,
-    `export PLAYWRIGHT_PORT=${p.playwright}`,
-    `export BACKEND_PORT=${p.backend}`,
-    `export DB_EXPOSE_PORT=${p.db}`,
-    `export CORS_ORIGINS=${p.cors}`,
-    'make install && make verify',
-  ].join('\n');
+    enter,
+    `./scripts/worktree.sh init-slot ${slot}`,
+    ...load,
+    '(test -e .env || install -m 600 .env.example .env)',
+    'make install',
+    'make verify',
+  ].join(' &&\n');
   return { quick, full, raw };
 }
 function render() {
