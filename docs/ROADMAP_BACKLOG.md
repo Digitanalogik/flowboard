@@ -37,7 +37,7 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the filters behind one button with an active count on phones and in constrained split-screen widths, so tasks start near the top of the screen. |
 
-**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-27`, `BL-28` and `BL-52` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+**This is the next goal,** confirmed by the maintainer on 2027-01-01. `BL-79` has landed, so the default install no longer answers another website. `BL-58` is next and is ready now, before any remote-hosting work. `BL-27` and `BL-28` are not conditions for it. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
@@ -79,7 +79,7 @@ To maximize parallel velocity across Flowboard's small codebase (current size an
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **WS-1 · Backend domain, persistence & auth**         | `backend/src/{database,tasks,states,assignees,health,auth,common.ts,main.ts}`, TypeORM migrations                   | Single active migration writer; targeted column-only SQL `UPDATE`s (never `repository.save(loadedEntity)` on partial updates); ascending-UUID `workflow_states` lock order. |
 | **WS-2 · Verification, contracts & governance**       | `backend/test/**`, `scripts/**`, `Makefile`, `eslint.config.*`, `.prettierrc*`, `.nvmrc`, OpenAPI contract checks   | Lands Wave 0 harnesses first (`BL-35` → `BL-09` → `BL-39`) so `WS-1` and `WS-3` code against stable fixtures and contract snapshots.                                        |
-| **WS-3 · Frontend UX, multi-device a11y & DnD**       | `frontend/src/**`, `frontend/e2e/**`, `frontend/playwright.config.ts`, `frontend/vite.config.ts`                    | Preserves projected-order DnD invariants (`AGENTS.md §4`); extracts `Board.tsx` seams (`BL-18`) before Wave 2 modal/filter additions.                                       |
+| **WS-3 · Frontend UX, multi-device a11y & DnD**       | `frontend/src/**`, `frontend/e2e/**`, `frontend/playwright.config.ts`, `frontend/vite.config.ts`                    | Preserves projected-order DnD invariants ([rules that must hold](../AGENTS.md#rules-that-must-hold)); extracts `Board.tsx` seams (`BL-18`) before Wave 2 modal/filter additions.                                       |
 | **WS-4 · Infrastructure, proxy, K8s & edge security** | `frontend/nginx.conf`, `*/Dockerfile`, `compose.yaml`, `kubernetes/**`, `aws/**`, `.github/workflows/ci.yml`, `KUBERNETES.md` | Enforces Compose ↔ K8s `Restricted` PSS parity, immutable tags, atomic `pg_restore -1 -e`, and TLS/rate-limit edge controls.                                                |
 
 ### Launch sequence (waves 0–2 delivered)
@@ -119,7 +119,6 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-52 | P3 L            | WS-2   | BL-46 | -        | Local EC2-style dashboard to see worktrees and start, open, and retire agent sessions. **Split:** pending — design note and maintainer decision come first |
 | BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try the 1.0.7 candidate with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
 
 ---
