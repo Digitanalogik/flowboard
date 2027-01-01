@@ -318,11 +318,13 @@ sessions are enforced and the session cookie is `Secure`.
   Production still serves `404` for documentation unless `ENABLE_SWAGGER=true`.
 - **Account scope warning:** Flowboard is a single workspace. Any account the
   provider accepts and that resolves to no mapped role becomes a `viewer` with
-  read access to the whole board (`/api/tasks` returns `200`). With a provider
-  such as Google that could be anyone with an account. Restrict the accepted
-  accounts or client audience at the provider (for example Google Workspace
-  domain or hosted-domain restrictions), or map roles explicitly, before
-  relying on sign-in for confidentiality.
+  read access to the whole board (`/api/tasks` returns `200`). Role mapping
+  only limits who can write: configuring `OIDC_ADMIN_EMAILS`/`OIDC_MEMBER_EMAILS`
+  or group claims does not deny an unmapped account read access. With a
+  provider such as Google that could be anyone with an account. Restrict the
+  accepted accounts or client audience at the provider itself (for example
+  Google Workspace domain or hosted-domain restrictions) before relying on
+  sign-in for confidentiality.
 - **Enforcing on the LAN overlay:** in a private copy, deploy a reviewed
   candidate build (not `1.0.5`), set `AUTH_MODE=enforced`, `OIDC_ISSUER`,
   `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` and the claim/email role mapping,
@@ -413,8 +415,25 @@ openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error -
 openssl s_client -connect "$HOST:443" -servername "$HOST" -brief -tls1_2 </dev/null
 ```
 
-Start with fresh counters. With `AUTH_MODE=enforced` the guarded `/api/health`
-answers anonymous probes with `401` (not `200` as in the trusted-LAN posture),
+Confirm the candidate build actually enforces auth before recording any result:
+the pinned `1.0.5` images ignore `AUTH_MODE` and return `200` for anonymous
+reads, so the copied overlay must use the reviewed candidate image tags. An
+anonymous `GET /api/tasks` returns `401` only on a build carrying the auth
+code. With `ENABLE_SWAGGER=true`, the documentation routes reject anonymous
+clients too while the probes stay public:
+
+```bash
+curl -si "https://$HOST/api/tasks"      # 401 without a session cookie
+curl -si "https://$HOST/api/docs"       # 401 without a session cookie
+curl -si "https://$HOST/api/docs-json"  # 401 without a session cookie
+```
+
+These requests spend the shared per-client read budget, which the docs requests
+now count against as well. Wait 60 seconds (or restart the backend) for fresh
+counters before the rate-limit probe below.
+
+With fresh counters, `AUTH_MODE=enforced` makes the guarded `/api/health`
+answer anonymous probes with `401` (not `200` as in the trusted-LAN posture),
 so on a single anonymous client expect five `401`s followed by app `429` with a
 request ID and sanitized body. Check controller access logs against the known
 LAN source and confirm that a second client with a distinct source still gets
@@ -427,19 +446,6 @@ for i in 1 2 3 4 5 6; do
 done
 for probe in live ready; do curl -si "https://$HOST/api/health/$probe"; done
 kubectl -n flowboard logs deployment/flowboard-backend --since=2m
-```
-
-Confirm the candidate build actually enforces auth before recording any result:
-the pinned `1.0.5` images ignore `AUTH_MODE` and return `200` for anonymous
-reads, so the copied overlay must use the reviewed candidate image tags. An
-anonymous `GET /api/tasks` returns `401` only on a build carrying the auth
-code. With `ENABLE_SWAGGER=true`, the documentation routes must reject
-anonymous clients too while the probes stay public:
-
-```bash
-curl -si "https://$HOST/api/tasks"      # 401 without a session cookie
-curl -si "https://$HOST/api/docs"       # 401 without a session cookie
-curl -si "https://$HOST/api/docs-json"  # 401 without a session cookie
 ```
 
 For a bounded edge test, temporarily lower `limit-rpm` and `limit-burst-size`

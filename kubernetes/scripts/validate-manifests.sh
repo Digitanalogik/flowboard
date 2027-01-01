@@ -378,8 +378,9 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
             if any(name not in allowed_env for name in inline_env):
                 fail(f'{label}: backend container {cname} may only inline {sorted(allowed_env)}; '
                      f'non-secret config must come from the ConfigMap (found {inline_env})')
-            if config_source is not None and config_source not in (container.get('envFrom') or []):
-                fail(f'{label}: backend container {cname} must inherit the flowboard-backend-config ConfigMap')
+            if config_source is not None and (container.get('envFrom') or []) != [config_source]:
+                fail(f'{label}: backend container {cname} must inherit exactly the '
+                     f'flowboard-backend-config ConfigMap and no other envFrom source')
         backend_container = next(
             (c for c in backend_pod.get('containers') or [] if c.get('name') == 'backend'), None)
         if backend_container is None:
@@ -470,7 +471,12 @@ for label, path in (('base', base_path), ('lan-nodeport', overlay_path), ('publi
         allowed_egress.discard('backend-to-oidc')
     for name, doc in policies.items():
         spec = doc.get('spec') or {}
-        if 'Egress' not in (spec.get('policyTypes') or []) or name == 'default-deny':
+        if name == 'default-deny':
+            continue
+        # Kubernetes infers Egress from an `egress` rule key even when
+        # `policyTypes` is omitted, so any policy carrying egress rules or
+        # declaring the Egress type must match an allowed spec exactly.
+        if 'egress' not in spec and 'Egress' not in (spec.get('policyTypes') or []):
             continue
         if name not in allowed_egress:
             fail(f'{label}: unexpected Egress NetworkPolicy {name}')
