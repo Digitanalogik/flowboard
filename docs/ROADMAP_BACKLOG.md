@@ -47,13 +47,16 @@ Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, 
 
 ### 1.2.0 · Google sign-in
 
+Check sign-in on the target stack and on a real phone. The member/admin decision is separate from making the viewer UI read-only. Plan `BL-91` before inviting viewers. If the archive crosses its threshold earlier, reorder its overlapping UI reservations with the coordinator.
+
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-66 | P1 M            | WS-4   | BL-65, BL-77 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, so that Google sign-in works on a phone at home. |
 | BL-67 | P2 M            | WS-1   | BL-65, BL-80 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
-| BL-77 | P1 M            | WS-4   | BL-65 | AUD-29   | Build a staging cluster on AWS that one command creates and one removes, so the audit for issue #24 never touches the home network. |
+| BL-77 | P1 M | WS-4 | BL-65 | AUD-29 | Choose the deployment to rehearse for issue #24, then prove it with the intended provider. **Waits on maintainer:** Kubernetes with a maintained controller or an isolated Compose rehearsal |
+| BL-91 | P2 M | WS-3 | BL-61, BL-62, BL-63, BL-64, BL-65 | AUD-29 | Give signed-in viewers a read-only board, details and archive. Preserve the existing member and trusted-LAN workflows. |
 
-The frontend lane is free during this release. `BL-72` and `BL-73` (Wave 3 table) fit there once the archive passes 1,000 tasks; with 100 archived tasks the delete warning they speed up is ready in 42 ms.
+Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) apply. Keep one writer for each shared screen or API contract.
 
 ### 1.3.0 · Ready to announce
 
@@ -65,6 +68,25 @@ The frontend lane is free during this release. `BL-72` and `BL-73` (Wave 3 table
 | BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---
+
+## Trusted-LAN release evidence
+
+Follow [Release a new version](../KUBERNETES.md#release-a-new-version). For 1.0.7 include the UI changes and the upgrade notes for account admission, browser requests and database timeouts. Record the candidate SHA and image identifiers, fresh install, tests and rollback to the actual previous images on the same disposable database. Keep rollback isolated because older images lack the current access policy. Do not rebuild an old tag. Link independent review of the final change and the maintainer's decisions on sign-in and CORS. Green CI on main alone does not establish these facts.
+
+Use `BL-76` for field feedback. Confirm a week of daily use without a blocker before the next release. Neither staging, AWS, nor the idea list blocks this LAN release.
+
+### Audit follow-up · 2027-01-01
+
+[Kimi K3.1 Pro](audit/audit-kimi-2027-01-01.md) (K) and [DeepSeek V4.1 Flash](audit/audit-deepseek-2027-01-01.md) (D) reviewed `925b656`. D also checked `8336022`. Their section names below are independent of the older `AUD-*` register. Use the linked specs for proof and [delivery history](DELIVERED.md) for merged work.
+
+| Finding | Disposition and next check |
+| --- | --- |
+| K A1/B, D A1–2/B1 · request origin and database waits | `BL-79` and `BL-80` merged, including discarding a timed-out connection. Check the real candidate through its proxy. A per-statement limit is not a request deadline. |
+| K A2/D, D A3/B1 · authority | [Session invalidation](backlog/BL-67.md), [viewer controls](backlog/BL-91.md) and [role policy](backlog/BL-27.md) have separate checks. Decide who may administer a shared board before inviting others. |
+| K A3/D, D D1–3 · phone | `BL-58` reached the 170 px target with a pinned header. Start with [Move](backlog/BL-62.md). Filtered results allow a state change. Reordering requires the full list. The maintainer chose tabs after comparing both layouts. Validate on [real devices](backlog/BL-76.md) before the phone layout. |
+| K A4/B, D A4–5/B2 · environments | [Choose the target](backlog/BL-77.md) before building. [Private testing](backlog/BL-83.md) uses disposable data. Neither a reboot nor a different identity provider proves launch readiness. |
+| K C, D C1–2 · scale and tenancy | [Measure the serving process](backlog/BL-21.md). Replace full-list counts before pagination. Keep drag rollback. Require a real machine client for `BL-43` and a second team for [isolation](backlog/BL-44.md). Labels group work without changing access. |
+| K A5/E, D A6/E · process | Keep independent review and reservations. Compare active branches to the register at handoff. Record the exact tested image in the release PR. Keep `BL-52` retired. File individual [experiments](backlog/BL-28.md) only for observed friction. Mine, quick add, undo and history are suggestions, not commitments. |
 
 ## Durable tracks & parallel execution waves
 
@@ -152,21 +174,21 @@ All Wave 2 items (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`,
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Keep 500-task boards and 10k+ archives fast. Start when the archive passes 1,000 tasks; lighter cards get a row when a board passes 300 (measurements in the spec). **Split:** BL-72, BL-73, BL-74, BL-75 |
 | BL-72 | P2 M            | WS-1   | BL-63                      | AUD-17                 | Return the active and archived task counts of one state or assignee in a single small read. **Parent:** BL-21 |
-| BL-73 | P2 M            | WS-3   | BL-19, BL-63, BL-65, BL-72 | AUD-23                 | Use those counts in both delete warnings, so opening a manager no longer downloads the whole archive twice. **Parent:** BL-21 |
+| BL-73 | P2 M            | WS-3   | BL-19, BL-63, BL-65, BL-72, BL-91 | AUD-23                 | Use those counts in both delete warnings, so opening a manager no longer downloads the whole archive twice. **Parent:** BL-21 |
 | BL-74 | P2 M            | WS-1   | BL-63, BL-72               | AUD-17                 | Page and search the archive on the server with a stable order, keeping today's list response for existing clients. **Parent:** BL-21 |
-| BL-75 | P2 M            | WS-3   | BL-19, BL-55, BL-63, BL-73, BL-74 | AUD-17, AUD-42  | Search and restore across archive pages without loading the rest of the archive. **Parent:** BL-21 |
+| BL-75 | P2 M            | WS-3   | BL-19, BL-55, BL-63, BL-73, BL-74, BL-91 | AUD-17, AUD-42  | Search and restore across archive pages without loading the rest of the archive. **Parent:** BL-21 |
 
 ---
 
 ## Wave 4 · Public-Internet Launch Gate, M2M Integration & Multi-Tenant Platform (`Internet & ERP Horizon`)
 
-**Mandatory security boundary:** Do **not** expose Flowboard to the public internet (or port-forward `3000`/`8080`/`30080` across WAN/cloud ingress) until **`BL-27`** (delivered as child slices `BL-48` and `BL-49`), the live ingress evidence linked from the delivered **`BL-42`** staging overlay is recorded, and adversarial `401`/`403`/`429` negative-access suites pass on the deployed stack.
+**Mandatory security boundary:** Do **not** expose Flowboard to the public internet (or port-forward `3000`/`8080`/`30080` across WAN/cloud ingress) until **`BL-27`** (delivered as child slices `BL-48` and `BL-49`), the live ingress evidence and the maintainer’s approval are recorded on issue #24, and adversarial `401`/`403`/`429` negative-access suites pass on the deployed stack.
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42, BL-77        | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 **Waits on maintainer:** staging-cluster evidence and the security sign-off on issue #24 |
 | BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72, BL-74, BL-79, BL-80 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
-| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
+| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-58, BL-62, BL-73, BL-91 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |
 

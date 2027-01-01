@@ -24,7 +24,7 @@ Passing tests are not an approval, and neither is an approval of an earlier comm
 make ws-review SLUG=bl56-four-columns SHA=<commit>
 ```
 
-1. Read the item's spec before the diff. Does the change solve that problem, and could something smaller have solved it?
+1. Read the item's latest spec on the target branch before the diff. If the PR deletes the spec, compare it with the version the author started from. Explicitly account for every acceptance change that arrived during the work. For a release, verify behavior on the named images and record rollback evidence.
 2. Work through the request. Then look where it does not point, because its author cannot see their own blind spots.
 3. Try to break the change in at least one way that the author did not suggest. Earlier reviews found these faults:
 
