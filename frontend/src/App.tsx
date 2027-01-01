@@ -11,10 +11,20 @@ import {
   Users,
   Workflow,
 } from 'lucide-react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import {
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
 import { Modal } from './components/Modal';
-import { AssigneeManager, StateManager } from './components/Managers';
+import {
+  AssigneeManager,
+  StateManager,
+  combineTaskCounts,
+} from './components/Managers';
 import { ToastProvider, useToasts } from './components/Toast';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
@@ -70,6 +80,7 @@ export default function App() {
 
 function AppContent() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -85,10 +96,28 @@ function AppContent() {
     staleTime: 60_000,
   });
   const signedOut = session?.authenticated === false;
-  const { data: activeTasks = [] } = useQuery({
+  // BL-17 / AUD-23: the shell used to fetch `['tasks', false]` on every route,
+  // so opening `/archive` downloaded the whole active board for nothing. The
+  // list is only needed on `/board` (where `pages/Board.tsx` also observes it)
+  // or while a manager modal is open, because its deletion warnings count the
+  // affected active and archived tasks.
+  const managerOpen = manager !== null;
+  const onBoard = location.pathname === '/board';
+  const activeTasksQuery = useQuery({
     queryKey: ['tasks', false],
     queryFn: ({ signal }) => api.tasks(false, signal),
-    enabled: !signedOut,
+    enabled: !signedOut && (onBoard || managerOpen),
+  });
+  // `['tasks', true]` shares its cache key with `pages/Archive.tsx`, so an
+  // open manager on `/archive` reuses the archive list instead of refetching.
+  const archivedTasksQuery = useQuery({
+    queryKey: ['tasks', true],
+    queryFn: ({ signal }) => api.tasks(true, signal),
+    enabled: !signedOut && managerOpen,
+  });
+  const taskCounts = combineTaskCounts({
+    active: activeTasksQuery,
+    archived: archivedTasksQuery,
   });
 
   useEffect(() => {
@@ -255,12 +284,12 @@ function AppContent() {
       </div>
       {manager === 'assignees' && (
         <Modal title="Manage assignees" onClose={() => setManager(null)} wide>
-          <AssigneeManager tasks={activeTasks} notify={notify} />
+          <AssigneeManager taskCounts={taskCounts} notify={notify} />
         </Modal>
       )}
       {manager === 'states' && (
         <Modal title="Manage workflow" onClose={() => setManager(null)} wide>
-          <StateManager tasks={activeTasks} notify={notify} />
+          <StateManager taskCounts={taskCounts} notify={notify} />
         </Modal>
       )}
     </div>

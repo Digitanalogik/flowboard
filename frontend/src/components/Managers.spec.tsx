@@ -11,7 +11,7 @@ import {
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignee, Task, WorkflowState } from '../types';
-import { AssigneeManager, StateManager } from './Managers';
+import { AssigneeManager, StateManager, type TaskCounts } from './Managers';
 
 const apiMocks = vi.hoisted(() => ({
   assignees: vi.fn(),
@@ -85,6 +85,13 @@ const assignedTask: Task = {
   ...stamp,
 };
 
+const archivedAssignedTask: Task = {
+  ...assignedTask,
+  id: 'task-2',
+  title: 'Archived task 2',
+  archivedAt: '2026-10-02T10:00:00Z',
+};
+
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => {
@@ -93,13 +100,19 @@ function deferred() {
   return { promise, resolve };
 }
 
+/** BL-17: known task counts from both `['tasks', false]` and `['tasks', true]`. */
+function readyCounts(active: Task[] = [], archived: Task[] = []): TaskCounts {
+  return { status: 'ready', active, archived };
+}
+
 function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const result = render(
     <QueryClientProvider client={client}>{ui}</QueryClientProvider>
   );
+  return { client, ...result };
 }
 
 describe('AssigneeManager confirmations (BL-16)', () => {
@@ -122,7 +135,10 @@ describe('AssigneeManager confirmations (BL-16)', () => {
 
   it('deletes an assignee only after the confirmation, keeping the original wording', async () => {
     renderWithClient(
-      <AssigneeManager tasks={[assignedTask]} notify={vi.fn()} />
+      <AssigneeManager
+        taskCounts={readyCounts([assignedTask])}
+        notify={vi.fn()}
+      />
     );
     await screen.findByLabelText('Name for Ada');
 
@@ -152,7 +168,9 @@ describe('AssigneeManager confirmations (BL-16)', () => {
     apiMocks.deleteAssignee
       .mockReturnValueOnce(firstDelete.promise)
       .mockResolvedValueOnce(undefined);
-    renderWithClient(<AssigneeManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <AssigneeManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for Ada');
 
     confirmAssigneeDelete('Ada');
@@ -191,7 +209,9 @@ describe('StateManager confirmations (BL-16)', () => {
   afterEach(cleanup);
 
   it('confirms an empty workflow-state deletion before sending the request', async () => {
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for Empty One');
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Empty One' }));
@@ -229,7 +249,9 @@ describe('StateManager confirmations (BL-16)', () => {
     apiMocks.deleteState
       .mockReturnValueOnce(firstDelete.promise)
       .mockResolvedValueOnce(undefined);
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for Empty Two');
 
     const confirmDelete = (name: string) => {
@@ -257,7 +279,9 @@ describe('StateManager confirmations (BL-16)', () => {
   });
 
   it('keeps the inline destination dialog for a state that still has tasks', async () => {
-    renderWithClient(<StateManager tasks={[assignedTask]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts([assignedTask])} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for To do');
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
@@ -303,7 +327,9 @@ describe('StateManager completion states (BL-10)', () => {
   }
 
   it('reflects the completion flag on each state row', async () => {
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for Done');
 
     expect(rowCheckbox('Done')).toBeChecked();
@@ -312,7 +338,9 @@ describe('StateManager completion states (BL-10)', () => {
   });
 
   it('sends the toggled completion flag in both directions when saving a row', async () => {
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for Done');
 
     fireEvent.click(rowCheckbox('To do'));
@@ -341,7 +369,9 @@ describe('StateManager completion states (BL-10)', () => {
   });
 
   it('creates a completion state and resets the checkbox afterwards', async () => {
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for To do');
 
     const createCheckbox = screen.getByRole('checkbox', {
@@ -370,7 +400,9 @@ describe('StateManager completion states (BL-10)', () => {
   });
 
   it('sends isCompletionState false when the create checkbox stays unchecked', async () => {
-    renderWithClient(<StateManager tasks={[]} notify={vi.fn()} />);
+    renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
     await screen.findByLabelText('Name for To do');
 
     fireEvent.change(screen.getByLabelText('New workflow state name'), {
@@ -386,6 +418,340 @@ describe('StateManager completion states (BL-10)', () => {
           isCompletionState: false,
         },
         expect.anything()
+      )
+    );
+  });
+});
+
+describe('AssigneeManager task counts (BL-17)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada, bea]);
+  });
+
+  afterEach(cleanup);
+
+  it('surfaces archived task counts alongside active ones in the delete warning', async () => {
+    renderWithClient(
+      <AssigneeManager
+        taskCounts={readyCounts(
+          [assignedTask],
+          [
+            { ...archivedAssignedTask, id: 'task-2' },
+            { ...archivedAssignedTask, id: 'task-3' },
+          ]
+        )}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Ada');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete assignee',
+    });
+    expect(dialog).toHaveTextContent(
+      'Delete Ada? 1 assigned task will become Unassigned. 2 archived tasks will also become Unassigned.'
+    );
+  });
+
+  it('reports unknown counts instead of zero while task counts are loading or failed', async () => {
+    const { unmount } = renderWithClient(
+      <AssigneeManager
+        taskCounts={{ status: 'loading', active: [], archived: [] }}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Ada');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    let dialog = screen.getByRole('alertdialog', { name: 'Delete assignee' });
+    expect(dialog).toHaveTextContent('Task counts are still loading');
+    expect(dialog).not.toHaveTextContent('0 assigned');
+    unmount();
+
+    renderWithClient(
+      <AssigneeManager
+        taskCounts={{ status: 'error', active: [], archived: [] }}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for Ada');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    dialog = screen.getByRole('alertdialog', { name: 'Delete assignee' });
+    expect(dialog).toHaveTextContent('Task counts could not be loaded');
+    expect(dialog).not.toHaveTextContent('0 assigned');
+  });
+});
+
+describe('StateManager task counts (BL-17)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.states.mockResolvedValue([todo, emptyOne]);
+    apiMocks.deleteState.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  it('asks for a destination when only archived tasks remain in the state', async () => {
+    const archivedInTodo: Task = {
+      ...archivedAssignedTask,
+      stateId: todo.id,
+      state: todo,
+    };
+    renderWithClient(
+      <StateManager
+        taskCounts={readyCounts([], [archivedInTodo])}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    const box = screen.getByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent(
+      'Move 1 archived task(s) before deleting “To do”'
+    );
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Delete workflow state' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(box).getByRole('button', { name: 'Move tasks & delete' })
+    );
+    await waitFor(() =>
+      expect(apiMocks.deleteState).toHaveBeenCalledWith('todo', 'e1')
+    );
+  });
+
+  it('never calls a state empty while task counts are failed or loading', async () => {
+    const { unmount } = renderWithClient(
+      <StateManager
+        taskCounts={{ status: 'error', active: [], archived: [] }}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    let box = screen.getByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent('Task counts could not be loaded');
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Delete workflow state' })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderWithClient(
+      <StateManager
+        taskCounts={{ status: 'loading', active: [], archived: [] }}
+        notify={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Name for To do');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    box = screen.getByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    expect(box).toHaveTextContent('Task counts are still loading');
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Delete workflow state' })
+    ).not.toBeInTheDocument();
+  });
+});
+
+function stateRowFor(name: string): HTMLElement {
+  const row = screen
+    .getByLabelText(`Name for ${name}`)
+    .closest<HTMLElement>('.state-row');
+  if (!row) throw new Error(`No state row rendered for ${name}`);
+  return row;
+}
+
+describe('manager row drafts across background refetches (BL-17)', () => {
+  afterEach(cleanup);
+
+  it('keeps a dirty assignee draft while clean rows adopt fresh server data', async () => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada, bea]);
+    const { client } = renderWithClient(
+      <AssigneeManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    fireEvent.change(await screen.findByLabelText('Name for Ada'), {
+      target: { value: 'Ada Lovelace' },
+    });
+
+    apiMocks.assignees.mockResolvedValue([
+      { ...ada, name: 'Ada Byron', avatarColor: '#111827' },
+      { ...bea, name: 'Bea Smith' },
+    ]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['assignees'] });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name for Ada Byron')).toHaveValue(
+        'Ada Lovelace'
+      )
+    );
+    expect(screen.getByLabelText('Color for Ada Byron')).toHaveValue('#111827');
+    expect(screen.getByLabelText('Name for Bea Smith')).toHaveValue(
+      'Bea Smith'
+    );
+  });
+
+  it('treats a draft reverted to the server value as clean again', async () => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada]);
+    const { client } = renderWithClient(
+      <AssigneeManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    const name = await screen.findByLabelText('Name for Ada');
+    fireEvent.change(name, { target: { value: 'Ada Lovelace' } });
+    fireEvent.change(name, { target: { value: 'Ada' } });
+
+    apiMocks.assignees.mockResolvedValue([{ ...ada, name: 'Ada Byron' }]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['assignees'] });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name for Ada Byron')).toHaveValue(
+        'Ada Byron'
+      )
+    );
+  });
+
+  it('reconciles a saved assignee row with the refetched server value', async () => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada]);
+    apiMocks.updateAssignee.mockResolvedValue({
+      ...ada,
+      name: 'Ada Lovelace',
+    });
+    const { client } = renderWithClient(
+      <AssigneeManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    fireEvent.change(await screen.findByLabelText('Name for Ada'), {
+      target: { value: 'Ada Lovelace' },
+    });
+    apiMocks.assignees.mockResolvedValue([{ ...ada, name: 'Ada Lovelace' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(apiMocks.updateAssignee).toHaveBeenCalledTimes(1)
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['assignees'] });
+    });
+
+    apiMocks.assignees.mockResolvedValue([
+      { ...ada, name: 'Renamed elsewhere' },
+    ]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['assignees'] });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name for Renamed elsewhere')).toHaveValue(
+        'Renamed elsewhere'
+      )
+    );
+  });
+
+  it('closes a pending assignee confirmation when the row disappears on refetch', async () => {
+    vi.clearAllMocks();
+    apiMocks.assignees.mockResolvedValue([ada, bea]);
+    const { client } = renderWithClient(
+      <AssigneeManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    await screen.findByLabelText('Name for Ada');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Ada' }));
+    expect(
+      screen.getByRole('alertdialog', { name: 'Delete assignee' })
+    ).toBeInTheDocument();
+
+    apiMocks.assignees.mockResolvedValue([bea]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['assignees'] });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+  });
+});
+
+describe('state row drafts across background refetches (BL-17)', () => {
+  afterEach(cleanup);
+
+  it('keeps dirty state row edits while clean rows adopt fresh server data', async () => {
+    vi.clearAllMocks();
+    apiMocks.states.mockResolvedValue([todo, emptyOne, done]);
+    const { client } = renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    fireEvent.change(await screen.findByLabelText('Name for To do'), {
+      target: { value: 'Backlog' },
+    });
+    fireEvent.click(
+      within(stateRowFor('To do')).getByRole('checkbox', {
+        name: 'Completion column',
+      })
+    );
+
+    apiMocks.states.mockResolvedValue([
+      { ...todo, name: 'To do (server)' },
+      { ...emptyOne, isCompletionState: true },
+      { ...done, name: 'Complete' },
+    ]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['states'] });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name for To do (server)')).toHaveValue(
+        'Backlog'
+      )
+    );
+    expect(
+      within(stateRowFor('To do (server)')).getByRole('checkbox', {
+        name: 'Completion column',
+      })
+    ).toBeChecked();
+    expect(
+      within(stateRowFor('Empty One')).getByRole('checkbox', {
+        name: 'Completion column',
+      })
+    ).toBeChecked();
+    expect(screen.getByLabelText('Name for Complete')).toHaveValue('Complete');
+  });
+
+  it('reconciles a saved state row with the refetched server value', async () => {
+    vi.clearAllMocks();
+    apiMocks.states.mockResolvedValue([todo, emptyOne]);
+    apiMocks.updateState.mockResolvedValue({ ...todo, name: 'Backlog' });
+    const { client } = renderWithClient(
+      <StateManager taskCounts={readyCounts()} notify={vi.fn()} />
+    );
+    fireEvent.change(await screen.findByLabelText('Name for To do'), {
+      target: { value: 'Backlog' },
+    });
+    apiMocks.states.mockResolvedValue([{ ...todo, name: 'Backlog' }, emptyOne]);
+    fireEvent.click(
+      within(stateRowFor('To do')).getByRole('button', { name: 'Save' })
+    );
+    await waitFor(() => expect(apiMocks.updateState).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['states'] });
+    });
+
+    apiMocks.states.mockResolvedValue([
+      { ...todo, name: 'Renamed elsewhere' },
+      emptyOne,
+    ]);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['states'] });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name for Renamed elsewhere')).toHaveValue(
+        'Renamed elsewhere'
       )
     );
   });

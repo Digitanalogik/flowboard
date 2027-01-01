@@ -9,6 +9,58 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Operation failed';
 }
 
+/**
+ * BL-17 · Task counts behind the manager deletion warnings (`AUD-15`,
+ * `AUD-23`).
+ *
+ * `App.tsx` loads `['tasks', false]` and `['tasks', true]` on demand and folds
+ * both query states into a single status. A pending or failed query must never
+ * collapse into an empty array that reads as "0 tasks" in a deletion warning,
+ * so `active` and `archived` are only presented when `status` is `ready`.
+ */
+export interface TaskCounts {
+  status: 'loading' | 'error' | 'ready';
+  active: Task[];
+  archived: Task[];
+}
+
+export function combineTaskCounts(sources: {
+  active: { data?: Task[]; isPending: boolean; isError: boolean };
+  archived: { data?: Task[]; isPending: boolean; isError: boolean };
+}): TaskCounts {
+  const pending = sources.active.isPending || sources.archived.isPending;
+  const failed = sources.active.isError || sources.archived.isError;
+  return {
+    status: pending ? 'loading' : failed ? 'error' : 'ready',
+    active: sources.active.data ?? [],
+    archived: sources.archived.data ?? [],
+  };
+}
+
+/**
+ * Row-local draft that follows server updates only while the user has not
+ * touched the field. `BL-50` polls `['states']` and `['assignees']` every 10 s
+ * and `refetchOnWindowFocus` refetches on tab return, so a clean row has to
+ * show the fresh server value while an unsaved edit has to survive the
+ * refetch. Saving, reverting, or discarding the draft (the row unmounts with
+ * its modal or a delete) reconciles the row with the current server state.
+ */
+function useRowDraft<T>(serverValue: T): [T, (next: T) => void] {
+  const [draft, setDraft] = useState<{ value: T } | null>(null);
+  const matches = draft !== null && Object.is(draft.value, serverValue);
+  if (matches) {
+    // Another client, or our own save, moved the server value onto the draft.
+    // Drop the draft during render (a guarded reset that converges in one
+    // re-render) so the row is clean and follows later refetches again.
+    setDraft(null);
+  }
+  return [
+    draft === null || matches ? serverValue : draft.value,
+    (next: T) =>
+      setDraft(Object.is(next, serverValue) ? null : { value: next }),
+  ];
+}
+
 function AssigneeRow({
   person,
   onSave,
@@ -18,8 +70,8 @@ function AssigneeRow({
   onSave: (name: string, color: string) => void;
   onDelete: () => void;
 }) {
-  const [name, setName] = useState(person.name);
-  const [color, setColor] = useState(person.avatarColor);
+  const [name, setName] = useRowDraft(person.name);
+  const [color, setColor] = useRowDraft(person.avatarColor);
   return (
     <div className="manager-row">
       <input
@@ -52,11 +104,36 @@ function AssigneeRow({
   );
 }
 
+/**
+ * Deleting an assignee clears `tasks.assignee_id` on every task the person
+ * owns, archived ones included, so the confirmation reports both counts and
+ * says plainly when they are not known yet.
+ */
+function assigneeDeleteMessage(person: Assignee, taskCounts: TaskCounts) {
+  if (taskCounts.status === 'loading') {
+    return `Delete ${person.name}? Task counts are still loading, so the number of affected active and archived tasks is not known yet.`;
+  }
+  if (taskCounts.status === 'error') {
+    return `Delete ${person.name}? Task counts could not be loaded, so the number of affected active and archived tasks is unknown.`;
+  }
+  const active = taskCounts.active.filter(
+    task => task.assigneeId === person.id
+  ).length;
+  const archived = taskCounts.archived.filter(
+    task => task.assigneeId === person.id
+  ).length;
+  const archivedImpact =
+    archived === 0
+      ? 'No archived tasks are assigned to them.'
+      : `${archived} archived task${archived === 1 ? '' : 's'} will also become Unassigned.`;
+  return `Delete ${person.name}? ${active} assigned task${active === 1 ? '' : 's'} will become Unassigned. ${archivedImpact}`;
+}
+
 export function AssigneeManager({
-  tasks,
+  taskCounts,
   notify,
 }: {
-  tasks: Task[];
+  taskCounts: TaskCounts;
   notify: (message: string, error?: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -66,10 +143,13 @@ export function AssigneeManager({
   });
   const [name, setName] = useState('');
   const [color, setColor] = useState('#6366f1');
-  const [pendingDelete, setPendingDelete] = useState<{
-    person: Assignee;
-    count: number;
-  } | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  // A row deleted elsewhere (background refetch) closes its pending dialog
+  // instead of leaving a confirmation for an assignee that no longer exists.
+  const pendingDelete =
+    pendingDeleteId === null
+      ? null
+      : (assignees.find(person => person.id === pendingDeleteId) ?? null);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['assignees'] }),
@@ -147,12 +227,7 @@ export function AssigneeManager({
             onSave={(nextName, avatarColor) =>
               update.mutate({ id: person.id, name: nextName, avatarColor })
             }
-            onDelete={() => {
-              const count = tasks.filter(
-                task => task.assigneeId === person.id
-              ).length;
-              setPendingDelete({ person, count });
-            }}
+            onDelete={() => setPendingDeleteId(person.id)}
           />
         ))}
         {!assignees.length && (
@@ -163,9 +238,7 @@ export function AssigneeManager({
         open={pendingDelete !== null}
         title="Delete assignee"
         message={
-          pendingDelete
-            ? `Delete ${pendingDelete.person.name}? ${pendingDelete.count} assigned task${pendingDelete.count === 1 ? '' : 's'} will become Unassigned.`
-            : ''
+          pendingDelete ? assigneeDeleteMessage(pendingDelete, taskCounts) : ''
         }
         confirmLabel="Delete assignee"
         cancelLabel="Cancel"
@@ -173,10 +246,10 @@ export function AssigneeManager({
         onConfirm={() => {
           if (!pendingDelete) return;
           const target = pendingDelete;
-          setPendingDelete(null);
-          remove.mutate(target.person.id);
+          setPendingDeleteId(null);
+          remove.mutate(target.id);
         }}
-        onCancel={() => setPendingDelete(null)}
+        onCancel={() => setPendingDeleteId(null)}
       />
     </div>
   );
@@ -197,9 +270,9 @@ function StateRow({
   onMove: (delta: number) => void;
   onDelete: () => void;
 }) {
-  const [name, setName] = useState(state.name);
-  const [color, setColor] = useState(state.color);
-  const [completion, setCompletion] = useState(state.isCompletionState);
+  const [name, setName] = useRowDraft(state.name);
+  const [color, setColor] = useRowDraft(state.color);
+  const [completion, setCompletion] = useRowDraft(state.isCompletionState);
   return (
     <div className="manager-row state-row">
       <span className="position-number">{index + 1}</span>
@@ -264,11 +337,55 @@ function StateRow({
   );
 }
 
+interface StateTaskCounts {
+  active: number;
+  archived: number;
+}
+
+function stateTaskCounts(
+  stateId: string,
+  taskCounts: TaskCounts
+): StateTaskCounts {
+  return {
+    active: taskCounts.active.filter(task => task.stateId === stateId).length,
+    archived: taskCounts.archived.filter(task => task.stateId === stateId)
+      .length,
+  };
+}
+
+function migrationHeading(
+  state: WorkflowState,
+  counts: StateTaskCounts | null
+): string {
+  if (!counts) return `Move tasks before deleting “${state.name}”`;
+  if (counts.active > 0) {
+    return `Move ${counts.active} active task(s) before deleting “${state.name}”`;
+  }
+  return `Move ${counts.archived} archived task(s) before deleting “${state.name}”`;
+}
+
+function migrationDetail(
+  status: TaskCounts['status'],
+  counts: StateTaskCounts | null
+): string {
+  if (!counts) {
+    return status === 'loading'
+      ? 'Task counts are still loading, so this state cannot be confirmed empty yet. Choose a destination for any active or archived tasks it holds.'
+      : 'Task counts could not be loaded, so this state cannot be confirmed empty. Choose a destination for any active or archived tasks it holds.';
+  }
+  if (counts.active > 0) {
+    return counts.archived === 0
+      ? 'No archived tasks are affected.'
+      : `${counts.archived} archived task(s) will also be moved to the destination state.`;
+  }
+  return 'This state has no active tasks; its archived tasks move to the destination state.';
+}
+
 export function StateManager({
-  tasks,
+  taskCounts,
   notify,
 }: {
-  tasks: Task[];
+  taskCounts: TaskCounts;
   notify: (message: string, error?: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -279,9 +396,32 @@ export function StateManager({
   const [name, setName] = useState('');
   const [color, setColor] = useState('#f59e0b');
   const [completion, setCompletion] = useState(false);
-  const [deleting, setDeleting] = useState<WorkflowState | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [destination, setDestination] = useState('');
-  const [emptyDelete, setEmptyDelete] = useState<WorkflowState | null>(null);
+  // A state deleted elsewhere (background refetch) closes its pending dialog
+  // instead of leaving a destination flow for a column that no longer exists.
+  const pendingDelete =
+    pendingDeleteId === null
+      ? null
+      : (states.find(state => state.id === pendingDeleteId) ?? null);
+  const otherStates = pendingDelete
+    ? states.filter(state => state.id !== pendingDelete.id)
+    : [];
+  const destinationId = otherStates.some(state => state.id === destination)
+    ? destination
+    : (otherStates[0]?.id ?? '');
+  const pendingCounts =
+    pendingDelete && taskCounts.status === 'ready'
+      ? stateTaskCounts(pendingDelete.id, taskCounts)
+      : null;
+  // Only a state with no active and no archived tasks may be called empty. A
+  // pending or failed count keeps the destination flow, so the warning never
+  // reads as "0 tasks" when the numbers are actually unknown.
+  const emptyDelete =
+    pendingDelete !== null &&
+    pendingCounts !== null &&
+    pendingCounts.active === 0 &&
+    pendingCounts.archived === 0;
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['states'] }),
@@ -330,7 +470,7 @@ export function StateManager({
       destinationId?: string;
     }) => api.deleteState(id, destinationId),
     onSuccess: async () => {
-      setDeleting(null);
+      setPendingDeleteId(null);
       setDestination('');
       await refresh();
       notify('Workflow state deleted safely.');
@@ -343,13 +483,8 @@ export function StateManager({
       notify('The final workflow state cannot be deleted.', true);
       return;
     }
-    const activeCount = tasks.filter(task => task.stateId === state.id).length;
-    if (activeCount > 0) {
-      setDeleting(state);
-      setDestination(states.find(item => item.id !== state.id)?.id ?? '');
-    } else {
-      setEmptyDelete(state);
-    }
+    setPendingDeleteId(state.id);
+    setDestination(states.find(item => item.id !== state.id)?.id ?? '');
   }
   function move(index: number, delta: number) {
     const ids = states.map(state => state.id);
@@ -422,40 +557,41 @@ export function StateManager({
           />
         ))}
       </div>
-      {deleting && (
+      {pendingDelete && !emptyDelete && (
         <div
           className="migration-box"
           role="alertdialog"
           aria-label="Choose task destination"
         >
-          <strong>
-            Move {tasks.filter(task => task.stateId === deleting.id).length}{' '}
-            active task(s) before deleting “{deleting.name}”
-          </strong>
+          <strong>{migrationHeading(pendingDelete, pendingCounts)}</strong>
+          <span className="muted">
+            {migrationDetail(taskCounts.status, pendingCounts)}
+          </span>
           <label>
             Destination state
             <select
-              value={destination}
+              value={destinationId}
               onChange={e => setDestination(e.target.value)}
             >
-              {states
-                .filter(state => state.id !== deleting.id)
-                .map(state => (
-                  <option key={state.id} value={state.id}>
-                    {state.name}
-                  </option>
-                ))}
+              {otherStates.map(state => (
+                <option key={state.id} value={state.id}>
+                  {state.name}
+                </option>
+              ))}
             </select>
           </label>
           <div className="row-actions">
-            <button className="button ghost" onClick={() => setDeleting(null)}>
+            <button
+              className="button ghost"
+              onClick={() => setPendingDeleteId(null)}
+            >
               Cancel
             </button>
             <button
               className="button danger"
-              disabled={!destination || remove.isPending}
+              disabled={!destinationId || remove.isPending}
               onClick={() =>
-                remove.mutate({ id: deleting.id, destinationId: destination })
+                remove.mutate({ id: pendingDelete.id, destinationId })
               }
             >
               Move tasks & delete
@@ -464,21 +600,24 @@ export function StateManager({
         </div>
       )}
       <ConfirmDialog
-        open={emptyDelete !== null}
+        open={emptyDelete}
         title="Delete workflow state"
         message={
-          emptyDelete ? `Delete the empty “${emptyDelete.name}” state?` : ''
+          emptyDelete && pendingDelete
+            ? `Delete the empty “${pendingDelete.name}” state?`
+            : ''
         }
         confirmLabel="Delete state"
         cancelLabel="Cancel"
         danger
         onConfirm={() => {
-          if (!emptyDelete) return;
-          const target = emptyDelete;
-          setEmptyDelete(null);
+          if (!pendingDelete) return;
+          const target = pendingDelete;
+          setPendingDeleteId(null);
+          setDestination('');
           remove.mutate({ id: target.id });
         }}
-        onCancel={() => setEmptyDelete(null)}
+        onCancel={() => setPendingDeleteId(null)}
       />
     </div>
   );
