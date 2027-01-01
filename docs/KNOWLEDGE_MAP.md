@@ -1,6 +1,6 @@
 # Knowledge map
 
-How Flowboard works on `main`, by area. Open the section for the code you are about to change. The rules that must not break are in [AGENTS.md](../AGENTS.md), and versions and counts are in [FACTS.md](FACTS.md). This file holds what the code does not tell you at a glance.
+How Flowboard works on `main`, by area. Open the section for the code you are about to change. The rules that must not break are in [AGENTS.md](../AGENTS.md), and versions and counts are in [FACTS.md](FACTS.md).
 
 - [System](#system)
 - [Where things are](#where-things-are)
@@ -82,11 +82,11 @@ Migrations create the schema. They run in the backend container's start command,
 
 **Ordering.** The database refuses negative and duplicate positions. Uniqueness is checked at commit, so one bulk `UPDATE` can renumber a whole column. Keeping the numbers free of gaps is the code's job.
 
-**Versions.** `version` rises when a task's content, assignee, column or archive state really changes. Reordering inside a column, shifting neighbours and edits that change nothing leave it alone. Otherwise people would get conflicts for changes they cannot see.
+**Versions.** `version` rises when a task's content, assignee, column or archive state really changes. Reordering inside a column, shifting neighbours and edits that change nothing leave it alone.
 
 **Lock order.** Always take locks in this order: the advisory lock for column changes, `workflow_states` by ascending UUID, `assignees`, then `tasks`. A task write locks its column first, then the task, and then checks that the task has not moved meanwhile. If it has, it rolls back to a savepoint and tries again. Edits, archiving and restoring read their result inside the transaction, so a concurrent delete cannot turn a saved change into a `404`.
 
-**Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`. Anything else becomes a `500` without SQL in the response.
+**Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`, a wait limit or an unreachable database into `503` with `Retry-After`, and a NUL character into `400`. Anything else is a `500` without SQL.
 
 **The generated column.** TypeORM compares the `active_position` expression as text with a row in `typeorm_metadata`. Change both together. If you restore a database under another name, update the `database` field of that row, or the schema diff will propose dropping the column. Never apply that diff. `schema.spec.ts` requires an empty diff after migrating, and again after reverting and migrating.
 
@@ -115,9 +115,9 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 **Limits, health and logs**
 
 - Rate limits count per client IP across all routes: 300 reads, 120 writes and 30 sign-in requests a minute. Only the live and ready probes are exempt.
-- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` do, and answer a plain `503` when it is down.
+- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` probe on a connection of their own and answer a plain `503` when it is down. The serving pool limits each statement — 2 s connect, 25 s lock, 27 s statement, 27.5 s client, 10 s idle in a transaction; migrations keep none. Nginx cuts a long request at 30 s.
 - Every response carries `X-Request-Id`. Each request writes one JSON log line with its method, path, status, duration and actor. Bodies, query strings, cookies and tokens are never logged.
-- On `SIGTERM` the server finishes open requests and closes the database pool.
+- On `SIGTERM` the server finishes open requests and closes both database pools.
 
 ## Sign-in and roles
 
@@ -143,13 +143,13 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **In the browser,** a `401` from any call switches the app to the sign-in screen and clears cached data. The name and Sign out button appear only when sign-in is enforced.
 
-**To turn it off,** set `AUTH_MODE=disabled_trusted_lan` and restart. No rebuild or migration is needed.
+**To turn it off,** set `AUTH_MODE=disabled_trusted_lan` and restart.
 
 ## Frontend
 
 **Server state** lives in TanStack Query under `['states']`, `['assignees']`, `['tasks', false]` for the board and `['tasks', true]` for the archive. Invalidating `['tasks']` refreshes both lists.
 
-**Keeping up with others.** The board polls every 10 seconds while its tab is visible. It pauses during a drag, a drop being saved, or an open task form. The comment at the top of `Board.tsx` records the measurements and when streaming would be worth it.
+**Keeping up with others.** The board polls every 10 seconds while its tab is visible. It pauses during a drag, a drop being saved, or an open task form. `Board.tsx` records the measurements and when streaming would pay off.
 
 **Board page.** `Board.tsx` only puts the parts together:
 
@@ -172,7 +172,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Toasts.** At most five at a time. Errors stay for 8 seconds and are announced immediately. Others stay for 4.
 
-**App identity.** `frontend/index.html` links the icon and the manifest, both served from `frontend/public/`. Vite copies that directory into `dist` and `frontend/Dockerfile` copies it into the build stage, so development and the image serve the same files. The manifest is named `.json` so that Nginx, which has no `webmanifest` MIME type, serves it as `application/json`. `index.html` sets `theme-color` per system scheme for the first paint, and `App.tsx` then keeps it on the theme in use; the manifest holds one colour, which is only the default until the page loads and its `theme-color` overrides it. `App.tsx` titles each page (`Board · Flowboard`), and `index.html` carries static description and Open Graph text with `robots: noindex, nofollow`, so a preview never carries board data and a private board stays out of search indexes. Chromium installs the app, with its shortcuts, only over HTTPS or on localhost. Over plain HTTP on a LAN it offers no install. Render the PNGs with Inkscape 1.4, for example `inkscape icon.svg --export-type=png --export-filename=icon-192.png -w 192 -h 192`: `icon.svg` makes the 192 and 512 px icons, `icon-maskable.svg` the 512 px maskable and the 180 px Apple icon.
+**App identity.** `frontend/index.html` links the icon and the manifest, both served from `frontend/public/`. Vite copies that directory into `dist` and `frontend/Dockerfile` copies it into the build stage, so development and the image serve the same files. The manifest is named `.json` so that Nginx, which has no `webmanifest` MIME type, serves it as `application/json`. `index.html` sets `theme-color` per system scheme for the first paint, and `App.tsx` then keeps it on the theme in use; the manifest holds one colour, which is only the default until the page loads and its `theme-color` overrides it. `App.tsx` titles each page (`Board · Flowboard`), and `index.html` carries static description and Open Graph text with `robots: noindex, nofollow`, so a preview never carries board data and a private board stays out of search indexes. Chromium installs the app, with its shortcuts, only over HTTPS or on localhost. Over plain HTTP on a LAN it offers no install. Render the PNGs with Inkscape 1.4: `icon.svg` makes the 192 and 512 px icons, `icon-maskable.svg` the 512 px maskable and the 180 px Apple icon.
 
 ## Drag and drop
 
