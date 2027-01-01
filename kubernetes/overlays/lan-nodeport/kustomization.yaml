@@ -17,7 +17,7 @@ configMapGenerator:
 images:
   - name: localhost/digitanalogik/flowboard-backend
     newName: localhost/digitanalogik/flowboard-backend
-    newTag: 1.0.6
+    newTag: 1.0.7
   - name: localhost/digitanalogik/flowboard-frontend
     newName: localhost/digitanalogik/flowboard-frontend
-    newTag: 1.0.6
+    newTag: 1.0.7

@@ -44,7 +44,7 @@ services:
     restart: unless-stopped
 
   backend:
-    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-backend:${IMAGE_TAG:-1.0.6}
+    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-backend:${IMAGE_TAG:-1.0.7}
     build: ./backend
     # BL-38: mirror the Restricted PSS container securityContext of
     # kubernetes/base/backend-deployment.yaml (read-only root filesystem, no
@@ -113,7 +113,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-frontend:${IMAGE_TAG:-1.0.6}
+    image: ${IMAGE_PREFIX:-localhost/digitanalogik}/flowboard-frontend:${IMAGE_TAG:-1.0.7}
     build: ./frontend
     # BL-38: mirror kubernetes/base/frontend-deployment.yaml. nginx-unprivileged
     # writes its pid file to /tmp and its transient cache to /var/cache/nginx,
