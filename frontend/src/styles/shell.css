@@ -1,0 +1,200 @@
+.app-shell {
+  min-height: 100vh;
+}
+.app-header {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 0 24px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  backdrop-filter: blur(12px);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 180px;
+}
+.brand-mark {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(145deg, #6366f1, #7c3aed);
+  border-radius: 11px;
+  box-shadow: 0 5px 14px rgba(79, 70, 229, 0.3);
+}
+.brand div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.brand strong {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.brand small {
+  color: var(--muted);
+  margin-top: 3px;
+  font-size: 12px;
+}
+.app-header nav {
+  display: flex;
+  align-self: stretch;
+  gap: 4px;
+}
+.app-header nav a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.app-header nav a:hover {
+  color: var(--text);
+}
+.app-header nav a.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+.header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.route-content {
+  min-height: calc(100vh - 68px);
+  min-width: 0;
+}
+
+.button,
+.icon-button {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.button {
+  min-height: 38px;
+  padding: 8px 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.button:hover {
+  background: var(--surface-2);
+}
+.button.primary {
+  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.button.primary:hover {
+  background: var(--primary-hover);
+}
+:root[data-theme='dark'] .button.primary {
+  color: #111827;
+}
+.button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.button.ghost:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.button.danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.button.subtle-danger {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 25%, var(--border));
+}
+.button.small {
+  min-height: 34px;
+  padding: 6px 11px;
+}
+.icon-button {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.icon-button:hover {
+  background: var(--surface-3);
+}
+.danger-icon {
+  color: var(--danger);
+}
+.theme-toggle {
+  border-color: var(--border);
+  margin-left: 5px;
+}
+
+@media (max-width: 820px) {
+  .app-header {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .brand {
+    min-width: 0;
+  }
+  .brand div,
+  .header-actions .button span {
+    display: none;
+  }
+  /* The signed-in identity is long (an email) and the Sign out button keeps its
+     accessible name through aria-label, so the label text leaves the row
+     instead of pushing the header wider than a 390px phone. */
+  .header-actions .session-identity {
+    display: none;
+  }
+  .app-header nav a {
+    padding: 0 9px;
+  }
+  .header-actions {
+    gap: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  /* Icon-only header actions + short nav labels still need to fit 320px. */
+  .app-header {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .app-header nav a {
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .header-actions {
+    gap: 2px;
+  }
+  .header-actions .button {
+    padding: 8px 5px;
+  }
+  .theme-toggle {
+    margin-left: 2px;
+  }
+}

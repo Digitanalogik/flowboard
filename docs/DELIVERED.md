@@ -51,3 +51,4 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-50 | AUD-30 | `bf48c37` | Measured polling with two clients and adopted it. |
 | BL-53 | AUD-29 | `6878001` | Kubernetes sign-in wiring, and API docs behind the session. |
 | BL-54 | - | `ee62b67` | Aligned card titles and wider columns. |
+| BL-55 | - | `ws/bl55-split-files` | Split `styles.css` and `board.spec.ts` by component with no behavior change. |
