@@ -53,4 +53,5 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-53 | AUD-29 | `6878001` | Kubernetes sign-in wiring, and API docs behind the session. |
 | BL-54 | - | `ee62b67` | Aligned card titles and wider columns. |
 | BL-55 | - | `ws/bl55-split-files` | Split `styles.css` and `board.spec.ts` by component with no behavior change. |
+| BL-60 | - | `ws/bl60-maintenance` | Dev-only `glob` advisories cleared through the 15.0.21 override; browser tests start beside a running dev server. |
 | BL-78 | - | `b1b1ab8` | Validated worktree slots before Compose use and removal, added slot recovery, and tested the generated setup commands and failure paths in the runbook. |
