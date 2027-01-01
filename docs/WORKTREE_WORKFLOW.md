@@ -1,10 +1,8 @@
 # Workflow
 
-How a change gets from the backlog to `main`. It is the same for people and AI agents. Anyone must be able to continue the work from the branch and its PR or issue alone.
-
 ## 1. Claim
 
-1. Run `make check-roadmap`. Take an item only from **Ready now**, and the items of the next release first. The other lines wait on the maintainer, on another item, or on being split.
+1. Run `make check-roadmap`. Choose from **Ready now**, starting with the next release.
 2. Check that no open issue, PR or worktree (`make ws-list`) already covers it.
 3. Record the claim in a [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md): the item, who does it, who reviews it, and the port slot.
 4. Create the worktree from the clean primary checkout:
@@ -17,7 +15,7 @@ cd ../Kanban-worktrees/bl56-four-columns
 
 `ws-new` creates `ws/<slug>`, installs packages and runs `make verify`. Start the slug with the item's ID. Then [load the slot](#port-slots).
 
-There are four slots, and a review checkout takes one too. Start with two writers and one reviewer, and keep the fourth for fixes or a second review.
+Of four slots, use two for writers, one for review and one for fixes or a second review.
 
 ### Who does what
 
@@ -28,7 +26,7 @@ There are four slots, and a review checkout takes one too. Start with two writer
 | A strong model | SQL, contracts, caching, drag and drop, security | It is ready for another session to review |
 | The maintainer | Sign-offs, staging, releases, what to build | - |
 
-This is a first guess, not a measurement. Fill in **Made with** in the PR for the next five items, compare items of the same size, and then correct the table.
+Use **Made with** in the next five PRs to compare similar items and refine this table.
 
 Any agent can start from this prompt:
 
@@ -65,11 +63,11 @@ Run `make verify` and the extra checks from [AGENTS.md](../AGENTS.md#commands). 
 
 ## 4. Hand over
 
-Commit, rebase on `origin/main`, and pass the checks again. Then hand the work over for an [independent review](REVIEW.md). Approving your own work does not count.
+Fetch and sync with `origin/main` before [first review](REVIEW.md). Rebase before the first push. After publication, merge updates into the branch. Never force-push. Pass `make verify` and `make merge-check` before each push. Use a branch name in the archive or verify the SHA after rebasing.
 
 ## 5. Merge and clean up
 
-Merge one PR at a time, and only a commit that was approved. Prefer green CI on it, because CI is the only run on a clean machine. The maintainer may merge without it, for example when GitHub is down. Then run the same checks on that commit and write the results in the PR.
+Merge one approved head at a time. Prefer green CI. If the maintainer merges without CI, run equivalent checks and record the results in the PR.
 
 Check that `main` stays green. Then, from the primary checkout:
 
@@ -78,13 +76,11 @@ git pull --ff-only origin main
 make ws-rm SLUG=bl56-four-columns
 ```
 
-`ws-rm` stops the worktree's Compose stack and removes the checkout and its branch. It refuses if anything would be lost. Remove a review checkout with `SLUG=review-<slug>`.
+`ws-rm` stops Compose and removes the checkout and its merged branch. For reviews use `SLUG=review-<slug>`. If raw setup failed before reserving a slot, `./scripts/worktree.sh rm <slug> --no-slot` removes only a pristine checkout without a slot file or ignored files. It keeps the branch and skips Docker.
 
-After a merge, rebase the other open branches. `make ws-list` shows which ones conflict.
+Check other branches with `make ws-list`. Follow the [review rules](REVIEW.md) if main advanced.
 
 ## Port slots
-
-Slots change host ports only. Inside the containers the ports stay the same.
 
 | Slot | Frontend and Playwright | Backend | Database |
 | --- | --- | --- | --- |
@@ -94,18 +90,17 @@ Slots change host ports only. Inside the containers the ports stay the same.
 | 3 | `3300` | `8380` | `5732` |
 | 4 | `3400` | `8480` | `5832` |
 
-Load the slot in every new shell and after switching worktrees. If this fails, stop before running any Compose command.
+Only linked worktrees have slots. Reload after switching shells or worktrees. Stop on error.
 
 ```bash
 unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT
 unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS
-slot_env=$(./scripts/worktree.sh env) && eval "$slot_env" &&
-  : "${WORKTREE_SLOT:?}" "${COMPOSE_PROJECT_NAME:?}" "${IMAGE_TAG:?}" \
-    "${FRONTEND_PORT:?}" "${PLAYWRIGHT_PORT:?}" "${BACKEND_PORT:?}" \
-    "${DB_EXPOSE_PORT:?}" "${CORS_ORIGINS:?}"
+slot_env=$(./scripts/worktree.sh env) && eval "$slot_env"
 ```
 
-For disposable tests, use the [guarded commands](KNOWLEDGE_MAP.md#integration-tests).
+If `.worktree.env` is missing or stale after a rename, check the original reservation and `make ws-list`. Confirm the old stack is stopped. Move a stale file outside the repo. Never copy another worktree's file. From the worktree root run `./scripts/worktree.sh init-slot 2` (use your free slot), then reload. The helper locks the reservation and refuses overwrites.
+
+Use `./scripts/worktree.sh with-slot agy` to launch a single command. The [test commands](KNOWLEDGE_MAP.md#integration-tests) delete the slot's database.
 
 `tools/worktree-command-generator.html` generates setup commands offline.
 

@@ -480,22 +480,43 @@ function mergeTouchedOnlyDocs(root, sha) {
   return paths.length > 0 && paths.every(path => path.startsWith('docs/'));
 }
 
-// Slice branches are named `ws/bl<nn>-<slug>`, so merged branch names are a
-// mechanical signal that a backlog row should have moved to the archive.
+// A rebase can leave the old object in the local database, or on another
+// branch. Only commits in the current history count as delivery evidence.
+export function staleDeliveryCommits(root) {
+  const issues = [];
+  if (!existsSync(join(root, '.git'))) return issues;
+  const history = execFileSync('git', ['-C', root, 'rev-list', 'HEAD'], {
+    encoding: 'utf8',
+  })
+    .trim()
+    .split('\n');
+  for (const [row, id] of deliveredRows(root)) {
+    const sha = /^`([0-9a-f]{7,40})`$/.exec(row.split('|')[3]?.trim())?.[1];
+    if (sha && history.filter(commit => commit.startsWith(sha)).length !== 1) {
+      issues.push({ id, sha });
+    }
+  }
+  return issues;
+}
+
+// A worktree named after "into" is the destination of a sync, not a
+// delivered slice. Keep scanning the incoming PRs on the other parent.
+function deliveryMerges(root) {
+  if (!existsSync(join(root, '.git'))) return [];
+  const log = execFileSync(
+    'git',
+    ['-C', root, 'log', '--merges', '--format=%H %s'],
+    {
+      encoding: 'utf8',
+    }
+  );
+  return log.split('\n').filter(line => !/\binto ['"]?ws\//i.test(line));
+}
+
 export function mergedNotDelivered(root) {
   const delivered = deliveredIds(root);
-  let log = '';
-  try {
-    log = execFileSync(
-      'git',
-      ['-C', root, 'log', '--merges', '--format=%H %s'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-    );
-  } catch {
-    return [];
-  }
   const found = new Map();
-  for (const line of log.split('\n')) {
+  for (const line of deliveryMerges(root)) {
     const match = /^([0-9a-f]{7,40})\s+(.*)$/.exec(line);
     if (!match) continue;
     if (mergeTouchedOnlyDocs(root, match[1])) continue;
@@ -525,21 +546,8 @@ export function unmappedMergedBranches(root) {
   const delivered = deliveredRows(root)
     .map(match => match[0])
     .join('\n');
-  let log = '';
-  try {
-    log = execFileSync(
-      'git',
-      ['-C', root, 'log', '--merges', '--format=%H %s'],
-      {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }
-    );
-  } catch {
-    return [];
-  }
   const found = new Set();
-  for (const line of log.split('\n')) {
+  for (const line of deliveryMerges(root)) {
     const [sha, ...subjectParts] = line.split(' ');
     if (!sha) continue;
     if (mergeTouchedOnlyDocs(root, sha)) continue;
@@ -642,6 +650,12 @@ export function checkDocs(root, { strict = false } = {}) {
     errors.push(`${issue.doc}:${issue.line} links to missing ${issue.target}`);
   }
 
+  for (const { id, sha } of staleDeliveryCommits(root)) {
+    errors.push(
+      `${DELIVERED_FILE}: ${id} must cite one commit reachable from HEAD, found ${sha}. ` +
+        'Check for shallow history or a rewritten commit.'
+    );
+  }
   for (const { id, sha } of mergedNotDelivered(root)) {
     warnings.push(`${id} merged in ${sha} but has no row in ${DELIVERED_FILE}`);
   }

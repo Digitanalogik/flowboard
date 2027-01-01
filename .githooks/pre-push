@@ -10,9 +10,14 @@ while IFS= read -r name; do
 done < <(git rev-parse --local-env-vars)
 cd "$root"
 
-while read -r _ local_sha remote_ref _; do
+while read -r _ local_sha remote_ref remote_sha; do
   # Deletions, tags, and main itself have nothing to merge.
   [[ $local_sha =~ ^0+$ ]] && continue
-  [[ $remote_ref == refs/heads/* && $remote_ref != refs/heads/main ]] || continue
+  [[ $remote_ref == refs/heads/* ]] || continue
+  if [[ ! $remote_sha =~ ^0+$ ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    echo "Refusing to overwrite published branch $remote_ref. Fetch and merge its changes." >&2
+    exit 1
+  fi
+  [[ $remote_ref != refs/heads/main ]] || continue
   ./scripts/worktree.sh merge-check "$local_sha" >&2 </dev/null
 done
