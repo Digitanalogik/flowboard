@@ -2,7 +2,7 @@
 
 History, one line per item. It does not describe `main`; the [knowledge map](KNOWLEDGE_MAP.md) does. A finding in the [audit register](AUDIT_REPORT.md) is resolved when no open item in the [roadmap](ROADMAP_BACKLOG.md) cites it.
 
-A merging PR adds its own row here, in ID order, with its commit or its branch name. Longer accounts of everything up to 1.0.6 are in `git show v1.0.6:docs/ROADMAP_BACKLOG.md`.
+A merging PR adds its own row here, in ID order, with its commit or its branch name. Longer accounts of everything up to 1.0.7 are in `git show v1.0.7:docs/ROADMAP_BACKLOG.md`.
 
 | ID | Findings | Merged | Outcome |
 | --- | --- | --- | --- |
