@@ -12,6 +12,19 @@ import type {
 
 const priorities: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
+/**
+ * Phones and tablets report a coarse pointer that cannot hover. Opening an
+ * existing task on one of them must not focus the title: the on-screen
+ * keyboard would cover half the form before the user picked a field. Focus
+ * still lands inside the dialog through `Modal`, and a new task keeps focusing
+ * the title, because the user opened it to type.
+ */
+function hasCoarsePointer(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+}
+
 export interface TaskDraft {
   title: string;
   description: string;
@@ -202,8 +215,12 @@ export function TaskForm({
     'archive' | 'delete' | null
   >(null);
   const conflictBannerRef = useRef<HTMLDivElement>(null);
+  const [focusTitleOnOpen] = useState(() => !task || !hasCoarsePointer());
 
-  useEffect(() => document.getElementById('task-title')?.focus(), []);
+  useEffect(() => {
+    if (!focusTitleOnOpen) return;
+    document.getElementById('task-title')?.focus();
+  }, [focusTitleOnOpen]);
 
   useEffect(() => {
     if (!conflict) return;
@@ -426,7 +443,9 @@ export function TaskForm({
         </div>
       )}
       <label>
-        Title <span aria-hidden="true">*</span>
+        <span className="field-label">
+          Title <span aria-hidden="true">*</span>
+        </span>
         <input
           id="task-title"
           value={title}
@@ -436,7 +455,7 @@ export function TaskForm({
         />
       </label>
       <label>
-        Description
+        <span className="field-label">Description</span>
         <textarea
           value={description}
           onChange={e => setDescription(e.target.value)}
@@ -446,7 +465,9 @@ export function TaskForm({
       </label>
       <div className="form-grid">
         <label>
-          Workflow state <span aria-hidden="true">*</span>
+          <span className="field-label">
+            Workflow state <span aria-hidden="true">*</span>
+          </span>
           <select
             value={stateId}
             onChange={e => setStateId(e.target.value)}
@@ -460,7 +481,7 @@ export function TaskForm({
           </select>
         </label>
         <label>
-          Assignee
+          <span className="field-label">Assignee</span>
           <select
             value={assigneeId}
             onChange={e => setAssigneeId(e.target.value)}
@@ -474,10 +495,13 @@ export function TaskForm({
           </select>
         </label>
         <label>
-          Priority <span aria-hidden="true">*</span>
+          <span className="field-label">
+            Priority <span aria-hidden="true">*</span>
+          </span>
           <select
             value={priority}
             onChange={e => setPriority(e.target.value as Priority)}
+            required
           >
             {priorities.map(value => (
               <option key={value}>{value}</option>
@@ -485,7 +509,7 @@ export function TaskForm({
           </select>
         </label>
         <label>
-          Due date
+          <span className="field-label">Due date</span>
           <input
             type="date"
             value={dueDate}
@@ -506,7 +530,7 @@ export function TaskForm({
             </button>
             <button
               type="button"
-              className="button danger"
+              className="button text-danger"
               disabled={busy}
               onClick={() => setConfirmingAction('delete')}
             >

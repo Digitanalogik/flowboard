@@ -9,6 +9,27 @@
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
+/* The caption and its required mark share one line. As separate flex items of
+   the label column, the mark fell onto a line of its own and pushed that
+   column's fields below the one beside it. */
+.field-label {
+  display: block;
+}
+/* Fields read at 16 px on phones, which also stops iOS Safari from zooming the
+   page when a field takes focus, and at 14 px on wider screens. Labels keep
+   their smaller size. */
+.form-stack input,
+.form-stack select,
+.form-stack textarea {
+  font-size: 16px;
+}
+@media (min-width: 641px) {
+  .form-stack input,
+  .form-stack select,
+  .form-stack textarea {
+    font-size: 14px;
+  }
+}
 .form-actions {
   display: flex;
   align-items: center;
@@ -20,6 +41,18 @@
 .danger-actions {
   display: flex;
   gap: 7px;
+}
+/* Permanent delete reads as text beside the archive button, so it no longer
+   competes with Save; its confirmation keeps the weight. */
+.danger-actions .button.text-danger {
+  color: var(--danger);
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.danger-actions .button.text-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
 }
 .spacer {
   flex: 1;

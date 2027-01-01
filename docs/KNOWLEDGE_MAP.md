@@ -160,7 +160,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 | `useBoardDrag` | The whole drag, including saving the move |
 | `FilterBar` | The filter controls, with no logic of its own |
 
-**Task form.** It sends only the fields the user changed. After a `409` the draft stays, and the user picks between their version and the latest.
+**Task form.** It sends only the fields the user changed. After a `409` the draft stays, and the user picks between their version and the latest. Fields render at 16 px up to 640 px wide and 14 px above it, which stops iOS Safari from zooming the page when a field takes focus, while labels stay at 12 px and keep the required mark on their own line. The required fields carry `required`, so the mark stays out of the accessible name. Opening an existing task on a touch device leaves the title unfocused, so the on-screen keyboard waits until the user picks a field; focus still lands inside the dialog. Permanent delete is a text-style button and archive keeps its own button beside it.
 
 **Managers.** A deletion warning first refreshes both task lists. Until they arrive it says it is checking, and a failed load is never shown as zero tasks. An edited row keeps its draft while polling updates the other rows.
 
