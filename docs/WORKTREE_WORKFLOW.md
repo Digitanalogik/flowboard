@@ -13,10 +13,9 @@ How a change gets from the backlog to `main`. It is the same for people and AI a
 git fetch origin && git pull --ff-only origin main
 make ws-new SLUG=bl56-four-columns SLOT=1
 cd ../Kanban-worktrees/bl56-four-columns
-eval "$(./scripts/worktree.sh env)"   # ports, Compose project, image tag
 ```
 
-`ws-new` creates the branch `ws/<slug>`, installs the packages, and runs `make verify`. Start the slug with the item's ID so the checks can match the merge to its row.
+`ws-new` creates `ws/<slug>`, installs packages and runs `make verify`. Start the slug with the item's ID. Then [load the slot](#port-slots).
 
 There are four slots, and a review checkout takes one too. Start with two writers and one reviewer, and keep the fourth for fixes or a second review.
 
@@ -95,8 +94,19 @@ Slots change host ports only. Inside the containers the ports stay the same.
 | 3 | `3300` | `8380` | `5732` |
 | 4 | `3400` | `8480` | `5832` |
 
-`eval "$(./scripts/worktree.sh env)"` exports the slot's ports with a unique Compose project name and a `dev-*` image tag, so a build never overwrites a release image. Load it in every new shell, also before `docker compose down`.
+Load the slot in every new shell and after switching worktrees. If this fails, stop before running any Compose command.
 
-`tools/worktree-command-generator.html` is an offline page that writes these commands for a chosen slug and slot.
+```bash
+unset WORKTREE_SLOT COMPOSE_PROJECT_NAME IMAGE_TAG FRONTEND_PORT PLAYWRIGHT_PORT
+unset BACKEND_PORT DB_EXPOSE_PORT CORS_ORIGINS
+slot_env=$(./scripts/worktree.sh env) && eval "$slot_env" &&
+  : "${WORKTREE_SLOT:?}" "${COMPOSE_PROJECT_NAME:?}" "${IMAGE_TAG:?}" \
+    "${FRONTEND_PORT:?}" "${PLAYWRIGHT_PORT:?}" "${BACKEND_PORT:?}" \
+    "${DB_EXPOSE_PORT:?}" "${CORS_ORIGINS:?}"
+```
+
+For disposable tests, use the [guarded commands](KNOWLEDGE_MAP.md#integration-tests).
+
+`tools/worktree-command-generator.html` generates setup commands offline.
 
 If a sandbox blocks a command, hand it to the user. For Antigravity, see [the worktree-ops skill](../.agents/skills/worktree-ops/SKILL.md).
