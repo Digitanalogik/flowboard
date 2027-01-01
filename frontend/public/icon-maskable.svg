@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Flowboard">
+  <!-- Source of the maskable PNG in the manifest and of the iOS home-screen
+       icon. Same tile and gradient as icon.svg, with no rounded corners: the
+       launcher draws the shape itself, so the gradient has to reach every edge.
+       The glyph is 272 px with a 36 px stroke, not the 352 px of icon.svg, so
+       that its four rounded corners stay inside the centred 80 % safe zone a
+       circular mask leaves. The farthest point of a corner is
+       sqrt(2) * (154 - 54) + 54 = 195.4 px from the centre, against a safe
+       radius of 204.8 px. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1" />
+      <stop offset="1" stop-color="#7c3aed" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#tile)" />
+  <g fill="none" stroke="#ffffff" stroke-width="36">
+    <rect x="120" y="120" width="272" height="272" rx="36" />
+    <path d="M211 120v272M301 120v272" />
+  </g>
+  <!-- icon-512-maskable.png and apple-touch-icon.png (180 px) are rendered from this file
+    with Inkscape 1.4. The commands are in docs/KNOWLEDGE_MAP.md: XML does not
+    allow two hyphens in a row inside a comment. -->
+</svg>

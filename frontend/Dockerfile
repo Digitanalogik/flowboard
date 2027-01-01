@@ -3,6 +3,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY tsconfig*.json vite.config.ts index.html ./
+# Vite serves `public/` in development and copies it into `dist` at build time,
+# so the icons and the manifest have to be here or the image would 404 on them.
+COPY public ./public
 COPY src ./src
 RUN npm run build
 

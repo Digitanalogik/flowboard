@@ -3,7 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111827" />
+    <!-- Tab icon and home-screen identity, all served from `public/`. The
+      raster icon is the fallback for browsers that ignore an SVG one. -->
+    <link rel="icon" href="/icon.svg" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="mask-icon" href="/mask-icon.svg" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="application-name" content="Flowboard" />
+    <meta name="apple-mobile-web-app-title" content="Flowboard" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- First paint only: App.tsx overwrites both with the theme in use. Each
+      is the header colour (the surface token) of its theme in
+      src/styles/base.css. -->
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#ffffff"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#151b28"
+    />
+    <!-- Link previews. Static on purpose: a preview must never carry board data.
+      There is no og:image, because it needs an absolute public address. -->
+    <meta
+      name="description"
+      content="Shared Kanban board: move tasks between workflow columns, assign owners and keep an archive."
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Flowboard" />
+    <meta property="og:title" content="Flowboard · Shared Kanban board" />
+    <meta
+      property="og:description"
+      content="Move tasks between workflow columns, assign owners and keep an archive."
+    />
     <title>Flowboard</title>
   </head>
   <body>

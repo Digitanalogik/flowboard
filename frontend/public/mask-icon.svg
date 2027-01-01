@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Flowboard">
+  <!-- Monochrome silhouette for Safari's pinned tabs (`rel="mask-icon"`), which
+       paints the shape in the tab's own tint. Same glyph and proportions as
+       icon.svg, with no tile. -->
+  <g fill="none" stroke="#000000" stroke-width="46">
+    <rect x="80" y="80" width="352" height="352" rx="44" />
+    <path d="M197 80v352M315 80v352" />
+  </g>
+</svg>
