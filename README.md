@@ -93,4 +93,5 @@ npm run dev
 | [AGENTS.md](AGENTS.md) | The rules for changing the code, for people and AI agents |
 | [Knowledge map](docs/KNOWLEDGE_MAP.md) | How the code works |
 | [Workflow](docs/WORKTREE_WORKFLOW.md) | From claiming an item to merging it |
+| [Review](docs/REVIEW.md) | How work is handed over and reviewed |
 | [Changelog](CHANGELOG.md) | What each release changed |

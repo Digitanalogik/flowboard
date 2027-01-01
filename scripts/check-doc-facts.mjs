@@ -41,6 +41,7 @@ export const docBudgets = {
   'docs/KNOWLEDGE_MAP.md': 20_000,
   [ROADMAP_FILE]: 32_000,
   'docs/WORKTREE_WORKFLOW.md': 6_000,
+  'docs/REVIEW.md': 4_000,
 };
 
 const SOURCE_ROOTS = ['backend/src', 'frontend/src'];

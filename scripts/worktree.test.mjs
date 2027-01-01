@@ -430,12 +430,16 @@ test('merge-check fetches main, names conflicts, and changes nothing', t => {
   const dir = createFeature(fixture, 'gate', 1);
   const check = () => runHelper(fixture, ['merge-check'], { cwd: dir });
   const head = commitFile(fixture, dir, 'shared.txt', 'branch\n');
-  assert.equal(check().status, 0);
+  const synced = check();
+  assert.equal(synced.status, 0, synced.stderr);
+  assert.doesNotMatch(synced.stdout, /Rebase/);
+  assert.ok(synced.stdout.includes(`approved ${head.slice(0, 7)}?`));
 
   advanceRemoteMain(fixture, 'other.txt', 'unrelated\n');
   const behind = check();
   assert.equal(behind.status, 0, behind.stderr);
   assert.match(behind.stdout, /1 commit\(s\) behind/);
+  assert.match(behind.stdout, /Rebase on origin\/main/);
 
   advanceRemoteMain(fixture, 'shared.txt', 'main\n');
   const conflict = check();

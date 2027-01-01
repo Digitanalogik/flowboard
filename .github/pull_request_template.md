@@ -2,6 +2,18 @@
 
 **What changes, and for whom:**
 
+## Review request
+
+- **Approved already?** No / yes, by … at commit …
+- **Commit to review:** … on top of `origin/main` …
+- **Start here,** where a mistake would do the most harm:
+- **Least sure about,** including the simpler design you turned down:
+- **Try to break it,** with exact commands or clicks:
+- **Not checked,** or tried only with mocks or stubbed HTTP:
+- **Needs the maintainer's sign-off** (migration, data loss, drag and drop, sign-in, CORS, ingress, Kubernetes security, CI permissions): yes / no
+
+Reviewer: `docs/REVIEW.md` says how to look for blind spots and what to answer.
+
 ## Evidence
 
 | What was checked | Command | Result |
@@ -10,13 +22,8 @@
 | Everything else still works | `make verify`, `make merge-check` | |
 | Extra checks for this kind of change (see `AGENTS.md`) | | |
 
-Tests that used mocks or stubbed HTTP, and checks that were skipped:
+**The worst that could happen, and how to roll back:**
 
-## Risk
+**Made with:** tool and model, number of attempts, whether the first run passed, API cost, the maintainer's own minutes
 
-- The worst that could happen, and how to roll back:
-- Needs the maintainer's sign-off (migration, data loss, drag and drop, sign-in, CORS, ingress, Kubernetes security, CI permissions): yes / no
-
-- [ ] The docs match the code, the item's row is in `docs/DELIVERED.md`, and its spec is deleted
-
-**Review:** someone who did not write this, a person or a fresh AI session, comments with the reviewed SHA, what they ran, and `APPROVE` or `REQUEST CHANGES`. Any later change needs a new look.
+- [ ] Rebased on `origin/main`. The docs match the code, the item's row is in `docs/DELIVERED.md`, and its spec is deleted

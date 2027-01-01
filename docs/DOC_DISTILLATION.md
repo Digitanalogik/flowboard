@@ -10,6 +10,7 @@ Why these docs look the way they do, and how to keep them that way. `make docs-c
    | How does the code work today? | [Knowledge map](KNOWLEDGE_MAP.md) |
    | What comes next, and when is it done? | [Roadmap](ROADMAP_BACKLOG.md) and its specs |
    | How does work reach `main`? | [Workflow](WORKTREE_WORKFLOW.md) |
+   | How do I hand work over, or review it? | [Review](REVIEW.md) |
    | How do I start it, and how do I run it in a cluster? | [README](../README.md), [Kubernetes runbook](../KUBERNETES.md) |
    | How many, and which version? | [Facts](FACTS.md), generated |
    | What happened before? | [Delivered](DELIVERED.md), [audit register](AUDIT_REPORT.md), [changelog](../CHANGELOG.md), Git |

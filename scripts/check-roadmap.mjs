@@ -30,6 +30,7 @@ export const checkedDocs = [
   'docs/FACTS.md',
   'docs/DOC_DISTILLATION.md',
   'docs/WORKTREE_WORKFLOW.md',
+  'docs/REVIEW.md',
   '.agents/skills/worktree-ops/SKILL.md',
 ];
 
