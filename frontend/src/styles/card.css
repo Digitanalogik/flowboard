@@ -151,8 +151,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  /* In a 250px lane a dated card wraps its date onto a second row rather than
+     squeezing the assignee picker below a usable width. */
+  flex-wrap: wrap;
 }
 .quick-assignee {
+  flex: 1 1 70px;
   min-width: 0;
   display: flex;
   flex-direction: row;

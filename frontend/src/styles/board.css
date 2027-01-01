@@ -24,6 +24,14 @@
     background 0.15s,
     box-shadow 0.15s;
 }
+/* From tablet width upward a lane may shrink to 250px, so the four default
+   columns fit a 1,100px half-width desktop window without scrolling sideways.
+   Phones keep the wider 285px lane. */
+@media (min-width: 768px) {
+  .kanban-column {
+    flex: 1 0 250px;
+  }
+}
 .kanban-column.column-over {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 8%, var(--surface-2));
@@ -73,6 +81,10 @@
   flex: 1;
   gap: 9px;
   min-height: 95px;
+  /* A card's visually hidden text is absolutely positioned. Without a
+     positioned ancestor it is laid out against the viewport and stretches the
+     page itself. */
+  position: relative;
 }
 .column-empty {
   border: 1px dashed var(--border);
