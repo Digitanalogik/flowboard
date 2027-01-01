@@ -127,7 +127,6 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-52 | P3 L            | WS-2   | BL-46 | -        | Local EC2-style dashboard to see worktrees and start, open, and retire agent sessions. **Split:** pending — design note and maintainer decision come first |
 | BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try the 1.0.7 candidate with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
-| BL-78 | P1 S | WS-2 | - | - | Validate Compose slot ownership before use, support recovery, and test the documented commands. |
 
 ---
 
