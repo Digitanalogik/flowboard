@@ -93,7 +93,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
 | BL-17 | P2 M            | WS-3   | BL-10, BL-16, BL-49  | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
 | BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
-| BL-54 | P2 M            | WS-3   | BL-40, BL-41         | -              | Align task titles and right-hand priorities, increase board text sizes and use available space for responsive columns. |
 
 ---
 
@@ -179,3 +178,4 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-48 | DONE | Core | - | AUD-29 | `62452e4` merged (branch `ws/bl48-default-deny-guard`): default-deny `RequestPrincipal` `APP_GUARD` with `AUTH_MODE=disabled_trusted_lan` escape hatch, `@Public()` probes, and the Auth Architecture RFC (Parent BL-27). |
 | BL-49 | DONE | Core | - | AUD-29 | `fcbc49f` (branch `ws/bl49-authentication-session`): OIDC Authorization Code + PKCE sessions with built-in JWKS/ID-token verification, `HttpOnly` Secure CSRF-bound cookies, `viewer`/`member`/`admin` RBAC that honours only `email_verified` addresses, a dedicated `/api/auth/*` rate-limit tier, logout revocation, and sign-in/sign-out UI that keeps trusted-LAN chrome unchanged (Parent BL-27). |
 | BL-50 | DONE | Core | - | AUD-30 | `bf48c37` merged (branch `ws/bl50-parallel-concurrency`): two-client measurement adopted 10 s drag/draft-paused adaptive polling (mean 4.4 s idle, 12 ms on tab return, 18 GET/min, 0 GETs while dragging, drafting or hidden); the evidence is a no-go for `BL-51` SSE. |
+| BL-54 | DONE | Core | - | - | `756eaf2` (branch `ws/bl54-board-readability`) aligns card and drag preview titles, puts priority on the right, enlarges board text and shares space across 285–400 px columns. |
