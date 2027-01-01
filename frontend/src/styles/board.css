@@ -81,6 +81,10 @@
   flex: 1;
   gap: 9px;
   min-height: 95px;
+  /* A card's visually hidden text is absolutely positioned. Without a
+     positioned ancestor it is laid out against the viewport and stretches the
+     page itself. */
+  position: relative;
 }
 .column-empty {
   border: 1px dashed var(--border);

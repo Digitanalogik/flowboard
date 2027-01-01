@@ -163,7 +163,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Layout.** From 768 px wide and 480 px tall, the board fills the window and each column scrolls on its own. On phones the page scrolls. Columns share the width between 250 and 400 px from 768 px wide (285 to 400 px on phones), then the board scrolls sideways.
 
-**Card dates.** A due date shows the day and short month in the viewer's locale, with the year only when it differs from the current year. The full date stays in the accessible text.
+**Card dates.** A due date shows the day and short month in the viewer's locale, with the year only when it differs from the current year. The full date stays in the accessible text, which a lane keeps inside its own scroll area. In a 250 px lane the date wraps below the assignee picker instead of squeezing it.
 
 **Toasts.** At most five at a time. Errors stay for 8 seconds and are announced immediately. Others stay for 4.
 

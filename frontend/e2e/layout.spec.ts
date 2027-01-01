@@ -213,7 +213,8 @@ async function boardOverflow(page: Page) {
     const doc = document.documentElement;
     return {
       boardOverflow: board.scrollWidth - board.clientWidth,
-      documentOverflow: doc.scrollWidth - doc.clientWidth,
+      pageOverflowX: Math.max(0, doc.scrollWidth - window.innerWidth),
+      pageOverflowY: Math.max(0, doc.scrollHeight - window.innerHeight),
       columnWidths: Array.from(
         document.querySelectorAll<HTMLElement>('.kanban-column')
       ).map(column => column.getBoundingClientRect().width),
@@ -277,7 +278,8 @@ test('BL-56 four default columns fit from 1,100 px without horizontal scroll', a
     await page.setViewportSize({ width, height: 900 });
     const report = await boardOverflow(page);
     expect(report.boardOverflow).toBe(0);
-    expect(report.documentOverflow).toBe(0);
+    expect(report.pageOverflowX).toBe(0);
+    expect(report.pageOverflowY).toBe(0);
     expect(
       Math.max(...report.columnWidths) - Math.min(...report.columnWidths)
     ).toBeLessThan(1);
@@ -334,19 +336,28 @@ test('BL-56 four default columns fit from 1,100 px without horizontal scroll', a
 test('BL-56 five columns still scroll inside the board only', async ({
   page,
 }) => {
+  const year = new Date().getFullYear();
+  const columns = [
+    ...fourDefaultColumns,
+    { ...states[2], id: 'shipped', name: 'Shipped', position: 4 },
+  ];
+  // Every lane carries a dated card, so no hidden date may stretch the page.
+  const datedTasks = columns.map((state, index) => ({
+    ...fixtureTask(`dated${index}`, state, 0, `Dated card ${index}.`),
+    dueDate: `${year + 1}-07-${String(index + 10)}`,
+  }));
   await page.setViewportSize({ width: 1100, height: 900 });
   await workspace(page, false, false, false, {
-    columns: [
-      ...fourDefaultColumns,
-      { ...states[2], id: 'shipped', name: 'Shipped', position: 4 },
-    ],
+    columns,
+    customTasks: datedTasks,
   });
   const board = page.locator('.board');
   const lanes = board.locator('.kanban-column');
   await expect(lanes).toHaveCount(5);
   const report = await boardOverflow(page);
   expect(report.boardOverflow).toBeGreaterThan(0);
-  expect(report.documentOverflow).toBe(0);
+  expect(report.pageOverflowX).toBe(0);
+  expect(report.pageOverflowY).toBe(0);
   expect(Math.min(...report.columnWidths)).toBeGreaterThanOrEqual(250);
 
   // The last lane is reachable by scrolling the board, not the document.
@@ -357,6 +368,114 @@ test('BL-56 five columns still scroll inside the board only', async ({
   expect(last.x).toBeGreaterThanOrEqual(0);
   expect(last.x + last.width).toBeLessThanOrEqual(1100);
   expect(await page.evaluate(() => window.scrollX)).toBe(0);
+
+  // The phone posture keeps the page scroll, but never sideways from a lane.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = await boardOverflow(page);
+  expect(phone.boardOverflow).toBeGreaterThan(0);
+  expect(phone.pageOverflowX).toBe(0);
+});
+
+test('BL-56 dated cards overflow their lane without scrolling the page', async ({
+  page,
+}) => {
+  const year = new Date().getFullYear();
+  const datedCards = Array.from({ length: 30 }, (_, index) => ({
+    ...fixtureTask(
+      `overflow${index}`,
+      fourDefaultColumns[0],
+      index,
+      'Dated card in a long lane.'
+    ),
+    dueDate: `${year + 1}-06-${String((index % 28) + 1).padStart(2, '0')}`,
+  }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await workspace(page, false, false, false, {
+    columns: fourDefaultColumns,
+    customTasks: datedCards,
+  });
+  const lane = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const list = document.querySelector<HTMLElement>(
+      '[data-state-id="todo"] .task-list'
+    )!;
+    return {
+      listScrolls: list.scrollHeight > list.clientHeight,
+      pageOverflowX: Math.max(0, doc.scrollWidth - window.innerWidth),
+      pageOverflowY: Math.max(0, doc.scrollHeight - window.innerHeight),
+    };
+  });
+  expect(lane.listScrolls).toBe(true);
+  expect(lane.pageOverflowX).toBe(0);
+  expect(lane.pageOverflowY).toBe(0);
+
+  // A wheel over the header must not drag the board off screen.
+  await page.mouse.move(640, 24);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('BL-56 the assignee picker keeps a 24 px target in a 250 px lane', async ({
+  browser,
+}) => {
+  const person: Assignee = {
+    id: 'person',
+    name: 'Ada Lovelace',
+    avatarColor: '#1d4ed8',
+    createdAt: states[0].createdAt,
+    updatedAt: states[0].updatedAt,
+  };
+  // Long month names plus a year give the widest date label across locales.
+  const dueDate = `${new Date().getFullYear() + 1}-12-31`;
+  for (const locale of ['en-US', 'de-DE', 'pt-BR']) {
+    const context = await browser.newContext({
+      locale,
+      viewport: { width: 1024, height: 900 },
+    });
+    try {
+      const page = await context.newPage();
+      await workspace(page, false, false, false, {
+        columns: fourDefaultColumns,
+        assignees: [person],
+        customTasks: [
+          {
+            ...fixtureTask('dense', fourDefaultColumns[0], 0, ''),
+            title:
+              'A long card title that wraps onto several lines in a narrow lane. '.repeat(
+                2
+              ),
+            priority: 'CRITICAL',
+            assigneeId: person.id,
+            assignee: person,
+            dueDate,
+          },
+        ],
+      });
+      const card = page.locator('[data-task-id="dense"]');
+      const meta = await bounds(card.locator('.card-meta'));
+      const picker = await bounds(card.locator('.quick-assignee select'));
+      const due = await bounds(card.locator('.due-date'));
+      expect(picker.width, `${locale} picker width`).toBeGreaterThanOrEqual(24);
+      expect(picker.height, `${locale} picker height`).toBeGreaterThanOrEqual(
+        24
+      );
+      expect(picker.x, `${locale} picker left`).toBeGreaterThanOrEqual(meta.x);
+      expect(
+        picker.x + picker.width,
+        `${locale} picker right`
+      ).toBeLessThanOrEqual(meta.x + meta.width + 1);
+      expect(due.x + due.width, `${locale} date right`).toBeLessThanOrEqual(
+        meta.x + meta.width + 1
+      );
+      expect(overlaps(picker, due), `${locale} picker over date`).toBe(false);
+      expect(
+        await card.evaluate(el => el.scrollWidth - el.clientWidth),
+        `${locale} card overflow`
+      ).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
