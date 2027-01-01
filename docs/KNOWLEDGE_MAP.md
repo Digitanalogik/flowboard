@@ -1,277 +1,238 @@
-# Flowboard Knowledge Map
+# Knowledge map
 
-> Living technical and architectural reference for the Flowboard Kanban repository. Generated size, test, route, and release-tag facts live in [`FACTS.md`](FACTS.md).
-> Last mapped: **2027-01-01** for the `1.0.6` release prep (packages `1.0.6`). This file describes `main`; the [evidence register](AUDIT_REPORT.md) and [delivery plan](ROADMAP_BACKLOG.md) are historical registers, not a description of the current tree.
+How Flowboard works on `main`, by area. Open the section for the code you are about to change. The rules that must not break are in [AGENTS.md](../AGENTS.md), and versions and counts are in [FACTS.md](FACTS.md). This file holds what the code does not tell you at a glance.
 
----
+- [System](#system)
+- [Where things are](#where-things-are)
+- [Configuration](#configuration)
+- [Database](#database)
+- [API](#api)
+- [Sign-in and roles](#sign-in-and-roles)
+- [Frontend](#frontend)
+- [Drag and drop](#drag-and-drop)
+- [Infrastructure](#infrastructure)
+- [Tests](#tests)
+- [Prepared but not built](#prepared-but-not-built)
 
-## 1. System Topology, Trust Posture & Strategic Evolution
-
-Flowboard runs as a three-tier, single-workspace Kanban web application. Human sign-in is an OIDC Authorization Code + PKCE session layer (`BL-49`, `AUD-29`) that is opt-in through `AUTH_MODE=enforced`; the default `disabled_trusted_lan` mode keeps every deployment on localhost or a firewalled trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-42` + `BL-27`) passes negative-access verification.
+## System
 
 ```text
-Browser (Desktop / Ultrabook / Tablet / 1024x600 Palmbook / Smartphone)
-  │  HTTP :3000 (local/Compose) or :30080 (K8s LAN NodePort)
-  │  [Wave 4 Target: HTTPS :443 Ingress + TLS 1.3 + Rate Limits + OIDC / M2M Bearer]
+Browser
+  │ http :3000 (Vite or Compose), :30080 (Kubernetes LAN)
   ▼
-Frontend (Nginx unprivileged :3000 in prod | Vite dev server :3000 in dev)
-  ├── Static SPA assets (React 19 + React Router 7 + TanStack Query 5 + @dnd-kit)
-  └── Reverse proxy: /api/* ──► Backend (NestJS 12.8.0 :8080)
-                                    │  TypeORM 1.1 (pg driver)
-                                    ▼
-                                PostgreSQL 19 (:5432)
-                                (named volume / 10Gi RWO PVC)
+Frontend: Nginx, or Vite in development
+  ├─ static React app
+  └─ /api/* ─► Backend: NestJS :8080 ─► PostgreSQL 19 :5432
 ```
 
-### Port & Origin Matrix
+The browser only talks to the frontend origin.
 
-| Environment             | Browser URL                | Frontend Port              | Backend Port          | DB Port               | CORS Origin(s)             |
-| ----------------------- | -------------------------- | -------------------------- | --------------------- | --------------------- | -------------------------- |
-| Local dev (Vite + Nest) | `http://localhost:3000`    | `3000` (Vite)              | `8080` (Nest)         | `5432`                | `http://localhost:3000`    |
-| Docker Compose          | `http://localhost:3000`    | `3000:3000`                | `127.0.0.1:8080:8080` | `127.0.0.1:5432:5432` | `http://localhost:3000`    |
-| K8s Base                | `http://flowboard.invalid` | `3000` (ClusterIP)         | `8080` (ClusterIP)    | `5432` (ClusterIP)    | `http://flowboard.invalid` |
-| K8s LAN Overlay         | `http://10.15.10.4:30080`  | `30080 -> 3000` (NodePort) | `8080` (ClusterIP)    | `5432` (ClusterIP)    | `http://10.15.10.4:30080`  |
+| Environment | Browser URL | Backend and database |
+| --- | --- | --- |
+| Local development | `http://localhost:3000` (Vite) | `localhost:8080` and `localhost:5432` |
+| Compose | `http://localhost:3000` | Published on `127.0.0.1` only |
+| Kubernetes LAN overlay | `http://10.15.10.4:30080` | Reachable inside the cluster only |
 
-### Environment Variables
+Compose publishes the frontend on every interface unless `FRONTEND_PORT` includes an address, such as `127.0.0.1:3000`.
 
-| Variable                                            | Consumer           | Current Default                          | Purpose & Known Caveats                                                                                                                                  |
-| --------------------------------------------------- | ------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                                          | Backend            | — (`production` in containers)           | Runtime mode; `production` disables `/api/docs` + `/api/docs-json` unless `ENABLE_SWAGGER=true` (`BL-13`)                                                |
-| `ENABLE_SWAGGER`                                    | Backend            | unset                                    | `true` explicitly enables Swagger UI + OpenAPI document in production (`BL-13`); documentation is always enabled when `NODE_ENV` is not `production`    |
-| `PORT`                                              | Backend            | `8080`                                   | NestJS listen port (`0.0.0.0`)                                                                                                                           |
-| `DB_HOST` / `DB_PORT`                               | Backend            | `localhost` / `5432`                     | PostgreSQL host (`database` in Compose/K8s) and port                                                                                                     |
-| `DB_NAME`                                           | Backend / Postgres | `flowboard`                              | Database name (fresh installs only; see `AUD-28`, `BL-33`)                                                                                               |
-| `DB_ADMIN_USER`                                     | Postgres / K8s     | `flowboard_admin` (Compose/K8s ConfigMap) | `BL-25` bootstrap superuser used only for database init, backup and restore; password comes from the separate `flowboard-database-admin` Secret (`ADMIN_PASSWORD`). |
-| `DB_ADMIN_PASSWORD`                                 | Compose / K8s      | `.env` / `flowboard-database-admin`      | Bootstrap admin password (never commit `.env` or `kubernetes/secret.yaml`). |
-| `DB_USER`                                           | Backend / Postgres | `flowboard_app`                          | Least-privilege application role (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) created on fresh `PGDATA` by `kubernetes/base/scripts/init-database-roles.sh`; backend and migrations connect only as this role (`BL-25`). |
-| `DB_PASSWORD`                                       | Backend / Postgres | `flowboard` (code) / `.env` / K8s Secret | Application role password from the `flowboard-database` Secret (`DB_PASSWORD`) (never commit `.env` or `kubernetes/secret.yaml`). |
-| `DB_SSL`                                            | Backend            | `false`                                  | Only the literal `true` enables TLS, with `rejectUnauthorized: true` by default (`BL-12`; `buildSslConfig` in `data-source.ts` resolves the posture for the runtime, `migration:run` and the TypeORM CLI) |
-| `DB_SSL_CA`                                         | Backend            | unset                                    | Optional PEM trust-anchor path read once at startup; a missing file aborts startup with an `ENOENT` error naming the path (`BL-12`)                       |
-| `DB_SSL_REJECT_UNAUTHORIZED`                        | Backend            | `true`                                   | Only the literal `false` disables certificate verification — a local self-signed testing opt-out that is ignored unless `DB_SSL=true` (`BL-12`)           |
-| `DB_LOGGING`                                        | Backend            | `false`                                  | When `'true'`, enables TypeORM SQL query logging                                                                                                         |
-| `CORS_ORIGINS`                                      | Backend            | `http://localhost:3000`                  | Comma-separated exact allowed browser origins                                                                                                            |
-| `IMAGE_PREFIX` / `IMAGE_TAG`                        | Compose            | `localhost/digitanalogik` / `1.0.6`      | Container image prefix and immutable release tag (override `IMAGE_TAG=dev-*` locally)                                                                    |
-| `DB_EXPOSE_PORT` / `BACKEND_PORT` / `FRONTEND_PORT` | Compose            | `5432` / `8080` / `3000`                 | Host port mappings (bind `FRONTEND_PORT=127.0.0.1:3<N>00` per worktree slot)                                                                             |
-| `AUTH_MODE` / `PUBLIC_INTERNET_MODE`                | Backend            | `disabled_trusted_lan` / `false`         | `enforced` requires a verified OIDC session; `PUBLIC_INTERNET_MODE=true` with disabled auth aborts startup (`BL-48`)                                      |
-| `OIDC_ISSUER` / `OIDC_CLIENT_ID`                    | Backend            | unset                                    | OIDC provider identity (`https://accounts.google.com` for Google, a Keycloak realm URL for development); both mandatory for sign-in, and the issuer URL is validated at boot (`BL-49`) |
-| `OIDC_CLIENT_SECRET`                                 | Backend            | unset                                    | Optional: sent as a client credential on the code exchange when set; omitted for public PKCE clients. A wrong value makes the provider reject the exchange (`401`) with a logged reason (`BL-49`). Kubernetes reads it from the optional external `flowboard-oidc` Secret via `secretKeyRef` (`BL-53`) |
-| `OIDC_REDIRECT_URI` / `OIDC_POST_LOGOUT_REDIRECT_URI` | Backend          | unset                                    | Handshake callback through the frontend origin (e.g. `http://localhost:3000/api/auth/callback`); the post-logout value is validated at boot but reserved — logout is a local 204 revoke, not an IdP redirect (`BL-49`) |
-| `OIDC_ROLE_CLAIM` / `OIDC_ADMIN_ROLES` / `OIDC_MEMBER_ROLES` | Backend    | `roles` / `admin,flowboard-admin` / `member,flowboard-member` | Claim name (`groups` for Keycloak) and values mapped to `admin`/`member`; unmatched identities stay `viewer` (`BL-49`)          |
-| `OIDC_ADMIN_EMAILS` / `OIDC_MEMBER_EMAILS`          | Backend            | unset                                    | Email fallback for providers without group claims (e.g. Google), comma-separated, case-insensitive (`BL-49`)                                            |
-| `SESSION_TTL_SEC` / `AUTH_COOKIE_SECURE`             | Backend            | `28800` / `false`                        | Session cookie lifetime (60–604800 s) and forcing the `Secure` attribute when the proxy hop cannot signal HTTPS (`BL-49`)                                |
+## Where things are
 
----
-
-## 2. Database Schema, Persistence & Concurrency Map
-
-Schema is managed strictly via committed TypeORM migrations (`synchronize: false`, `migrationsRun: false`).
-
-- **Data source:** [`backend/src/database/data-source.ts`](../backend/src/database/data-source.ts)
-- **Entities:** [`backend/src/database/entities.ts`](../backend/src/database/entities.ts)
-- **Migrations:**
-  - [`backend/src/database/migrations/1710000000000-InitialSchema.ts`](../backend/src/database/migrations/1710000000000-InitialSchema.ts) defines the fresh baseline, including the ordering constraints and seed states (`BL-33`).
-  - [`1710000001000-ActivePositionMetadata.ts`](../backend/src/database/migrations/1710000001000-ActivePositionMetadata.ts) ensures `typeorm_metadata` exists and records the original expression for `tasks.active_position` under the current database and schema. Its rollback removes the entry and drops the table if empty. Neither direction changes application tables or indexes.
-- **Database error translation & locking helpers:** [`backend/src/common.ts`](../backend/src/common.ts) (`DatabaseExceptionFilter` registered globally via `APP_FILTER` in [`backend/src/app.module.ts`](../backend/src/app.module.ts), `sortUniqueIds`, `lockWorkflowStates`, `lockAllWorkflowStates`)
-
-### Entity-Relationship Overview
-
-```text
-workflow_states (1) ◄── [RESTRICT] ── (N) tasks (N) ── [SET NULL] ──► (0..1) assignees
-```
-
-### Current Tables & Concurrency Controls (`BL-07`)
-
-1. **`workflow_states`**
-   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()` — native in PostgreSQL 13+; `InitialSchema` no longer loads the redundant `pgcrypto` extension, `AUD-38`)
-   - `name`: `varchar(100) NOT NULL` — unique case-insensitively via `uq_workflow_states_lower_name` on `lower("name")`
-   - `color`: `varchar(20) NOT NULL DEFAULT '#64748b'`
-   - `position`: `integer NOT NULL` — indexed via `idx_workflow_states_position` and constrained by `chk_workflow_states_position_non_negative` (`CHECK ("position" >= 0)`) and `uq_workflow_states_position` (`UNIQUE ("position") DEFERRABLE INITIALLY DEFERRED`)
-   - `is_completion_state`: `boolean NOT NULL DEFAULT false` — suppresses overdue indicator (`BL-10` exposes in DTOs and `StateManager`)
-   - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
-   - **Seeded rows (`ON CONFLICT DO NOTHING`):** `ToDo` (`0`, `false`), `In Progress` (`1`, `false`), `Testing` (`2`, `false`), `Done` (`3`, `true`).
-
-2. **`assignees`**
-   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()`)
-   - `name`: `varchar(120) NOT NULL` (duplicates permitted; `BL-34` evaluates handle/email disambiguation)
-   - `avatar_color`: `varchar(20) NOT NULL DEFAULT '#6366f1'`
-   - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
-
-3. **`tasks`**
-   - `id`: `uuid` PK (`DEFAULT gen_random_uuid()`)
-   - `title`: `varchar(200) NOT NULL`
-   - `description`: `text NOT NULL DEFAULT ''`
-   - `state_id`: `uuid NOT NULL` FK → `workflow_states(id) ON DELETE RESTRICT` (`eager: true` in TypeORM)
-   - `assignee_id`: `uuid NULL` FK → `assignees(id) ON DELETE SET NULL` (`eager: true` in TypeORM)
-   - `priority`: `task_priority_enum NOT NULL DEFAULT 'MEDIUM'` (`LOW | MEDIUM | HIGH | CRITICAL`; the entity binds that PostgreSQL type name explicitly through `enumName: 'task_priority_enum'`, so the schema diff requests no enum DDL — `BL-12`)
-   - `due_date`: `date NULL` (ISO `YYYY-MM-DD`)
-   - `position`: `integer NOT NULL` (0-based contiguous among active tasks per `state_id`; constrained by `chk_tasks_position_non_negative` `CHECK ("position" >= 0)` and retained as `NOT NULL` on archived rows for `1.0.3`/`1.0.4` binary rollback compatibility)
-   - `active_position`: `integer GENERATED ALWAYS AS (CASE WHEN "archived_at" IS NULL THEN "position" END) STORED` + `uq_tasks_state_active_position` (`UNIQUE ("state_id", "active_position") DEFERRABLE INITIALLY DEFERRED`) — PostgreSQL computes the key and enforces uniqueness at `COMMIT`. `Task.activePosition` maps the stored expression with `select`, `insert` and `update` disabled. Response DTOs omit it.
-   - `version`: `integer NOT NULL DEFAULT 1` with `chk_tasks_version_positive` (`CHECK ("version" >= 1)`) — exposed on `Task` API responses and incremented **only** when a content, relation (including `AssigneesService.remove` unassignment and `StatesService.remove` migration), archive/restore, or cross-column move mutation actually changes persisted state (`IS DISTINCT FROM` guarded on `PATCH`, never bumped on unchanged patches, same-column reorders, or neighbor position shifts, preventing false `BL-36` edit conflicts)
-   - `archived_at`: `timestamptz NULL` (`NULL` = active board task; non-null = archived)
-   - `created_at`, `updated_at`: `timestamptz NOT NULL DEFAULT now()`
-   - **Indexes:** `idx_tasks_state`, `idx_tasks_assignee`, `idx_tasks_archived`, `idx_tasks_state_archive_position (state_id, archived_at, position)`
-
-### Locking Hierarchy, Bulk Renumbering & Error Translation
-
-- **Deterministic lock order (`BL-07`, `BL-29`):** Acyclic lock order `pg_advisory_xact_lock` → `workflow_states` (ascending UUID) → `assignees` → `tasks`. State catalog mutations (`StatesService.create`, `reorder`, `remove`) acquire the transaction-scoped advisory lock followed by `SELECT ... FROM "workflow_states" ORDER BY "id" ASC FOR UPDATE`; single-row updates (`StatesService.update`, `AssigneesService.update`) lock only their target row `FOR UPDATE`, emit targeted column-only SQL `UPDATE`s (`IS DISTINCT FROM` guarded), and read the fresh entity via `manager.findOneBy` inside the transaction before releasing the lock (preventing post-commit `404` races with concurrent `DELETE`). Task mutations (`TasksService.create`, `update`, `move`, `archive`, `restore`, `remove`) canonicalize UUIDs, lock affected `workflow_states` rows in ascending UUID order (`FOR NO KEY UPDATE`), lock any referenced `assignees` row (`FOR KEY SHARE`), and lock the target `tasks` row (`FOR UPDATE`, with a `SAVEPOINT` re-verify loop if a concurrent state move or deletion changed `task.state_id`); `update`/`archive`/`restore` likewise return `manager.findOne` inside the locked transaction. `AssigneesService.remove` locks the `assignees` row `FOR UPDATE` before atomically nulling `tasks.assignee_id` and incrementing `tasks.version` across active and archived tasks.
-- **Parameterized bulk SQL renumbering:** `TasksService.move`/`renumber` and `StatesService.reorder`/`remove` shift positions with single parameterized bulk `UPDATE` statements (`unnest` / `ROW_NUMBER()` CTE) that leave shifted neighbors' `updated_at` and `version` untouched.
-- **Global `DatabaseExceptionFilter` (`backend/src/common.ts`):** Translates PostgreSQL `QueryFailedError` SQLSTATEs `23505` (constraint-aware `409 Conflict`), `23503` (`409 Conflict` when still referenced, `400 Bad Request` when parent missing), `23514` (`400 Bad Request`), and `40001`/`40P01` (`409 Conflict`), while sanitizing unexpected DB errors to `500 Internal Server Error` without leaking SQL.
-
-### Critical TypeORM & PostgreSQL Pitfalls
-
-- **Never call `repository.save(loadedEntity)` for partial updates (`AUD-24`, `AUD-31`):** First, eager `task.state` and `task.assignee` objects on a loaded `Task` overwrite changed scalar `stateId`/`assigneeId` fields during `save()`. Second, under PostgreSQL `READ COMMITTED`, TypeORM's internal diff `SELECT` inside `save()` compares stale in-memory fields against concurrent commits and overwrites unrelated columns! Always execute **targeted column-only SQL `UPDATE` statements** (`BL-29`).
-- **Migration execution paths:** Local dev runs `npm run migration:run`; Docker Compose runs `node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && node dist/main.js`; Kubernetes runs `migration:run` inside `flowboard-backend`'s `database-migration` init container (`replicas: 1`, `strategy: Recreate`).
-- **Schema parity (`BL-12`, `BL-47`).** The entities use the baseline names for indexes, foreign keys, checks and deferred unique constraints. The `lower(name)` expression index stays under migration control. TypeORM reads the generated expression from `typeorm_metadata` and compares its text with `asExpression`. Keep both in sync when changing the expression.
-- **Restoring under a different database name.** TypeORM looks up the generated expression by database name. Update the `database` field of the restored `tasks.active_position` metadata row to match the destination before checking parity. Otherwise the diff proposes dropping and recreating the column. Never apply that DDL.
-- [Schema integration tests](../backend/test/integration/schema.spec.ts) require `createSchemaBuilder().log()` to return an empty `upQueries` array after migration and after a full revert and reapply. PostgreSQL catalog assertions independently verify constraint definitions, deferral flags, the stored expression and index definitions because the diff can match constraints by name alone. See [`FACTS.md`](FACTS.md) for the test inventory.
-
----
-
-## 3. Backend Architecture & REST API Contract
-
-- **Entrypoint:** [`backend/src/main.ts`](../backend/src/main.ts)
-  - [Shared HTTP configuration](../backend/src/configure-app.ts) validates `TRUST_PROXY` (socket peer by default, exact hop count or IP/CIDR list) and sets up the BL-24 request-ID middleware and error-code interceptor, global prefix `api`, `helmet()`, a `256kb` JSON body limit mirroring Nginx's `client_max_body_size 256k` (`BL-06`), global `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`, and `CORS_ORIGINS` (exposing `X-Request-Id`).
-  - **Request correlation & structured logging (`BL-24`, `AUD-18`):** [`request-id.middleware.ts`](../backend/src/common/request-id.middleware.ts) validates an inbound `X-Request-Id` (`[A-Za-z0-9._:-]{1,128}`) or generates a UUID, echoes it on every response, and emits exactly one single-line JSON `http_request` access log on response `finish`/`close` (aborted connections log `499` `CLIENT_CLOSED_REQUEST`). Records carry `method`, query-free `originalUrl` `path`, `status`, monotonic `durationMs`, `requestId`, a sanitized `errorCode` (HTTP status name or `DB_<sqlstate>`; never driver messages), and a reserved `actorId` populated from `AsyncLocalStorage` via `setRequestActorId` (ready for `BL-27`). [`structured-logger.ts`](../backend/src/common/structured-logger.ts) never reads headers, query strings, or request bodies into the record and exposes `redactHeaders()` for `Authorization`/`Cookie`/secret headers. [`request-error-code.interceptor.ts`](../backend/src/common/request-error-code.interceptor.ts) annotates thrown `HttpException`/driver errors; the middleware falls back to status-derived codes for unmatched routes. The `DatabaseExceptionFilter` and `HealthController` diagnostic error logs also append the active `requestId` from the request context. A Prometheus `/metrics` endpoint is intentionally not exposed and must be evaluated separately behind internal or authenticated access.
-  - The [entrypoint](../backend/src/main.ts) registers `app.enableShutdownHooks()` (`BL-38` / `AUD-39`): `SIGTERM`/`SIGINT` now drain in-flight HTTP requests and destroy the TypeORM pool instead of killing the process mid-query.
-  - Mounts Swagger UI at `/api/docs` and OpenAPI 3.1 at `/api/docs-json` only when `NODE_ENV` is not `production` or `ENABLE_SWAGGER=true` (`BL-13` / `AUD-13`; both routes return `404` otherwise). When `AUTH_MODE=enforced`, `/api/docs`, `/api/docs/*`, `/api/docs-json` and `/api/docs-yaml` require a valid session cookie and answer anonymous requests with `401` (`BL-53`). The [Nest CLI Swagger plugin](../backend/nest-cli.json) adds validation metadata. Controllers map public fields into explicit response DTOs, including nested workflow states and assignees. Tasks expose read-only `version` and exclude generated `active_position`.
-  - [Contract tests](../scripts/check-openapi.test.mjs) fetch the compiled application's HTTP document with the database connection factory disabled. When changing a route, update the operation table and the [frontend API types](../frontend/src/types.ts) together. TypeScript checks exact schema parity, including optional PATCH properties and explicit `null` for clearing `assigneeId` and `dueDate`. The UI-only `Filters` state is separate from task query parameters.
-
-### REST Endpoints (Current Behavior & Tracked Fixes)
-
-| Method & Path                 | Input / Query                                                                                     | Current Status & Response             | Business Rules & Tracked Deviations                                                                                                                                                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`             | —                                                                                                 | `200 { status, database, timestamp }` | Runs `SELECT 1`; sanitized `503 { status: 'unavailable', database: 'disconnected' }` on DB failure (`BL-13` / `AUD-13`)                                                                                                                                                                                  |
-| `GET /api/health/live`        | —                                                                                                 | `200 { status, uptimeSeconds }`       | Process liveness (no DB query; stays `200` through DB outages)                                                                                                                                                                                                                                       |
-| `GET /api/health/ready`       | —                                                                                                 | `200 { status, database }`            | K8s readiness probe (`SELECT 1`; sanitized `503` while the database is unavailable, automatic `200` after recovery — `BL-13`)                                                                                                                                                                          |
-| `GET /api/states`             | —                                                                                                 | `200 WorkflowState[]`                 | Ordered by `position ASC`                                                                                                                                                                                                                                            |
-| `POST /api/states`            | `{ name (1..100, trimmed), color (hex) }`                                                         | `201 WorkflowState`                   | Transactional; takes the state-catalog advisory lock and row locks before appending at the end of `workflow_states`; forces `isCompletionState: false` (configurable completion columns remain open in `BL-10`); `409` on duplicate `lower(name)`                                                                                                                      |
-| `PATCH /api/states/reorder`   | `{ stateIds: uuid[] }`                                                                            | `200 WorkflowState[]`                 | Transactional; requires every state ID exactly once (`400`)                                                                                                                                                                                                          |
-| `PATCH /api/states/:id`       | `{ name?, color? }`                                                                               | `200 WorkflowState`                   | Transactional `FOR UPDATE` targeted column-only SQL `UPDATE` (`IS DISTINCT FROM` guarded, fresh `findOneBy`, `BL-29`); `404` missing, `409` duplicate name; `BL-10` adds `isCompletionState?`                                                                          |
-| `DELETE /api/states/:id`      | Body: `{ moveTasksToStateId?: uuid }` or `?moveTasksToStateId=<uuid>` (`BL-23`)                   | `204 No Content`                      | Transactional; `404` missing, `409` if last state or active tasks lack destination, `400` invalid/same destination or conflicting query and body. Migrates active & archived tasks (`AUD-33`/`BL-07` fixes unlocked TOCTOU race)                                                                   |
-| `GET /api/assignees`          | —                                                                                                 | `200 Assignee[]`                      | Ordered by `name ASC`                                                                                                                                                                                                                                                |
-| `POST /api/assignees`         | `{ name (1..120, trimmed), avatarColor? }`                                                        | `201 Assignee`                        | Default `avatarColor: '#6366f1'`                                                                                                                                                                                                                                     |
-| `PATCH /api/assignees/:id`    | `{ name?, avatarColor? }`                                                                         | `200 Assignee`                        | Transactional `FOR UPDATE` targeted column-only SQL `UPDATE` (`IS DISTINCT FROM` guarded, in-transaction `manager.findOneBy`, `BL-29`); `404` missing                                                                                                                 |
-| `DELETE /api/assignees/:id`   | —                                                                                                 | `204 No Content`                      | Transactional; `404` missing; nulls `tasks.assignee_id` before delete                                                                                                                                                                                                |
-| `GET /api/tasks`              | `stateId?`, `assigneeId?` (UUID or `'unassigned'`), `priority?`, `search?` (`<=200`), `archived?` | `200 Task[]`                          | Active ordered `state.position ASC, task.position ASC, created_at ASC`; archived ordered `archived_at DESC, task.position ASC, created_at ASC`. `search` is a literal case-insensitive match (`\`, `%`, `_` escaped with an explicit `ESCAPE '\'` on both `ILIKE` clauses, `AUD-10` / `BL-11`); `archived` accepts only `'true'` or `'false'` (empty, repeated, or other values are `400`, `AUD-19` / `BL-11`); unpaginated (`AUD-17` / `BL-21`) |
-| `GET /api/tasks/:id`          | UUID param                                                                                        | `200 Task`                            | `404` missing                                                                                                                                                                                                                                                        |
-| `POST /api/tasks`             | `{ title (1..200), description? (<=20000), stateId, assigneeId?, priority, dueDate? }`            | `201 Task`                            | Transactional; validates relations (`400`); appends at the locked column end                                                                                                                                                                               |
-| `PATCH /api/tasks/:id`        | Partial `CreateTaskDto` + optional `expectedVersion` (`>= 1`, `BL-36`)                            | `200 Task` (`409` with `currentTask`) | Transactional targeted column-only SQL `UPDATE` (`IS DISTINCT FROM` guarded, fresh `findOne`, `BL-29`), persisting `assigneeId`/`stateId` changes, appending on column change & renumbering source, preserving overlapping disjoint edits, and returning `409 Conflict` with the latest `currentTask` on `expectedVersion` mismatch (`BL-36`); `BL-30` adds non-null DTO guards (`AUD-25`) |
-| `PATCH /api/tasks/:id/move`   | `{ stateId: uuid, targetIndex: int >= 0 }`                                                        | `200 Task`                            | Transactional; rejects archived tasks (`400`), bad state (`400`), out-of-bounds index (`400`); renumbers destination and source with locked bulk SQL                                                                                                  |
-| `POST /api/tasks/:id/archive` | UUID param                                                                                        | `200 Task`                            | Transactional, idempotent; sets `archivedAt = now()` and renumbers column                                                                                                                                                                                            |
-| `POST /api/tasks/:id/restore` | UUID param                                                                                        | `200 Task`                            | Transactional, idempotent; appends to `stateId` (or first state fallback) and clears `archivedAt`                                                                                                                                                                    |
-| `DELETE /api/tasks/:id`       | UUID param                                                                                        | `204 No Content`                      | Transactional permanent delete; renumbers column if task was active                                                                                                                                                                                                  |
-
----
-
-## 4. Frontend, Multi-Device UX & Drag-and-Drop Architecture
-
-### Providers, Shell & TanStack Query Cache
-
-- [`frontend/src/main.tsx`](../frontend/src/main.tsx): `StrictMode` → `QueryClientProvider` (`staleTime: 15_000`, `retry: 1`) → `BrowserRouter` → `App`.
-- [`frontend/src/App.tsx`](../frontend/src/App.tsx): `ToastProvider` (up to 5 toasts, 4s info/success with `role="status"`, 8s error with `role="alert"`, hover/focus timer pause, and evicted timer cleanup), `light`/`dark` theme in `localStorage['flowboard-theme']`, routes `/board` and `/archive`, header modals for `AssigneeManager` and `StateManager` with explicit `aria-label` names at all breakpoints (`BL-40`, `AUD-48`). Its `['tasks', false]` observer is enabled only on `/board` or while a manager modal is open, and `['tasks', true]` only while a manager modal is open, so `/archive` with both managers closed issues no active-task request (`BL-17`, `AUD-23`).
-- **Manager task counts and row drafts (`components/Managers.tsx`):** `StateManager` and `AssigneeManager` deletion warnings count both active and archived tasks; opening a warning refreshes `['tasks', false]` and `['tasks', true]` through `App.tsx`'s `refreshTaskCounts`, keeps the dialog in a neutral checking state that never calls a column empty (or confirms an empty deletion) from a stale, failed or offline-paused snapshot, holds a confirm clicked mid-check until the counts render, and reports a pending or failed list as unknown instead of `0` (`BL-17`, `AUD-15`). The destination picker is a registered `alertdialog` (keyed per column so another row's Delete remounts and focuses it) with an accessible description that focuses itself, traps Tab, cancels on Escape, and clears an unavailable destination instead of substituting another column. Both dialogs accept a row fallback so focus returns to the row across dialog swaps and cancelled checks. `AssigneeRow` and `StateRow` keep row-local drafts that follow server refetches only while untouched, so `BL-50` polling and `refetchOnWindowFocus` refresh clean rows without overwriting unsaved edits, and saved names are trimmed to match the server so later renames reconcile.
-- **Cache keys:** `['states']`, `['assignees']`, `['tasks', false]` (active board), `['tasks', true]` (archive).
-
-### Board Page Decomposition (`pages/Board.tsx`, `components/FilterBar.tsx`, `hooks/`)
-
-`Board.tsx` is a composition shell: it owns the three server-state queries, editor identity, and the page loading/error branches, then delegates filtering, mutations, and drag orchestration to focused hooks. Hooks never import `Board.tsx` and share no mutable module state.
-
-| File | Responsibility |
+| Area | Start here |
 | --- | --- |
-| [`frontend/src/pages/Board.tsx`](../frontend/src/pages/Board.tsx) | Page composition: `['states']`, `['assignees']`, and `['tasks', false]` queries; editor/modal identity; loading and initial/background error branches; renders `FilterBar`, `DndContext`, `KanbanColumn`s, `DragOverlay`, and `TaskForm`. |
-| [`frontend/src/components/FilterBar.tsx`](../frontend/src/components/FilterBar.tsx) | Controlled filter fieldset (search, state, assignee/Unassigned, priority, Clear filters, shown count) with the existing accessible labels and layout; no routing, query, or task-filtering logic. |
-| [`frontend/src/hooks/useBoardFilters.ts`](../frontend/src/hooks/useBoardFilters.ts) | Makes React Router search params the filter source of truth, maps `q`/`state`/`assignee`/`priority` to `Filters`, derives `filtered`, `visibleTasks` (complete active `tasks` through AND `filterTasks`), and `shownStates`; individual updates preserve unrelated params with `replace: true`, while clearing resets to `{}` (dropping unrelated params, matching prior behavior). |
-| [`frontend/src/hooks/useTaskMutations.ts`](../frontend/src/hooks/useTaskMutations.ts) | Five non-move mutations (`createTask`, `updateTask`, `archiveTask`, `deleteTask`, quick `assignTask`), per-task `pendingAssignIds`, `editorBusy`, `['tasks']` prefix invalidation, and BL-36 conflict cache reconciliation (state/assignee catalog merge + active-task cache update/removal). |
-| [`frontend/src/hooks/useBoardDrag.ts`](../frontend/src/hooks/useBoardDrag.ts) | Drag state machine: sensors/collision config, frozen `dragSnapshot`, projected `boardTasks`, displayed-slot persistence, move mutation with optimistic cache and rollback, `settlingDrop` + synchronous `moveLocked`, keyboard focus management, and screen-reader announcements. |
-| [`frontend/src/dragAndDrop.ts`](../frontend/src/dragAndDrop.ts) | Pure `resolveDropTarget`, `projectTasks`, `sameTaskOrder`, `rollbackTaskOrder`, and `taskIndex` helpers. |
-| [`frontend/src/dragSensors.ts`](../frontend/src/dragSensors.ts) | `BoardKeyboardSensor`, `boardCollisionDetection`, and `boardKeyboardCoordinates`. |
-| [`frontend/src/components/TaskForm.tsx`](../frontend/src/components/TaskForm.tsx) | Form draft state, dirty-field `Partial<TaskInput>` + `expectedVersion` submissions, non-destructive 409 conflict recovery, and the archive/permanent-delete confirmations nested inside the editor modal. |
-| [`frontend/src/components/Modal.tsx`](../frontend/src/components/Modal.tsx) | Dialog shell: `role="dialog"`, `aria-modal`, `useId()` title/description wiring, `summary`-aware focus trap and Escape handled on a window listener for the topmost dialog only, focus restoration to the trigger with a region fallback (`restoreFocusFallbackRef`), and `max-height: calc(100dvh - 24px)` scrolling. |
-| [`frontend/src/components/ConfirmDialog.tsx`](../frontend/src/components/ConfirmDialog.tsx) | Portal-rendered `role="alertdialog"` replacement for the native confirm prompt, stacked above `.modal-backdrop`: cancel-focused initial focus, Escape/backdrop cancel, single-activation confirm, same trap and focus-restoration helpers. |
+| HTTP setup, validation, API docs | `backend/src/configure-app.ts`, `backend/src/app.module.ts` |
+| Tasks, columns, assignees | `backend/src/tasks/`, `backend/src/states/`, `backend/src/assignees/` |
+| Row locks and database errors | `backend/src/common.ts` |
+| Request IDs, logs, rate limits | `backend/src/common/` |
+| Sign-in and the auth guard | `backend/src/auth/` |
+| Entities, data source, migrations | `backend/src/database/` |
+| Response shapes | `backend/src/responses.dto.ts`, `frontend/src/types.ts` |
+| App shell, session, theme | `frontend/src/App.tsx` |
+| Board and archive pages | `frontend/src/pages/` |
+| Filters, mutations, dragging | `frontend/src/hooks/`, `frontend/src/dragAndDrop.ts`, `frontend/src/dragSensors.ts` |
+| Dialogs, forms, managers, toasts | `frontend/src/components/` |
+| Styles and colour tokens | `frontend/src/styles.css` |
+| Deployment | `compose.yaml`, `frontend/nginx.conf`, `kubernetes/` |
 
-**Board layout.** Columns share available width equally from 285 to 400 px. Crowded boards scroll horizontally inside `.board`. `TaskCardContents` keeps the drag handle, wrapping title and trailing priority in the same grid on cards and drag previews. Descriptions and metadata start at the title inset.
+## Configuration
 
-**State ownership & contract boundaries:**
+`compose.yaml` shows the settings with their defaults and `.env.example` explains them. These do more than their name says:
 
-- **URL state:** React Router search params remain authoritative for filters; `useBoardFilters` derives data without duplicating filter state in `useState` or syncing via effects.
-- **Complete tasks vs. filtered presentation:** `Board.tsx` passes the complete active `tasks` to `useBoardDrag` and `useBoardFilters`; `visibleTasks` is only the presentation fallback when no drag snapshot/settling drop is active, and `filtered` disables drag activation and edit controls.
-- **Query cache:** cache keys remain `['states']`, `['assignees']`, `['tasks', false]`, and `['tasks', true]`; ordinary task refresh invalidates the `['tasks']` prefix.
-- **Move ownership:** the move mutation stays inside `useBoardDrag` because it shares settlement lifetime, synchronous `moveLocked`, source-state rollback, and keyboard rollback focus with the drag state machine. The remaining five mutations live in `useTaskMutations` and never depend on drag internals.
-- **Conflict reconciliation:** `handleConflictDetected` updates cached catalogs and active tasks without remounting `TaskForm`, so the user's draft and conflict banner survive.
+| Variable | Behaviour |
+| --- | --- |
+| `AUTH_MODE` | `disabled_trusted_lan`, the default, gives every caller full access. `enforced` requires a session |
+| `PUBLIC_INTERNET_MODE` | `true` refuses to start unless sign-in is enforced and `AUTH_COOKIE_SECURE=true` |
+| `TRUST_PROXY` | Number of proxy hops, or a list of proxy addresses. A wrong value lets clients fake their IP and dodge the rate limits. See [proxy trust](../KUBERNETES.md#proxy-trust-and-application-limits) |
+| `ENABLE_SWAGGER` | In production the API docs answer `404` unless this is `true` |
+| `DB_ADMIN_USER` | Superuser for database setup, backup and restore only. The backend and its migrations connect as `DB_USER`, which has no admin rights |
+| `DB_SSL` | Only the literal `true` turns TLS on, and certificates are then verified. See [database TLS](../KUBERNETES.md#database-tls-posture) |
+| `DB_LOGGING` | `true` logs every SQL statement, for local debugging |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | Checked at startup but not used. Sign-out is local |
 
-### Drag-and-Drop Projection State Machine (`useBoardDrag.ts`, `dragAndDrop.ts`, `dragSensors.ts`)
+## Database
 
-1. **Sensors:** `MouseSensor({ distance: 6 })` + `TouchSensor({ delay: 180, tolerance: 6 })` with `>=24×24px` `touch-action: manipulation` handles (`BL-40`, `AUD-43`) + `BoardKeyboardSensor` (`BL-31`, `AUD-26`, `AUD-40`), which reuses `@dnd-kit/core`'s `KeyboardSensor.activators` (including `Space`/`Enter`/`Tab` completion and `Escape` cancel), attaches its `document` `keydown` listener synchronously while ignoring only the activating event, and resolves logical column/index transitions directly (`ArrowUp`/`ArrowDown` within column; `ArrowLeft`/`ArrowRight` into adjacent column's first card or empty column) with synchronous `scrollIntoView` + `useLayoutEffect` handle focus preservation across cross-column `<TaskCard>` remounts.
-2. **Collision Detection (`boardCollisionDetection`):** Requires pointer/keyboard coordinates inside a `type === 'column'` droppable (`pointerWithin`), returning `[]` outside columns to cancel drops. `.board { align-items: stretch }` (`BL-40`, `AUD-41`) stretches short and empty columns to full board height so horizontal drops from lower cards in tall columns remain valid drop targets (`BL-41` evaluates optional viewport-locked column scroll).
-3. **Zero-Double-Displacement Projection (`projectTasks`):** `useBoardDrag` freezes the complete board state in `dragSnapshot` at `dragStart`. `KanbanColumn` uses `projectedOrderStrategy = () => null` and `TaskCard` omits `useSortable` CSS transforms—React renders one `.drag-placeholder` directly in the projected slot while `DragOverlay` (`dropAnimation={null}`) tracks the pointer.
-4. **Drop Handoff (`settlingDrop` + `moveLocked`):** `dragEnd` persists `targetRef.current` (the exact displayed slot), cancels stale moves if `!sameTaskOrder(currentSession.tasks, tasks)`, holds `settlingDrop` across `cancelQueries` → optimistic cache write → HTTP `PATCH` → refetch, and on error runs `rollbackTaskOrder` (preserving concurrent metadata edits and removals) + `focusAfterRollback`.
+Migrations create the schema. They run in the backend container's start command, in the Kubernetes init container, or with `npm run migration:run`. The first migration seeds `ToDo`, `In Progress`, `Testing` and `Done`.
 
----
+| Table | What the columns do not tell you |
+| --- | --- |
+| `workflow_states` | Names are unique ignoring case. `is_completion_state` hides the overdue badge for tasks in that column |
+| `assignees` | Two people may share a name (`BL-34`) |
+| `tasks` | `position` orders the active cards in a column. `active_position` is generated from it and is `NULL` on archived rows, so uniqueness covers active cards only. `version` drives edit conflicts |
 
-## 5. Infrastructure, Security & Wave 4 Target Seams
+**Ordering.** The database refuses negative and duplicate positions. Uniqueness is checked at commit, so one bulk `UPDATE` can renumber a whole column. Keeping the numbers free of gaps is the code's job.
 
-- **Docker Compose & Nginx (`compose.yaml`, `*/Dockerfile`, `frontend/nginx.conf`):** `postgres:19-alpine` (PG 18+ major-version cluster dir `/var/lib/postgresql/19/docker`, mounted at `flowboard-data:/var/lib/postgresql`) + Node 26 multi-stage `flowboard-backend` (`UID 1000`) + `nginx-unprivileged:1.29-alpine` `flowboard-frontend` (`UID 101`). Compose mirrors the Kubernetes `Restricted` profile (`BL-38`): `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and `tmpfs` scratch mounts (`/tmp` everywhere, plus `/var/run/postgresql` and `/var/cache/nginx`). Because `cap_drop: [ALL]` removes the `CAP_SETUID`/`CAP_CHOWN` that the `postgres:19-alpine` root entrypoint needs for `gosu`, the database service starts directly as the image's non-root `postgres` user (uid 70) — verified empirically: the root path fails with `chown: /var/lib/postgresql/19/docker: Operation not permitted`. The backend also sets `stop_grace_period: 30s`, mirroring `kubernetes/base/backend-deployment.yaml`'s `terminationGracePeriodSeconds: 30`: Docker's 10s default is shorter than an ordinary in-flight write, so with the default the shutdown hooks alone still end in `SIGKILL` (verified: exit 137 and the blocked row rolled back, versus exit 0 with the row persisted at 30s). CI's `compose-smoke` job (`BL-38`, `AUD-44`) builds both Dockerfiles, boots the hardened stack under an ephemeral project name/tag/synthetic password, runs `smoke-test.sh`, asserts the runtime hardening from `docker inspect`, and verifies that `SIGTERM` drains an in-flight database write (a task `INSERT` blocked on an `ACCESS EXCLUSIVE` lock must still return `201` and persist) using the configured grace period rather than a `-t` override. Note the port-variable shapes differ: `compose.yaml` already prefixes `127.0.0.1` for `BACKEND_PORT` and `DB_EXPOSE_PORT`, so only `FRONTEND_PORT` takes a full `host:port` mapping — supplying `127.0.0.1:8080` for the backend yields `invalid IP address`. Nginx uses `location ^~ /api/` so `/api/docs/*.{js,css}` proxy to NestJS, and keeps the SPA security headers on `/` and cached static assets only, leaving `/api/*` to Helmet alone (`BL-06`).
-- **Kubernetes (`kubernetes/base`, `overlays/lan-nodeport`, `overlays/public-ingress`, `components/oidc-egress`):** Namespace `flowboard` enforcing `pod-security.kubernetes.io/enforce: restricted`, hashed ConfigMaps (backend config, role-init script, cluster backup script), separate external Secrets `flowboard-database-admin` (`ADMIN_PASSWORD`) and `flowboard-database` (`DB_PASSWORD`) plus the optional `flowboard-oidc` (`OIDC_CLIENT_SECRET`) read by an optional `secretKeyRef` (`BL-53`), 10Gi RWO digest-pinned `postgres:19-alpine` `StatefulSet` (`Retain`) whose fresh-install `10-flowboard-app-role.sh` init script creates the least-privilege `flowboard_app` role, 1-replica `Recreate` backend `Deployment` with `database-migration` init container running as that app role, 1-replica frontend `Deployment` (`NodePort 30080` in `lan-nodeport`), default-deny `NetworkPolicies` including minimal backup-to-database TCP/5432 flows, and the optional daily `flowboard-backup` `CronJob` writing verified dumps to the 5Gi `flowboard-backups` PVC (`BL-25`). The `oidc-egress` Kustomize component contributes the `backend-to-oidc` TCP/443 public-address egress policy only to `public-ingress`; base and LAN keep DNS and database egress only. Base and LAN configs keep `AUTH_MODE=disabled_trusted_lan`; the public-ingress overlay merges `AUTH_MODE=enforced`, `PUBLIC_INTERNET_MODE=true`, `AUTH_COOKIE_SECURE=true` and the HTTPS `OIDC_REDIRECT_URI` (`BL-53`). The pinned `1.0.6` images carry the auth code, so enforcement is honoured by the pinned tags while public exposure stays gated on the `BL-42`/`BL-27` evidence and sign-off. Base images in Dockerfiles, Compose, K8s and CI are pinned by `@sha256` digest. Host backups use `kubernetes/scripts/backup-database.sh` (private `mktemp`, in-pod `pg_restore --list`, atomic `mv`; failures/interrupts leave no partial archive and preserve existing targets); the in-cluster CronJob uses `kubernetes/base/scripts/backup-database-cluster.sh` with 14-day post-publication retention. Restores MUST run atomically with `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner --no-privileges --role=flowboard_app` via `kubernetes/scripts/restore-database.sh` (refuses while backend replicas/pods run, verifies the archive, writes a safety backup, and checks app-role access) (`BL-25`, `BL-33`). Legacy single-role credential transition and rollback are documented in `KUBERNETES.md`.
-- **Wave 4 Internet, M2M & Multi-Tenant Architecture Seams (`BL-42`, `BL-27`, `BL-43`, `BL-44`):**
-  1. **Edge (`BL-42`):** The [public ingress overlay](../KUBERNETES.md#public-ingress-overlay) restricts frontend TCP/3000 to the controller namespace. It requires controller-enforced TLS 1.3, HSTS, redirects and edge 429s. Compose trusts one Nginx hop and staging trusts two fixed hops. The [global guard](../backend/src/common/throttler.guard.ts) shares in-memory read and write budgets per Express client IP across handlers, exempting only live and ready probes. Guard rejections precede interceptors, so BL-24 middleware correlates 429s and derives the sanitized error code from status. Staging verification and BL-27 remain launch gates.
-  2. **AuthN/AuthZ (`BL-27`):** The global default-deny NestJS `APP_GUARD` with typed `RequestPrincipal` resolution (`BL-48`) and OIDC Authorization Code + PKCE human sessions with `HttpOnly; Secure; SameSite=Lax` cookies and CSRF-protected mutations (`BL-49`) have landed — see [Authentication & Request Principal](#authentication--request-principal-bl-48-bl-49). `@Public()` stays limited strictly to health probes and the auth handshake endpoints.
-  3. **Server-to-Server M2M (`BL-43`):** Hashed scoped `fb_live_...` service tokens (`Authorization: Bearer`) + OpenAPI 3.1 `securitySchemes` + `expectedVersion` / `If-Match` concurrency contracts.
-  4. **Multi-Workspace / ERP Isolation (`BL-44`):** `tenants` → `workspaces` (`projects`), composite `(workspace_id, id)` foreign keys across states/assignees/tasks, and PostgreSQL `FORCE ROW LEVEL SECURITY` bound to `SET LOCAL app.workspace_id` under a non-superuser DB role (`BL-25`).
+**Versions.** `version` rises when a task's content, assignee, column or archive state really changes. Reordering inside a column, shifting neighbours and edits that change nothing leave it alone. Otherwise people would get conflicts for changes they cannot see.
 
-### Authentication & Request Principal (BL-48, BL-49)
+**Lock order.** Always take locks in this order: the advisory lock for column changes, `workflow_states` by ascending UUID, `assignees`, then `tasks`. A task write locks its column first, then the task, and then checks that the task has not moved meanwhile. If it has, it rolls back to a savepoint and tries again. Edits, archiving and restoring read their result inside the transaction, so a concurrent delete cannot turn a saved change into a `404`.
 
-The [`backend/src/auth/`](../backend/src/auth) module holds the global default-deny posture and the OIDC human session layer behind the `BL-27` public-internet gate; route and test inventory live in [`FACTS.md`](FACTS.md).
+**Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`. Anything else becomes a `500` without SQL in the response.
 
-- **Principal shape:** every guarded request resolves a typed `RequestPrincipal` ([`request-principal.ts`](../backend/src/auth/request-principal.ts)) carrying `actorId`, `actorType` (`'human' | 'service'`), `roles` (`viewer`/`member`/`admin`), `scopes` (reserved for `BL-43` scoped M2M tokens), `workspaceId` (single workspace until `BL-44` RLS), and an optional verified `email`. `attachPrincipal`/`getPrincipal` bind and read it from the Express request.
-- **Modes (D1):** `AUTH_MODE` accepts `disabled_trusted_lan` or `enforced`; **unset defaults to `disabled_trusted_lan`**, which attaches `TRUSTED_LAN_PRINCIPAL` and requires no credentials. `enforced` requires a verified OIDC session for every non-public route. [`auth-config.ts`](../backend/src/auth/auth-config.ts) validates at guard-construction time — during Nest init on every boot path (`main.ts`, the integration harness, `openapi:check`) — and **aborts startup** when `PUBLIC_INTERNET_MODE=true` meets disabled auth, when `OIDC_ISSUER`/`OIDC_REDIRECT_URI`/`OIDC_POST_LOGOUT_REDIRECT_URI` is not an absolute http(s) URL, when a session cookie name or TTL is malformed, or when `PUBLIC_INTERNET_MODE=true` runs without `AUTH_COOKIE_SECURE=true`.
-- **Guard order (D2):** the auth `APP_GUARD` is registered **after** `IpThrottlerGuard` in [`app.module.ts`](../backend/src/app.module.ts), so anonymous `401` floods still count against the per-client-IP read/write budgets; probes skip the throttler and pass the auth guard.
-- **Public surface:** `@Public()` decorates `GET /api/health/live` and `GET /api/health/ready`; the guard's allow-list mirrors those probes plus the handshake endpoints `GET /api/auth/login`, `GET /api/auth/callback`, and `GET /api/auth/session`. `GET /api/health` and `POST /api/auth/logout` stay guarded. CORS preflight `OPTIONS` never reaches guards because the `enableCors` middleware answers it first.
-- **API docs gate (`BL-53`):** `SwaggerModule.setup` registers its routes directly on the HTTP adapter, so neither the Nest `IpThrottlerGuard` nor the `AuthGuard` sees them. When documentation is enabled, [`configure-app.ts`](../backend/src/configure-app.ts) installs a middleware ahead of those routes that increments the same per-client `read:<ip>` budget the throttler guard uses (answering `429` with `Retry-After` once spent) and, under `AUTH_MODE=enforced`, requires the same session cookie: anonymous requests to `/api/docs`, `/api/docs/*`, `/api/docs-json`, and `/api/docs-yaml` answer `401`, and an authenticated request attaches its principal so the access log carries the `actorId`. `disabled_trusted_lan` keeps documentation anonymous for local use, and production still returns `404` unless `ENABLE_SWAGGER=true`.
-- **OIDC Authorization Code + PKCE (`BL-49`):** [`oidc-client.ts`](../backend/src/auth/oidc-client.ts) performs discovery (`<issuer>/.well-known/openid-configuration`) and JWKS retrieval with Node 26 built-ins (`fetch`, `node:crypto`), no OIDC dependency. `GET /api/auth/login?returnTo=` validates `returnTo` as a same-origin path ([`return-to.ts`](../backend/src/auth/return-to.ts)), normalising it through the WHATWG URL parser first so dot-segments cannot turn a single-slash path into the protocol-relative `//evil.example` and non-Latin input is percent-encoded rather than becoming an invalid `Location` header; stores `state`/`nonce`/PKCE `S256` verifier server-side ([`session-store.ts`](../backend/src/auth/session-store.ts)), binds the transaction to an `HttpOnly` short-lived `fb_auth_tx` cookie, and redirects to the provider. `GET /api/auth/callback` redeems the state once, exchanges the code with the stored verifier (client secret sent when configured), verifies the ID token signature against the JWKS ([`jwt.ts`](../backend/src/auth/jwt.ts): `RS*`, `PS*`, `ES*`, `EdDSA` allow-list; `none`/`HS*` rejected) with one JWKS refresh on an unknown `kid`, and validates `iss`, `aud`/`azp`, `exp`/`iat`, `nonce`, and `sub`. Discovery metadata must report the configured `issuer`. A failed check, a replayed or unbrowser-bound state, or a provider rejection answers a sanitized `401`; a provider outage or unreachable JWKS answers `503`; a sign-in the user cancelled at the provider (`?error=access_denied`) redirects back to the SPA with `signin=cancelled`, and any other provider error with `signin=failed`, instead of a JSON error page. Each failure logs one sanitized reason code (never a token, code or secret).
-- **Claims → roles:** [`roles.ts`](../backend/src/auth/roles.ts) reads `OIDC_ROLE_CLAIM` (`roles` by default, `groups` for Keycloak) as a string or array and maps to `admin` → `viewer+member+admin`, `member` → `viewer+member`, otherwise `viewer`. Role names match case-insensitively on both sides, so `OIDC_ADMIN_ROLES=Flowboard-Admins` matches a `Flowboard-Admins` group. `OIDC_ADMIN_EMAILS`/`OIDC_MEMBER_EMAILS` cover providers such as Google that emit no group claims, and are honoured **only** when the ID token asserts `email_verified: true`. Flowboard is a single workspace and `viewer` can read the whole board, so any identity the provider accepts without a mapped role still reads every task. Role mapping only limits who can write; restrict accepted accounts or the client audience at the provider itself before relying on sign-in for confidentiality. Stock Keycloak ID tokens carry no group claim: the realm needs a client mapper before group-based roles work — a "Group Membership" mapper with **Full group path off** (otherwise it emits `/flowboard-admin`, which matches nothing) or a "User Realm Role" mapper with the token claim name set to `OIDC_ROLE_CLAIM`.
-- **Sessions & cookies:** login mints an opaque session id stored only as a SHA-256 digest plus a session-bound CSRF token; signing in again from the same browser revokes the session its cookie named. Browsers receive `fb_session` (`HttpOnly; SameSite=Lax; Path=/`; `Secure` whenever the effective scheme is HTTPS through `TRUST_PROXY` and the frontend Nginx passes the upstream `X-Forwarded-Proto` through, or `AUTH_COOKIE_SECURE=true`) and a readable `fb_csrf` cookie the SPA echoes as `X-CSRF-Token`. Storage is an in-process map: the backend runs `replicas: 1` with `Recreate`, so a restart signs everyone out — a shared store is a separate slice.
-- **CSRF & RBAC in the guard:** cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE` must present the session-bound `X-CSRF-Token` ([`csrf.ts`](../backend/src/auth/csrf.ts), constant-time) or receive `403`; a `viewer` receives `403` on mutations while `member`/`admin` pass. `POST /api/auth/logout` is exempt from the `member` requirement so read-only users can sign out.
-- **Logout:** `POST /api/auth/logout` (session + CSRF required) revokes the session server-side and clears `fb_session`/`fb_csrf` with `Max-Age=0`; replaying the old cookie then answers `401`.
-- **Observability:** the guard calls `setRequestActorId()` so `http_request` records carry the authenticated `actorId`; tokens, authorization codes, verifiers, session ids, `Cookie`, and `Authorization` values are never logged, and `redactHeaders()` covers any future header logging.
-- **Frontend session UI:** [`api.ts`](../frontend/src/api.ts) attaches the CSRF header on mutations and dispatches a `flowboard:unauthorized` window event on `401`; [`App.tsx`](../frontend/src/App.tsx) renders the signed-in user with a 24px sign-out control, switches to a sign-in screen offering `GET /api/auth/login?returnTo=`, and drops cached `states`/`assignees`/`tasks` entries on logout or session expiry. The identity and Sign out control appear only when the session reports `mode: 'enforced'`, so trusted-LAN deployments keep the plain header; a failed `POST /api/auth/logout` keeps the user signed in and raises an error toast; a `?signin=cancelled` marker from an aborted handshake is explained once and stripped from the URL. A failing session probe falls back to the board because each API call is still authorized server-side.
-- **Seams:** `BL-43` consumes `scopes` for M2M bearer tokens; `BL-44` consumes `workspaceId` for RLS tenant isolation; a shared session store replaces the process-local map if the backend ever scales past one replica.
-- **Rollback:** set `AUTH_MODE=disabled_trusted_lan` (or delete the variable) and restart — the guard then attaches `TRUSTED_LAN_PRINCIPAL` and the `auth/` routes stay harmless, which is the supported operational rollback and needs no rebuild. Removing the code instead means deleting the `{ provide: APP_GUARD, useClass: AuthGuard }` provider and the `AuthModule` import from [`app.module.ts`](../backend/src/app.module.ts), the two `@Public()` decorators on [`health.controller.ts`](../backend/src/health/health.controller.ts), and the `auth/` directory with its `session.spec.ts`. `AUTH_MODE`, `PUBLIC_INTERNET_MODE`, `OIDC_*`, `SESSION_*`, and `THROTTLE_AUTH_*` are additive-only env keys, so an older binary ignores them; no migration or schema change is involved.
+**The generated column.** TypeORM compares the `active_position` expression as text with a row in `typeorm_metadata`. Change both together. If you restore a database under another name, update the `database` field of that row, or the schema diff will propose dropping the column. Never apply that diff. `schema.spec.ts` requires an empty diff after migrating, and again after reverting and migrating.
 
----
+## API
 
-## 6. Verification & Testing Pyramid
+The controllers and the OpenAPI document at `/api/docs-json` list the routes. `make openapi-check` compares that document with `frontend/src/types.ts`, so change both together.
 
-| Layer                            | Runner & Location                                       | Current Baseline                                                                          | Remaining expansion                                                                                                                                       |
-| -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Roadmap & contract governance    | `node scripts/check-roadmap.mjs` (`make check-roadmap`) | ID/table/DAG/priority integrity, 100% audit coverage, cross-document references, and `DONE` merge SHAs (`make check-roadmap`); facts, link, and release-tag drift (`make docs-check`)              | Full-repo lint and format gates                                                                                                                            |
-| OpenAPI 3.1 contract             | `make openapi-check`                                    | current route inventory in [`FACTS.md`](FACTS.md), schema and frontend parity, nested response projection, auth session operations | Keep route coverage in sync as the API grows                                                                                                               |
-| Backend unit                     | Jest (`backend/test/*.spec.ts`)                         | current inventory in [`FACTS.md`](FACTS.md): mocked-repository `TasksService`, `StatesService`, `AssigneesService`, `DatabaseExceptionFilter`, health, app configuration (including the BL-13/BL-53 Swagger gating and authenticated `/api/docs*` HTTP proofs), fresh-baseline DDL | Kept fast for pure validation/domain unit logic                                                                                                               |
-| Backend HTTP + PG 19 integration | Jest (`backend/test/integration/*.spec.ts`)             | current inventory in [`FACTS.md`](FACTS.md), on a disposable `flowboard_it_*` PG 19 database (`BL-09` harness; `BL-29` relation persistence, overlapping `READ COMMITTED` partial `PATCH`/archive/restore, and concurrent `PATCH`/`DELETE` proofs; `BL-37` 20-route resource matrix across health ×3, states ×5, tasks ×8, assignees ×4; `BL-11` literal `%`/`_`/`\` search, strict `archived` query `400`s, and `200` archive/restore; `BL-30` malformed/null-payload `400` + unchanged-row matrix across tasks, states, and assignees, covering blank filters, strict calendar `dueDate`, blank/non-integer `targetIndex`, archived-task `PATCH`, and UUID v1–v8 plus nil/max parity) (`BL-09`, `BL-29`, `BL-30`, `BL-37`, `AUD-08`, `AUD-25`, `AUD-35`) | Keep route coverage in sync as the API grows                                                                                                |
-| Frontend unit & component        | Vitest + RTL (`frontend/src/**/*.spec.{ts,tsx}`)        | current inventory in [`FACTS.md`](FACTS.md) (filters, DnD, hooks, `TaskForm`, `Toast`, `TaskCard`, archive, overdue, sensors, `Modal` focus trap/restoration, `ConfirmDialog`, assignee and workflow-state confirmations)                                | **`BL-19`** adds task CRUD and remaining manager interaction specs                                                            |
-| Browser E2E                      | Playwright Chromium (`frontend/e2e/*.spec.ts`)          | current inventory in [`FACTS.md`](FACTS.md) (stubbed HTTP; `PLAYWRIGHT_PORT` isolation; `modal-a11y.spec.ts` covers nested confirmation stacking, focus recovery, backdrop focus and long-title wrapping) | **`BL-19`** adds task CRUD, archive, and manager flows |
-| Full-stack container smoke       | `kubernetes/scripts/smoke-test.sh`                      | `BL-38` CI `compose-smoke` job: the same 6 live checks against read-only, capability-dropped Compose containers on every PR, plus runtime-hardening, least-privilege role assertions and in-flight `SIGTERM`-drain assertions (`AUD-44`) | Live-cluster restore drills run separately per `KUBERNETES.md`. |
-| Manifest & disaster-recovery tooling | `kubernetes/scripts/validate-manifests.sh`, `kubernetes/scripts/test-backup-scripts.sh`, `kubernetes/scripts/verify-disaster-recovery.sh` | `BL-25` static validation of rendered Kustomize manifests (Restricted PSS, NetworkPolicies, backup CronJob/PVC, separated roles, digest pins) plus the `BL-53` public-ingress-only `backend-to-oidc` component, exact egress-spec and envFrom allow-listing, backend env allow-listing, `flowboard-oidc` secret reference and per-overlay auth posture, atomic backup failure/interruption/truncation/existing-target/retention tests, and a disposable Docker/PostgreSQL 19 role + backup + restore + rollback drill (also run in CI) | Live-cluster restore drills and off-node export rehearsals per `KUBERNETES.md` |
+**Input**
 
-### Running the PostgreSQL 19 integration harness (`BL-09`)
+- Unknown fields are rejected. `null` clears `assigneeId` and `dueDate`, and is refused for required columns.
+- Bodies over 256 kB are refused by both Nginx and NestJS. Keep the two limits equal.
+- A workspace holds at most 50 columns and 1,000 active tasks per column. Going over gives `409`.
 
-The suite never touches a named database: `backend/test/integration/support/` creates a unique `flowboard_it_<timestamp>_<pid>_<random>` database on a disposable server, migrates/reverts it, boots `AppModule` (`/api` prefix + production `ValidationPipe`) against it, and drops it in `afterAll` — only when this suite created it. `assertDisposableDatabaseName()` refuses every other name, and the default `npm test` excludes `test/integration/` entirely.
+**Tasks**
+
+- `GET /api/tasks` returns active tasks in board order, or archived ones newest first with `archived=true`. It has no paging yet (`BL-21`). `search` matches literally, so `%` and `_` are ordinary characters.
+- `PATCH /api/tasks/:id` with a new `stateId` appends the card to that column. With `expectedVersion`, a stale edit gets `409` and the latest version in `currentTask`.
+- Archived tasks cannot be edited or moved (`400`).
+- Archive and restore can be repeated safely. Restore appends the card to the end of its column.
+
+**Columns**
+
+- `DELETE /api/states/:id` takes `moveTasksToStateId` in the body or the query, because some proxies drop `DELETE` bodies. Active tasks without a destination give `409`. An invalid destination, or two that disagree, gives `400`.
+- If only archived tasks remain and no destination is given, they move to the first remaining column.
+
+**Limits, health and logs**
+
+- Rate limits count per client IP across all routes: 300 reads, 120 writes and 30 sign-in requests a minute. Only the live and ready probes are exempt.
+- `/api/health/live` never touches the database. `/api/health/ready` and `/api/health` do, and answer a plain `503` when it is down.
+- Every response carries `X-Request-Id`. Each request writes one JSON log line with its method, path, status, duration and actor. Bodies, query strings, cookies and tokens are never logged.
+- On `SIGTERM` the server finishes open requests and closes the database pool.
+
+## Sign-in and roles
+
+**Modes.** Without `AUTH_MODE=enforced`, every request runs as the trusted-LAN principal. With it, every route needs a session except the live and ready probes and `/api/auth/login`, `/api/auth/callback` and `/api/auth/session`. Bad configuration stops the server at startup.
+
+**Guard order.** The rate limiter runs before the auth guard, so a flood of anonymous requests still uses up its budget.
+
+**Signing in** uses OIDC Authorization Code with PKCE, without an OIDC library:
+
+- `oidc-client.ts` fetches the provider's metadata and keys, and `jwt.ts` verifies the ID token. `none` and `HS*` signatures are refused.
+- The server keeps the state, nonce and PKCE verifier, and a short-lived cookie ties them to the browser that started.
+- `return-to.ts` accepts only paths on the same origin.
+- A failed check gives `401`, and an unreachable provider gives `503`. If the user cancels or the provider reports an error, the app opens with `signin=cancelled` or `signin=failed` and explains it once.
+
+**Sessions** live in the backend's memory, so a restart signs everyone out. The `fb_session` cookie is `HttpOnly`. The readable `fb_csrf` cookie must come back as `X-CSRF-Token` on every write, or the request gets `403`.
+
+**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **Anyone the provider accepts can read the whole board**, even without a mapped role. To keep people out, restrict accounts at the provider.
+
+**API docs.** Swagger registers its routes outside Nest's guards. `configure-app.ts` therefore applies the read budget and the session check to `/api/docs*` itself.
+
+**In the browser,** a `401` from any call switches the app to the sign-in screen and clears cached data. The name and Sign out button appear only when sign-in is enforced.
+
+**To turn it off,** set `AUTH_MODE=disabled_trusted_lan` and restart. No rebuild or migration is needed.
+
+## Frontend
+
+**Server state** lives in TanStack Query under `['states']`, `['assignees']`, `['tasks', false]` for the board and `['tasks', true]` for the archive. Invalidating `['tasks']` refreshes both lists.
+
+**Keeping up with others.** The board polls every 10 seconds while its tab is visible. It pauses during a drag, a drop being saved, or an open task form. The comment at the top of `Board.tsx` records the measurements and when streaming would be worth it.
+
+**Board page.** `Board.tsx` only puts the parts together:
+
+| Part | Owns |
+| --- | --- |
+| `useBoardFilters` | Filters in the URL (`q`, `state`, `assignee`, `priority`), combined with AND |
+| `useTaskMutations` | Create, edit, archive, delete and quick assign, and merging the server's version after a conflict |
+| `useBoardDrag` | The whole drag, including saving the move |
+| `FilterBar` | The filter controls, with no logic of its own |
+
+**Task form.** It sends only the fields the user changed. After a `409` the draft stays, and the user picks between their version and the latest.
+
+**Managers.** A deletion warning first refreshes both task lists. Until they arrive it says it is checking, and a failed load is never shown as zero tasks. An edited row keeps its draft while polling updates the other rows.
+
+**Dialogs.** `Modal` and `ConfirmDialog` share one stack, and only the topmost reacts to Escape and Tab. Closing returns focus to the trigger, or to a fallback region if the trigger is gone.
+
+**Layout.** From 768 px wide and 480 px tall, the board fills the window and each column scrolls on its own. On phones the page scrolls. Columns share the width between 285 and 400 px, then the board scrolls sideways.
+
+**Toasts.** At most five at a time. Errors stay for 8 seconds and are announced immediately. Others stay for 4.
+
+## Drag and drop
+
+The logic is in `useBoardDrag.ts`, with pure helpers in `dragAndDrop.ts` and input handling in `dragSensors.ts`.
+
+1. **Pick up.** A mouse drag starts after 6 px and a touch drag after holding for 180 ms, so a swipe still scrolls. `BoardKeyboardSensor` replaces the library's keyboard sensor, which attached its listener too late and lost the first arrow key.
+2. **Aim.** The pointer must be inside a column. Outside every column there is no target, and releasing cancels. Columns stretch to full height so short ones still accept a card.
+3. **Show.** `dragSnapshot` freezes the board at pick-up. `projectTasks` computes the order with the card in its new place, and React renders that order with one placeholder. `DragOverlay` follows the pointer. The library's own movement is switched off, because cards would otherwise shift twice.
+4. **Drop.** The slot on screen is the slot that is saved. If the board changed during the drag, the drop is cancelled with a toast.
+5. **Save.** `settlingDrop` and `moveLocked` keep the card in place and block new drags through the optimistic update, the `PATCH` and the refetch. If saving fails, `rollbackTaskOrder` restores the order but keeps other people's edits.
+6. **Focus.** Moving to another column remounts the card. A layout effect puts focus back on its handle.
+
+## Infrastructure
+
+**Compose** runs every service read-only, without capabilities and as a non-root user, like the cluster does. Because of that, the database container starts directly as `postgres`. The backend gets 30 seconds to stop. Docker's default of 10 would kill a write in progress.
+
+**Ports in Compose.** `BACKEND_PORT` and `DB_EXPOSE_PORT` are plain numbers, since `compose.yaml` adds `127.0.0.1`. Only `FRONTEND_PORT` may include an address.
+
+**Nginx** sends `/api/` to the backend through `location ^~`, so the asset rule cannot catch the API docs' scripts. The app's security headers are set per location. API responses carry only the backend's own headers.
+
+**Kubernetes** has a base and two overlays. `lan-nodeport` exposes the frontend on the LAN. `public-ingress` is for firewalled staging, enforces sign-in and adds outbound HTTPS for the provider. Network policies deny everything else. [KUBERNETES.md](../KUBERNETES.md) is the runbook.
+
+**Images** are pinned: base images by digest, and application images by a release tag that never changes.
+
+## Tests
+
+| Layer | Runs | What it proves |
+| --- | --- | --- |
+| Backend unit | `make verify` | Logic against mocked repositories |
+| Frontend unit | `make verify` | Components and hooks in a simulated browser |
+| API contract | `make verify` | The real OpenAPI document matches the frontend types |
+| Backend integration | `npm run test:integration` | HTTP against a real PostgreSQL 19, including races and migrations |
+| Browser | `make e2e` | Real Chromium and CSS, with **stubbed HTTP** |
+| Containers | CI, `kubernetes/scripts/smoke-test.sh` | The hardened images work together and drain on shutdown |
+| Manifests | CI, `kubernetes/scripts/validate-manifests.sh` | Security settings, network policies and pins |
+| Backup and restore | CI, `kubernetes/scripts/test-backup-scripts.sh` and `verify-disaster-recovery.sh` | Interrupted backups, a full restore, and a failed one that rolls back |
+
+No test drives a browser against the real backend.
+
+### Integration tests
+
+The suite creates its own `flowboard_it_*` database, migrates it, and drops it at the end. It refuses any other name. It needs a role that may create databases, so it uses the admin role rather than the application role.
+
+From your worktree, with its [port slot](WORKTREE_WORKFLOW.md#port-slots) loaded:
 
 ```bash
-# Disposable PostgreSQL 19 on the worktree's reserved slot (port = 5432 + 100×slot; slot 1–4 → 5532–5832)
-COMPOSE_PROJECT_NAME=flowboard-<slug>-slot<N> DB_EXPOSE_PORT=<port> \
-  DB_PASSWORD=<disposable-app-password> \
-  DB_ADMIN_PASSWORD=<disposable-admin-password> \
-  docker compose --env-file .env.example up -d database
-# The harness needs a CREATEDB/superuser admin connection only to CREATE/DROP its
-# disposable flowboard_it_* database. The BL-25 application role is intentionally
-# NOSUPERUSER NOCREATEDB, so use the bootstrap admin role here (and the same
-# passwords exported above when starting the database).
-cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT=<port> \
-  INTEGRATION_DB_USER=flowboard_admin \
-  INTEGRATION_DB_PASSWORD=<disposable-admin-password> \
-  INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration
-# Teardown: re-export the same COMPOSE_PROJECT_NAME/DB_EXPOSE_PORT and credentials, then
-# docker compose --env-file .env.example down -v
+eval "$(./scripts/worktree.sh env)"
+export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
+docker compose --env-file .env.example up -d --wait database
+(cd backend && INTEGRATION_DB_HOST=127.0.0.1 INTEGRATION_DB_PORT=$DB_EXPOSE_PORT \
+  INTEGRATION_DB_USER=flowboard_admin INTEGRATION_DB_PASSWORD=$DB_ADMIN_PASSWORD \
+  INTEGRATION_DB_ADMIN_DB=flowboard npm run test:integration)
+docker compose --env-file .env.example down --volumes
 ```
 
-Env contract: `INTEGRATION_DB_HOST/USER/PASSWORD` are required (the suite fails fast otherwise), `INTEGRATION_DB_PORT` defaults to `5432`, `INTEGRATION_DB_ADMIN_DB` (the admin connection used only to create/drop) defaults to `postgres`. `setup-env.ts` forces `DB_SSL=false` and points every `DB_*` variable at the disposable database, so no host environment can leak in. The harness reuses the production entity/migration registries **by reference**, so every migration future slices register (`BL-07`+) is exercised automatically; CI runs the suite in the dedicated `backend-integration` job against a `postgres:19-alpine` service.
+### Container check
+
+Builds both images and runs the smoke test through Nginx. `dev-*` image tags from the slot keep release images safe.
+
+```bash
+eval "$(./scripts/worktree.sh env)"
+export DB_PASSWORD=disposable_app DB_ADMIN_PASSWORD=disposable_admin
+docker compose --env-file .env.example up --build -d --wait --wait-timeout 240
+./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
+docker compose --env-file .env.example down --volumes
+```
+
+## Prepared but not built
+
+- **API tokens (`BL-43`).** `RequestPrincipal` already has `scopes` and `actorType: 'service'`.
+- **Several workspaces (`BL-44`).** `RequestPrincipal` already has `workspaceId`, and the application role cannot bypass row-level security.
+- **More than one backend replica.** This needs shared storage for sessions and rate limits, and migrations moved to their own job. See [scaling](../KUBERNETES.md#scaling-the-backend).

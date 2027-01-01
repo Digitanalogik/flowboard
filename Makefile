@@ -1,4 +1,4 @@
-.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap docs-check test-worktree verify merge-check hooks ws-new ws-review ws-list ws-rm
+.PHONY: install build build-backend build-frontend openapi-check test lint format format-check e2e validate-infra check-roadmap docs-check test-worktree verify verify-parts merge-check hooks ws-new ws-review ws-list ws-rm
 
 ws-new:
 	@test -n "$(SLUG)" || { echo "SLUG is required (make ws-new SLUG=<slug>)" >&2; exit 1; }
@@ -78,4 +78,11 @@ docs-check:
 test-worktree:
 	node --test scripts/worktree.test.mjs
 
-verify: check-roadmap docs-check test-worktree format-check lint openapi-check build-frontend test validate-infra
+# The parts do not depend on each other, so they run side by side. Each part's
+# output is printed in one piece where Make supports it.
+VERIFY_JOBS ?= 4
+verify:
+	@$(MAKE) --no-print-directory -j$(VERIFY_JOBS) \
+		$(if $(filter output-sync,$(.FEATURES)),--output-sync=target) verify-parts
+
+verify-parts: check-roadmap docs-check test-worktree format-check lint openapi-check build-frontend test validate-infra

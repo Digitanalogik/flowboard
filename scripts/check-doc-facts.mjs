@@ -2,7 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { backlogSpecDocs, checkedDocs } from './check-roadmap.mjs';
+import {
+  DELIVERED_FILE,
+  ROADMAP_FILE,
+  backlogSpecDocs,
+  checkedDocs,
+} from './check-roadmap.mjs';
 
 export const FACTS_FILE = 'docs/FACTS.md';
 export const FACTS_START = '<!-- facts:start -->';
@@ -18,13 +23,34 @@ export const inventoryDocs = [
   'docs/KNOWLEDGE_MAP.md',
 ];
 
+// Plans and history. Every other checked document describes `main` as it is.
+const registers = new Set([
+  ROADMAP_FILE,
+  DELIVERED_FILE,
+  'docs/AUDIT_REPORT.md',
+  'CHANGELOG.md',
+]);
+export const livingDocs = checkedDocs.filter(doc => !registers.has(doc));
+
+// Bytes, because agents load or truncate by size. Without a limit the set grew
+// by a third in the day after it was last trimmed.
+export const docBudgets = {
+  'AGENTS.md': 8_000,
+  'README.md': 6_000,
+  'KUBERNETES.md': 26_000,
+  'docs/KNOWLEDGE_MAP.md': 20_000,
+  [ROADMAP_FILE]: 32_000,
+  'docs/WORKTREE_WORKFLOW.md': 6_000,
+};
+
 const SOURCE_ROOTS = ['backend/src', 'frontend/src'];
 const SOURCE_EXT = /\.(?:ts|tsx|css)$/;
 const SOURCE_EXCLUDE = /(?:\.spec\.[cm]?[jt]sx?$|\/test\/|\.d\.ts$)/;
 const ROUTE_DECORATOR = /@(?:Get|Post|Patch|Put|Delete)\(/g;
 const COMPOSE_TAG = /flowboard-(?:backend|frontend):\$\{IMAGE_TAG:-([^}]+)\}/g;
+// Overlays replace the base tag through `newTag`, so that is what deploys.
 const KUSTOMIZE_TAG =
-  /localhost\/digitanalogik\/flowboard-(?:backend|frontend):([\w.-]+)/g;
+  /(?:localhost\/digitanalogik\/flowboard-(?:backend|frontend):|\bnewTag:\s*['"]?)([\w.-]+)/g;
 const MERGED_SLICE_BRANCH = /ws\/bl-?(\d{2,})/gi;
 const MERGED_WS_BRANCH = /ws\/[A-Za-z0-9._-]+/g;
 
@@ -286,6 +312,24 @@ function stripFencedCode(text) {
     .join('\n');
 }
 
+// GitHub's heading anchors: lower case, no punctuation, spaces as hyphens.
+function headingAnchors(text) {
+  const seen = new Map();
+  const headings = stripFencedCode(text).matchAll(/^#{1,6}\s+(.+?)\s*$/gm);
+  return new Set(
+    [...headings].map(([, title]) => {
+      const slug = title
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .replace(/\s/g, '-');
+      const count = seen.get(slug) ?? 0;
+      seen.set(slug, count + 1);
+      return count ? `${slug}-${count}` : slug;
+    })
+  );
+}
+
 export function brokenLinks(
   root,
   docs = [...checkedDocs, ...backlogSpecDocs(root)]
@@ -298,17 +342,17 @@ export function brokenLinks(
         /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
       )) {
         const target = match[1];
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
-        const [pathPart] = target.split('#');
-        if (!pathPart) continue;
-        const resolved = resolve(
-          root,
-          dirname(doc),
-          decodeURIComponent(pathPart)
-        );
-        if (!existsSync(resolved)) {
-          issues.push({ doc, line: index + 1, target });
-        }
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) continue;
+        const [pathPart, anchor] = target.split('#');
+        const resolved = pathPart
+          ? resolve(root, dirname(doc), decodeURIComponent(pathPart))
+          : join(root, doc);
+        const missing =
+          !existsSync(resolved) ||
+          (anchor &&
+            resolved.endsWith('.md') &&
+            !headingAnchors(read(resolved)).has(anchor));
+        if (missing) issues.push({ doc, line: index + 1, target });
       }
     });
   }
@@ -362,11 +406,7 @@ const releaseClaims = [
     doc: 'README.md',
     pattern: /\|\s*`IMAGE_TAG`\s*\|\s*`([^`]+)`\s*\|/,
   },
-  {
-    doc: 'docs/KNOWLEDGE_MAP.md',
-    pattern:
-      /\|\s*`IMAGE_PREFIX`\s*\/\s*`IMAGE_TAG`\s*\|[^|]*\|\s*`[^`]+`\s*\/\s*`([^`]+)`\s*\|/,
-  },
+  { doc: 'KUBERNETES.md', pattern: /^TAG=(\S+)$/m },
 ];
 
 export function releaseTagClaims(root, facts) {
@@ -386,15 +426,40 @@ export function releaseTagClaims(root, facts) {
   return problems;
 }
 
-function deliveredIds(root) {
-  const roadmap = read(join(root, 'docs/ROADMAP_BACKLOG.md'));
-  return new Set(
-    [...roadmap.matchAll(/^\|\s*(BL-\d+)\s*\|\s*DONE\s*\|/gm)].map(m => m[1])
+function deliveredRows(root) {
+  return [
+    ...read(join(root, DELIVERED_FILE)).matchAll(/^\|\s*(BL-\d+)\s*\|.*$/gm),
+  ];
+}
+const deliveredIds = root => new Set(deliveredRows(root).map(m => m[1]));
+
+// "BL-12 adds X" turns false the day BL-12 merges. Living documents therefore
+// cite only open items, and the PR that delivers one has to rewrite the text.
+export function deliveredCitations(root) {
+  const delivered = deliveredIds(root);
+  return livingDocs.flatMap(doc =>
+    read(join(root, doc))
+      .split('\n')
+      .flatMap((line, index) =>
+        unique(line.match(/\bBL-\d+\b/g) ?? [])
+          .filter(id => delivered.has(id))
+          .map(id => ({ doc, line: index + 1, id }))
+      )
   );
 }
 
+export function overBudget(root, budgets = docBudgets) {
+  return Object.entries(budgets)
+    .map(([doc, budget]) => ({
+      doc,
+      budget,
+      size: Buffer.byteLength(read(join(root, doc))),
+    }))
+    .filter(({ size, budget }) => size > budget);
+}
+
 // A merge that changed nothing outside `docs/` is bookkeeping (a spec or
-// register PR), not a slice delivery: it must neither demand a `Delivered` row
+// register PR), not a slice delivery: it must neither demand a delivered row
 // nor be cited in one. Slice PRs always touch code, tests, scripts, or infra.
 function mergeTouchedOnlyDocs(root, sha) {
   let files = '';
@@ -415,7 +480,7 @@ function mergeTouchedOnlyDocs(root, sha) {
 }
 
 // Slice branches are named `ws/bl<nn>-<slug>`, so merged branch names are a
-// mechanical signal that a backlog row should have moved to Delivered.
+// mechanical signal that a backlog row should have moved to the archive.
 export function mergedNotDelivered(root) {
   const delivered = deliveredIds(root);
   let log = '';
@@ -453,11 +518,10 @@ const legacyMergedBranches = new Set([
 ]);
 
 // A merged `ws/*` branch that carries no BL id (`ws/document-distillation`)
-// cannot be matched to a row mechanically, so it has to be cited in a
-// Delivered outcome instead; otherwise its row can sit open unseen.
+// cannot be matched to a row mechanically, so a delivered row has to cite it;
+// otherwise its row can sit open unseen.
 export function unmappedMergedBranches(root) {
-  const roadmap = read(join(root, 'docs/ROADMAP_BACKLOG.md'));
-  const delivered = [...roadmap.matchAll(/^\|\s*BL-\d+\s*\|\s*DONE\s*\|.*$/gm)]
+  const delivered = deliveredRows(root)
     .map(match => match[0])
     .join('\n');
   let log = '';
@@ -558,6 +622,18 @@ export function checkDocs(root, { strict = false } = {}) {
 
   errors.push(...releaseTagClaims(root, facts));
   errors.push(...inventoryClaims(root, facts));
+  for (const { doc, line, id } of deliveredCitations(root)) {
+    errors.push(
+      `${doc}:${line} cites delivered item ${id}; describe what the code does now`
+    );
+  }
+  for (const { doc, size, budget } of overBudget(root)) {
+    errors.push(
+      `${doc} is ${formatNumber(size)} bytes, over its budget of ` +
+        `${formatNumber(budget)}: cut it, or raise docBudgets in ` +
+        `scripts/check-doc-facts.mjs and say why in the PR`
+    );
+  }
   for (const issue of brokenLinks(root, [
     ...checkedDocs,
     ...backlogSpecDocs(root),
@@ -566,15 +642,12 @@ export function checkDocs(root, { strict = false } = {}) {
   }
 
   for (const { id, sha } of mergedNotDelivered(root)) {
-    warnings.push(
-      `${id} merged in ${sha} but docs/ROADMAP_BACKLOG.md still lists it ` +
-        `as open (coordinator rollup pending)`
-    );
+    warnings.push(`${id} merged in ${sha} but has no row in ${DELIVERED_FILE}`);
   }
   for (const branch of unmappedMergedBranches(root)) {
     warnings.push(
-      `merged branch ${branch} carries no BL id; cite it in the Delivered row ` +
-        `outcome or name slice branches ws/bl<nn>-<slug>`
+      `merged branch ${branch} carries no BL id; cite it in a delivered row, ` +
+        `and name slice branches ws/bl<nn>-<slug>`
     );
   }
   for (const artifact of strayRootArtifacts(root)) {

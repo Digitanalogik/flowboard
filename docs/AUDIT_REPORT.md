@@ -1,12 +1,8 @@
-# Flowboard evidence register
+# Audit register
 
-**2026-12-30 · planning baseline `75ca639` · application revision `4a642cb` (follow-up to `77d9006`)**
+**History.** These findings come from the review on 2026-12-30, at commit `75ca639`. They describe the code as it was then, not `main` today, and the rows are not rewritten.
 
-Phase 0 build and lint blockers from the initial snapshot (`AUD-01`–`AUD-04`) are resolved. Subsequent principal architectural review and independent empirical verification (`AUD-31`–`AUD-48`) uncovered critical data-integrity, concurrency, accessibility, contract, and operational risks that must guide delivery across Waves 0–4.
-
-The main **trusted-network release blockers** are **TypeORM entity-save mutations that drop relation changes or overwrite concurrent partial `PATCH` edits**, **unconstrained ordering and `READ COMMITTED` state-deletion races**, **asynchronous keyboard drag listener registration and mid-drag focus loss**, **unverified real-stack container builds in CI**, and **unrehearsed `kanban` → `flowboard` database upgrades**. Separately, **public internet exposure and server-to-server integration** remain blocked until Wave 4 authentication, TLS/rate-limit edge controls, and scoped service tokens pass negative-access verification.
-
-Use the [delivery plan](ROADMAP_BACKLOG.md) for wave sequencing, track ownership, starting points, and closure criteria. For the initial verbose Phase 0 report, run `git show 4a642cb:docs/AUDIT_REPORT.md`. **Resolution rule (updated 2026-12-31):** a finding counts as resolved when its owning `BL-*` row appears in the `Delivered` table of the delivery plan with a merge SHA; findings whose owning slice is still open stay in force. The rows below are historical evidence and are not rewritten.
+A finding is open as long as an open item in the [roadmap](ROADMAP_BACKLOG.md) cites it. `make check-roadmap` lists the open ones, and [DELIVERED.md](DELIVERED.md) shows which item resolved each of the others. A new finding gets the next free `AUD-*` ID, a row in the table at the end, and an item that owns it.
 
 ## What was actually exercised
 
