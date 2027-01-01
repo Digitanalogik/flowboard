@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Assignee, Task, WorkflowState } from '../src/types';
 
 // Only HTTP is stubbed. Components, dnd-kit, sensors, layout and animations run
@@ -691,6 +691,12 @@ test('full-height columns accept horizontal drop from card #15 into an adjacent 
     .toEqual([{ id: 't15', stateId: 'doing', targetIndex: 0 }]);
 });
 
+async function bounds(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`Expected a visible element for ${locator}`);
+  return box;
+}
+
 const deviceViewports = [
   { name: 'small smartphone', width: 320, height: 568 },
   { name: 'modern smartphone', width: 390, height: 844 },
@@ -746,19 +752,20 @@ for (const device of deviceViewports) {
     await expect(workflowButton).toBeVisible();
 
     // Drag handle meets WCAG 2.5.8 minimum target size (24x24px).
-    const handleBox = (await page
-      .locator('[data-task-id="a"] .drag-handle')
-      .boundingBox())!;
+    const handleBox = await bounds(
+      page.locator('[data-task-id="a"] .drag-handle')
+    );
     expect(handleBox.width).toBeGreaterThanOrEqual(24);
     expect(handleBox.height).toBeGreaterThanOrEqual(24);
+    const titleBox = await bounds(
+      page.locator('[data-task-id="a"] .card-title')
+    );
+    expect(titleBox.width).toBeGreaterThanOrEqual(24);
+    expect(titleBox.height).toBeGreaterThanOrEqual(24);
 
     // Columns stretch to matching full height.
-    const todoBox = (await page
-      .locator('[data-state-id="todo"]')
-      .boundingBox())!;
-    const doneBox = (await page
-      .locator('[data-state-id="done"]')
-      .boundingBox())!;
+    const todoBox = await bounds(page.locator('[data-state-id="todo"]'));
+    const doneBox = await bounds(page.locator('[data-state-id="done"]'));
     expect(Math.abs(todoBox.height - doneBox.height)).toBeLessThanOrEqual(2);
 
     // Board typography stays readable even when space is tight.
@@ -848,15 +855,13 @@ test('BL-54 aligns titles, descriptions and metadata beside different priorities
     ],
   });
   const firstTitle = page.locator('[data-task-id="a"] .card-title');
-  const inset = (await firstTitle.boundingBox())!.x;
+  const inset = (await bounds(firstTitle)).x;
   for (const id of ['a', 'b']) {
     const card = page.locator(`[data-task-id="${id}"]`);
-    const title = (await card.locator('.card-title').boundingBox())!;
-    const badge = (await card.locator('.priority').boundingBox())!;
-    const description = (await card
-      .locator('.description-preview')
-      .boundingBox())!;
-    const meta = (await card.locator('.card-meta').boundingBox())!;
+    const title = await bounds(card.locator('.card-title'));
+    const badge = await bounds(card.locator('.priority'));
+    const description = await bounds(card.locator('.description-preview'));
+    const meta = await bounds(card.locator('.card-meta'));
     expect(title.x).toBe(inset);
     expect(title.x).toBe(description.x);
     expect(title.x).toBe(meta.x);
@@ -866,8 +871,8 @@ test('BL-54 aligns titles, descriptions and metadata beside different priorities
   }
   await pickUp(page);
   const preview = page.locator('.drag-overlay-card');
-  const title = (await preview.locator('.card-title').boundingBox())!;
-  const badge = (await preview.locator('.priority').boundingBox())!;
+  const title = await bounds(preview.locator('.card-title'));
+  const badge = await bounds(preview.locator('.priority'));
   expect(title.x + title.width).toBeLessThanOrEqual(badge.x);
   await page.keyboard.press('Escape');
   await page.mouse.up();
@@ -902,20 +907,20 @@ test('BL-54 shares desktop space and keeps crowded columns scrollable inside the
     if (width >= 1280) {
       expect(overflow).toBe(0);
       if (width <= 1440) {
-        const first = (await lanes.first().boundingBox())!;
-        const last = (await lanes.last().boundingBox())!;
+        const first = await bounds(lanes.first());
+        const last = await bounds(lanes.last());
         expect(width - last.x - last.width).toBeCloseTo(first.x, 0);
       }
     } else {
       expect(overflow).toBeGreaterThan(0);
       // On phones the lane can extend below the fold. Check its full width.
-      const first = (await lanes.first().boundingBox())!;
+      const first = await bounds(lanes.first());
       expect(first.x).toBeGreaterThanOrEqual(0);
       expect(first.x + first.width).toBeLessThanOrEqual(width);
       await board.evaluate(el => {
         el.scrollLeft = el.scrollWidth;
       });
-      const last = (await lanes.last().boundingBox())!;
+      const last = await bounds(lanes.last());
       expect(last.x).toBeGreaterThanOrEqual(0);
       expect(last.x + last.width).toBeLessThanOrEqual(width);
       await board.evaluate(el => {

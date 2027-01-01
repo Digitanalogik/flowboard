@@ -528,6 +528,8 @@ label {
   cursor: pointer;
 }
 .card-title {
+  min-height: 24px;
+  align-content: center;
   font-size: 14px;
   line-height: 1.35;
   font-weight: 650;
@@ -549,6 +551,7 @@ label {
   border: 1px solid currentColor;
 }
 .card-topline .priority {
+  margin-top: 2px;
   font-size: 12px;
 }
 .priority-low {
