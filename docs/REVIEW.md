@@ -1,6 +1,6 @@
 # Handing over and reviewing
 
-Every change is approved by someone who did not write it: a person, or a fresh AI session. This page is for both sides.
+Every change is approved by someone who did not write it: a person, or a fresh AI session, preferably of another model family. This page is for both sides.
 
 ## Handing over
 

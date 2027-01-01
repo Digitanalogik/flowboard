@@ -24,6 +24,6 @@ Reviewer: `docs/REVIEW.md` says how to look for blind spots and what to answer.
 
 **The worst that could happen, and how to roll back:**
 
-**Made with:** tool and model, number of attempts, whether the first run passed, API cost, the maintainer's own minutes
+**Made with:** tool and the model set in it (not the name the model gives itself), number of attempts, whether the first run passed, API cost, the maintainer's own minutes
 
 - [ ] Current with `origin/main` at first review. Rebased only before the first push and preserved published history. The docs match the code, the item's row is in `docs/DELIVERED.md`, and its spec is deleted

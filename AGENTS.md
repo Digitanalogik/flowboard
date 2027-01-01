@@ -10,9 +10,10 @@ Flowboard is a Kanban web app: NestJS, TypeORM and PostgreSQL 19 in `backend/`, 
 | Hand over finished work, or review it | [Review](docs/REVIEW.md) |
 | Deploy, back up, restore, release | [Kubernetes runbook](KUBERNETES.md) |
 | Anything on AWS | [AWS decisions, prices and traps](docs/AWS.md) |
+| Question a design choice | [Decisions](docs/adr/) |
 | Versions, routes, test counts | [Facts](docs/FACTS.md), generated |
 
-`docs/DELIVERED.md`, `docs/AUDIT_REPORT.md` and `CHANGELOG.md` are history. They do not describe `main`.
+`docs/DELIVERED.md`, `docs/AUDIT_REPORT.md`, `docs/audit/`, `docs/workshop/` and `CHANGELOG.md` are history. They do not describe `main`, so leave them out of searches.
 
 ## Safety
 

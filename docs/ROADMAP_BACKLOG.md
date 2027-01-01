@@ -1,10 +1,10 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-01 · rolled up through `6aff0b2` (`main`; `1.0.7` release prep on branch `ws/release-v107`).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-02 · rolled up through `0f5e3cf` (`v1.0.7`).** The original plan was written at baseline `75ca639`.
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, `1.0.6` is released for trusted LANs, and `1.0.7` (daily use: `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79`, `BL-80`) is in release prep on branch `ws/release-v107`. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -24,15 +24,17 @@ Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open i
 
 Waves 0–2 built the foundation. The next three releases are ordered by what the person using the board gains, and the remaining wave items below are scheduled around them. Each release closes one theme and ends in one decision by the maintainer.
 
-| Release | Theme                   | What changes for the person using it                                                                 | Gate before the next release                                         |
-| ------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1.1.0   | Phone held upright      | A phone layout of its own, cards that move by tapping, one-step archiving, a reading view            | Ship, revise or retire the phone layout (`BL-61`)                    |
-| 1.2.0   | Google sign-in          | Only listed accounts get in, and sign-in works on a phone at home                                     | Live evidence and the maintainer's approval on issue #24 (`BL-27`)   |
-| 1.3.0   | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
+| Release | Target      | Theme                   | What changes for the person using it                                                                 | Gate before the next release                                         |
+| ------- | ----------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1.1.0   | 30 Jan 2027 | Phone held upright      | A phone layout of its own, cards that move by tapping, one-step archiving, a reading view            | Ship, revise or retire the phone layout (`BL-61`)                    |
+| 1.2.0   | 27 Feb 2027 | Google sign-in          | Only listed accounts get in, and sign-in works on a phone at home                                     | Live evidence and the maintainer's approval on issue #24 (`BL-27`)   |
+| 1.3.0   | 30 Apr 2027 | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
 
-### 1.0.7 · Daily use runs smoothly (release candidate)
+The targets come from the maintainer's own board. They are aims, not promises.
 
-Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use without a blocking problem. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries the 1.0.7 candidate with real people and then confirms or changes them.
+### 1.0.7 · Daily use runs smoothly (released 2027-01-01)
+
+Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use of 1.0.7 itself without a blocking problem. The maintainer's target for it is 16 January 2027. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries 1.0.7 with real people and then confirms or changes them.
 
 ### 1.1.0 · Phone held upright
 
@@ -84,6 +86,8 @@ Use [BL-28](backlog/BL-28.md) to file one small trial at a time. Compare with th
 ## Trusted-LAN release evidence
 
 Follow [Release a new version](../KUBERNETES.md#release-a-new-version). For 1.0.7 include the UI changes and the upgrade notes for account admission, browser requests and database timeouts. Record the candidate SHA and image identifiers, fresh install, tests and rollback to the actual previous images on the same disposable database. Keep rollback isolated because older images lack the current access policy. Do not rebuild an old tag. Link independent review of the final change and the maintainer's decisions on sign-in and CORS. Green CI on main alone does not establish these facts.
+
+For 1.0.7 the [approval on PR #84](https://github.com/Digitanalogik/flowboard/pull/84#issuecomment-8290026703) records the clean start, the tests and a rollback to 1.0.6 and back. It names no image identifiers and did not cover a live cluster, a real sign-in provider or real phones.
 
 Use `BL-76` for field feedback. Confirm a week of daily use without a blocker before the next release. Neither staging, AWS, nor the idea list blocks this LAN release.
 
@@ -148,7 +152,7 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try the 1.0.7 candidate with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
+| BL-76 | P2 S            | WS-2   | BL-56, BL-57, BL-58 | -        | Try 1.0.7 with real people on real devices, then hold a planning session for the releases after it. **Waits on maintainer:** people, devices and a date |
 
 ---
 
@@ -157,8 +161,9 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
 | BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. |
+| BL-92 | P2 S            | WS-4   | BL-25 | -        | Back up and restore a board that runs in Compose with one command each. Only the cluster has backups today, and a board in daily use should not depend on one disk. |
 
-`BL-83` can start at any time and holds up no release. Its decisions and prices are in [Flowboard on AWS](AWS.md).
+Both can start at any time and hold up no release. The decisions and prices behind `BL-83` are in [Flowboard on AWS](AWS.md).
 
 ---
 

@@ -138,7 +138,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Sessions** live in the backend's memory and expire eight hours after sign-in, so a restart signs everyone out. The `fb_session` cookie is `HttpOnly`. The readable `fb_csrf` cookie must come back as `X-CSRF-Token` on every write, or the request gets `403`.
 
-**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **An account that matches nothing is refused**, and any sessions it still had end. The log gives a reason after `auth.login_denied`, but not the account. No setting makes one named person a viewer. The board does not yet hide the write controls from a viewer, so the server's `403` is the only stop; a read-only viewer interface is deferred to the multi-user work (`BL-27`).
+**Roles** come from `OIDC_ROLE_CLAIM`, or from the email lists when the token says `email_verified: true`. A `viewer` reads, and a `member` or `admin` also writes. **An account that matches nothing is refused**, and any sessions it still had end. The log gives a reason after `auth.login_denied`, but not the account. No setting makes one named person a viewer. The board does not yet hide the write controls from a viewer, so the server's `403` is the only stop; `BL-91` plans a read-only viewer interface.
 
 **Losing access.** A session keeps the roles it started with. A role changed at the provider counts from each browser's next sign-in, and a changed list from the next restart, which signs everyone out.
 
@@ -210,6 +210,8 @@ The logic is in `useBoardDrag.ts`, with pure helpers in `dragAndDrop.ts` and inp
 | Containers | CI, `kubernetes/scripts/smoke-test.sh` | The hardened images work together and drain on shutdown |
 | Manifests | CI, `kubernetes/scripts/validate-manifests.sh` | Security settings, network policies and pins |
 | Backup and restore | CI, `kubernetes/scripts/test-backup-scripts.sh` and `verify-disaster-recovery.sh` | Interrupted backups, a full restore, and a failed one that rolls back |
+
+No test drives a browser against the real backend.
 
 ### Integration tests
 
