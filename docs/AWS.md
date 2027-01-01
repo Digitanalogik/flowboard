@@ -1,6 +1,6 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. Flowboard does not run on AWS yet: `BL-83` builds a small private server for one person's testing, and `BL-77` builds the cluster for the security audit.
+What we have decided, measured and priced. Flowboard does not run on AWS yet: `BL-83` builds a small private server for one person's testing, and [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
 
 ## Decisions
 
