@@ -501,6 +501,104 @@ for (const viewport of [
     await expect(page.locator('.archive-card')).toHaveCount(0);
   });
 
+const managerColumns: WorkflowState[] = Array.from(
+  { length: 6 },
+  (_, index) => ({
+    id: `col-${index + 1}`,
+    name: `Column ${index + 1}`,
+    position: index,
+    color: '#2563eb',
+    isCompletionState: false,
+    ...stamp,
+  })
+);
+
+async function stateManagerWorkspace(page: Page) {
+  const tasks = [fixtureTask('m1', managerColumns[0], 0)];
+  const deletes: { path: string; body: unknown }[] = [];
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    if (method === 'GET' && url.pathname === '/api/states') {
+      return route.fulfill({ json: managerColumns });
+    }
+    if (method === 'GET' && url.pathname === '/api/assignees') {
+      return route.fulfill({ json: [] });
+    }
+    if (method === 'GET' && url.pathname === '/api/tasks') {
+      const archivedOnly = url.searchParams.get('archived') === 'true';
+      return route.fulfill({ json: archivedOnly ? [] : tasks });
+    }
+    if (method === 'DELETE' && url.pathname.startsWith('/api/states/')) {
+      deletes.push({
+        path: url.pathname,
+        body: route.request().postDataJSON(),
+      });
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({
+      status: 404,
+      json: { message: 'Unknown test route' },
+    });
+  });
+  await page.goto('/board');
+  await expect(page.locator('[data-task-id="m1"]')).toBeVisible();
+  return { deletes };
+}
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 1024, height: 600 },
+])
+  test(`destination dialog for the top column stays in the viewport, takes focus and returns it on Escape at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { deletes } = await stateManagerWorkspace(page);
+    await page.getByRole('button', { name: 'Workflow' }).click();
+    const manager = page.getByRole('dialog', { name: 'Manage workflow' });
+    await expect(manager).toBeVisible();
+
+    const trigger = manager.getByRole('button', { name: 'Delete Column 1' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toBeFocused();
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(manager).toBeVisible();
+    await expect(trigger).toBeFocused();
+
+    // Reopen and move the task into a destination that is not the first
+    // remaining column, confirming through the dialog only.
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole('combobox', { name: 'Destination state' })
+      .selectOption('col-3');
+    await dialog.getByRole('button', { name: 'Move tasks & delete' }).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() => deletes)
+      .toEqual([
+        {
+          path: '/api/states/col-1',
+          body: { moveTasksToStateId: 'col-3' },
+        },
+      ]);
+  });
+
 for (const viewport of [
   { width: 320, height: 568 },
   { width: 1024, height: 600 },

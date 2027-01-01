@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -11,14 +11,25 @@ import {
   Users,
   Workflow,
 } from 'lucide-react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import {
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
 import { Modal } from './components/Modal';
-import { AssigneeManager, StateManager } from './components/Managers';
+import {
+  AssigneeManager,
+  StateManager,
+  combineTaskCounts,
+  type TaskCounts,
+} from './components/Managers';
 import { ToastProvider, useToasts } from './components/Toast';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
-import type { SessionInfo } from './types';
+import type { SessionInfo, Task } from './types';
 
 type Theme = 'light' | 'dark';
 
@@ -70,6 +81,7 @@ export default function App() {
 
 function AppContent() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -85,11 +97,59 @@ function AppContent() {
     staleTime: 60_000,
   });
   const signedOut = session?.authenticated === false;
-  const { data: activeTasks = [] } = useQuery({
+  // BL-17 / AUD-23: the shell used to fetch `['tasks', false]` on every route,
+  // so opening `/archive` downloaded the whole active board for nothing. The
+  // list is only needed on `/board` (where `pages/Board.tsx` also observes it)
+  // or while a manager modal is open, because its deletion warnings count the
+  // affected active and archived tasks.
+  const managerOpen = manager !== null;
+  const onBoard = location.pathname === '/board';
+  const activeTasksQuery = useQuery({
     queryKey: ['tasks', false],
     queryFn: ({ signal }) => api.tasks(false, signal),
-    enabled: !signedOut,
+    enabled: !signedOut && (onBoard || managerOpen),
   });
+  // `['tasks', true]` shares its cache key with `pages/Archive.tsx`, so an
+  // open manager on `/archive` reuses the archive list instead of refetching.
+  const archivedTasksQuery = useQuery({
+    queryKey: ['tasks', true],
+    queryFn: ({ signal }) => api.tasks(true, signal),
+    enabled: !signedOut && managerOpen,
+  });
+  const taskCounts = combineTaskCounts({
+    active: activeTasksQuery,
+    archived: archivedTasksQuery,
+  });
+  // A deletion warning must not trust these cached lists: only the active list
+  // is polled (by `pages/Board.tsx`), so a task archived or restored by another
+  // client would otherwise drop out of both counts. Opening a warning therefore
+  // refetches both lists and reports a failed or pending list as its own state
+  // instead of reading it as zero tasks.
+  const refreshTaskCounts = useCallback(async (): Promise<TaskCounts> => {
+    try {
+      await queryClient.refetchQueries({ queryKey: ['tasks'] });
+    } catch {
+      // `refetchQueries` swallows refetch errors by default; the query states
+      // read below report the failure.
+    }
+    const source = (queryKey: readonly unknown[]) => {
+      const state = queryClient.getQueryState<Task[]>(queryKey);
+      return {
+        data: state?.data,
+        // A paused fetch (browser offline) returns from `refetchQueries`
+        // without fetching, so it is still unchecked, not a fresh zero.
+        isPending:
+          !state ||
+          state.status === 'pending' ||
+          state.fetchStatus === 'paused',
+        isError: state?.status === 'error',
+      };
+    };
+    return combineTaskCounts({
+      active: source(['tasks', false]),
+      archived: source(['tasks', true]),
+    });
+  }, [queryClient]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -255,12 +315,20 @@ function AppContent() {
       </div>
       {manager === 'assignees' && (
         <Modal title="Manage assignees" onClose={() => setManager(null)} wide>
-          <AssigneeManager tasks={activeTasks} notify={notify} />
+          <AssigneeManager
+            taskCounts={taskCounts}
+            refreshTaskCounts={refreshTaskCounts}
+            notify={notify}
+          />
         </Modal>
       )}
       {manager === 'states' && (
         <Modal title="Manage workflow" onClose={() => setManager(null)} wide>
-          <StateManager tasks={activeTasks} notify={notify} />
+          <StateManager
+            taskCounts={taskCounts}
+            refreshTaskCounts={refreshTaskCounts}
+            notify={notify}
+          />
         </Modal>
       )}
     </div>

@@ -91,7 +91,6 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After               | Evidence       | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-17 | P2 M            | WS-3   | BL-10, BL-16, BL-49  | AUD-15, AUD-23 | Load active tasks lazily outside `/board`, surface archived task counts in deletion warnings, and preserve dirty manager row edits across refetches. |
 | BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
 
 ---
@@ -152,6 +151,7 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | BL-14 | DONE | Core | - | AUD-11 | `541782c` merged: Responsive filter bar with zero document-level horizontal overflow on phone, palmbook, tablet, and desktop viewports. |
 | BL-15 | DONE | Core | - | AUD-12 | `c4cafec` merged: Overdue badges computed on viewer-local calendar dates via pure `isTaskOverdue`. |
 | BL-16 | DONE | Core | - | AUD-15 | `d20611a` merged: Modal keyboard focus trap and restoration, palmbook-sized dialogs, and an accessible `ConfirmDialog` (`role="alertdialog"`) replacing every blocking `window.confirm` call. |
+| BL-17 | DONE | Core | - | AUD-15, AUD-23 | `06ad88a` (branch `ws/bl17-lazy-load`): `App.tsx` enables `['tasks', false]` only on `/board` or while a manager modal is open and adds `['tasks', true]` for deletion counts; each deletion warning refreshes both lists, opens in a checking state that never treats stale, failed or offline-paused counts as zero, holds a confirm clicked mid-check, clears an unavailable destination instead of substituting one, and keeps focus on a viewport-visible destination dialog with row fallback; dirty row drafts survive refetches and trimmed names reconcile. |
 | BL-18 | DONE | Core | - | AUD-20 | `d1887d8` merged: `Board.tsx` decomposed into `useBoardFilters`, `useTaskMutations`, `useBoardDrag`, and `FilterBar`. |
 | BL-20 | DONE            | Core   | -     | AUD-21         | `4a642cb` added the root `Makefile` (`--env-file .env.example` decoupling tracked in `BL-35`).                                    |
 | BL-22 | DONE | Core | - | AUD-17, AUD-37 | `5f58d2c` merged (branch `ws/bl22-cardinality-bounds`): `MAX_WORKFLOW_STATES` 50 and `MAX_ACTIVE_TASKS_PER_COLUMN` 1000 enforced with `409` on state creation, task creation, state change, move, restore and state-deletion migration, mirrored by `@ArrayMaxSize` `400` on reorder; the CI scale benchmark measures 1k/5k/10k boards. |
