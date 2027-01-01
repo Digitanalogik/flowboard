@@ -1466,3 +1466,124 @@ describe('count-check cancellation and dialog handoff (BL-17 round 2)', () => {
     );
   });
 });
+/**
+ * BL-19: the Move left and Move right buttons had no test at all. These cover
+ * the order the request sends, the order the rows show afterwards (both ends of
+ * the list included), and that cancelling a destination choice sends no delete.
+ */
+describe('StateManager column order (BL-19)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.states.mockResolvedValue([todo, emptyOne, done]);
+    apiMocks.reorderStates.mockResolvedValue([]);
+    apiMocks.deleteState.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  function moveButton(name: string, direction: 'left' | 'right') {
+    return screen.getByRole('button', { name: `Move ${name} ${direction}` });
+  }
+
+  /** Column names in row order, read from the row name inputs. */
+  function rowOrder(): string[] {
+    return screen
+      .queryAllByLabelText(/^Name for /)
+      .map(input =>
+        (input.getAttribute('aria-label') ?? '').replace('Name for ', '')
+      );
+  }
+
+  it('sends the swapped column order for a right move and for the move back left', async () => {
+    let server: WorkflowState[] = [todo, emptyOne, done];
+    apiMocks.states.mockImplementation(async () =>
+      server.map(state => ({ ...state }))
+    );
+    apiMocks.reorderStates.mockImplementation(async (stateIds: string[]) => {
+      const reordered: WorkflowState[] = [];
+      for (const [index, id] of stateIds.entries()) {
+        const state = server.find(item => item.id === id);
+        if (!state) throw new Error(`Unknown state ${id}`);
+        reordered.push({ ...state, position: index });
+      }
+      server = reordered;
+      return server;
+    });
+    renderWithClient(<StateManager {...countsProps()} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for Done');
+    expect(rowOrder()).toEqual(['To do', 'Empty One', 'Done']);
+
+    fireEvent.click(moveButton('To do', 'right'));
+    // TanStack Query passes a mutation context as the second argument.
+    await waitFor(() =>
+      expect(apiMocks.reorderStates.mock.calls[0]?.[0]).toEqual([
+        'e1',
+        'todo',
+        'done',
+      ])
+    );
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(['Empty One', 'To do', 'Done'])
+    );
+
+    fireEvent.click(moveButton('To do', 'left'));
+    await waitFor(() => {
+      const calls = apiMocks.reorderStates.mock.calls;
+      expect(calls[calls.length - 1]?.[0]).toEqual(['todo', 'e1', 'done']);
+    });
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(['To do', 'Empty One', 'Done'])
+    );
+    expect(apiMocks.reorderStates).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the first column from moving left and the last from moving right', async () => {
+    renderWithClient(<StateManager {...countsProps()} notify={vi.fn()} />);
+    await screen.findByLabelText('Name for Done');
+
+    expect(moveButton('To do', 'left')).toBeDisabled();
+    expect(moveButton('Done', 'right')).toBeDisabled();
+    expect(moveButton('To do', 'right')).toBeEnabled();
+    expect(moveButton('Empty One', 'left')).toBeEnabled();
+    expect(moveButton('Empty One', 'right')).toBeEnabled();
+    expect(moveButton('Done', 'left')).toBeEnabled();
+  });
+
+  it('sends no delete request when the destination choice is cancelled', async () => {
+    renderWithClient(
+      <StateManager {...countsProps([assignedTask])} notify={vi.fn()} />
+    );
+    await screen.findByLabelText('Name for To do');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    const box = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    fireEvent.change(
+      within(box).getByRole('combobox', { name: 'Destination state' }),
+      { target: { value: 'done' } }
+    );
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    );
+    expect(apiMocks.deleteState).not.toHaveBeenCalled();
+
+    // The same dialog deletes when it is confirmed, so the assertion above is
+    // about the cancelled path and not about a dialog that never worked.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete To do' }));
+    const second = await screen.findByRole('alertdialog', {
+      name: 'Choose task destination',
+    });
+    fireEvent.change(
+      within(second).getByRole('combobox', { name: 'Destination state' }),
+      { target: { value: 'done' } }
+    );
+    fireEvent.click(
+      within(second).getByRole('button', { name: 'Move tasks & delete' })
+    );
+    await waitFor(() =>
+      expect(apiMocks.deleteState).toHaveBeenCalledWith('todo', 'done')
+    );
+  });
+});

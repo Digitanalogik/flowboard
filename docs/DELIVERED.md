@@ -24,6 +24,7 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-16 | AUD-15 | `d20611a` | Dialogs trap and restore focus, and `ConfirmDialog` replaces `window.confirm`. |
 | BL-17 | AUD-15, AUD-23 | `06ad88a` | Task lists load only where needed, and deletion warnings count active and archived tasks from fresh data. |
 | BL-18 | AUD-20 | `d1887d8` | Split `Board.tsx` into `FilterBar` and three hooks. |
+| BL-19 | AUD-08 | `ws/bl19-test-coverage` | Browser tests create, edit and archive a task, search and restore the archive, and move columns; unit tests cover archive search and column order. |
 | BL-20 | AUD-21 | `4a642cb` | Root `Makefile`. |
 | BL-22 | AUD-17, AUD-37 | `5f58d2c` | Limits of 50 columns and 1,000 active tasks per column, with a scale benchmark in CI. |
 | BL-23 | AUD-18 | `84c00dc` | Column deletion also takes its destination as a query parameter. |

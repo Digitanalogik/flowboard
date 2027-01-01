@@ -30,11 +30,11 @@ const done: WorkflowState = {
   updatedAt: '2026-10-01T00:00:00Z',
 };
 
-function archivedTask(id: string, title: string): Task {
+function archivedTask(id: string, title: string, description = ''): Task {
   return {
     id,
     title,
-    description: '',
+    description,
     stateId: done.id,
     state: done,
     assigneeId: null,
@@ -216,5 +216,119 @@ describe('ArchivePage permanent deletion confirmation (BL-16)', () => {
       removal.resolve();
       await removal.promise;
     });
+  });
+});
+/**
+ * BL-19: the archive search and the way back to the board were untested. The
+ * filter runs client-side over the loaded list, so a title-only match, a
+ * description-only match, a phrase that matches nothing and a cleared search
+ * are all observable here, and a restore is observable through the request it
+ * sends plus the refreshed list the card disappears from.
+ */
+describe('ArchivePage search and restore (BL-19)', () => {
+  const invoice = archivedTask(
+    'task-a',
+    'Invoice follow-up',
+    'Chased the accounting team about the March invoice.'
+  );
+  const warehouse = archivedTask('task-b', 'Warehouse visit');
+  const release = archivedTask(
+    'task-c',
+    'Release notes draft',
+    'Schedule the pallet pickup before the release.'
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.tasks.mockResolvedValue([invoice, warehouse, release]);
+    apiMocks.restoreTask.mockResolvedValue(warehouse);
+  });
+
+  afterEach(cleanup);
+
+  function renderArchive(notify: (message: string, error?: boolean) => void) {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <ArchivePage notify={notify} />
+      </QueryClientProvider>
+    );
+  }
+
+  /** Archived card titles, in render order. */
+  function cardTitles(): (string | null)[] {
+    return screen
+      .queryAllByRole('heading', { level: 2 })
+      .map(heading => heading.textContent);
+  }
+
+  it('narrows the archive by title and by description, and shows everything again when the search is cleared', async () => {
+    renderArchive(vi.fn());
+    await screen.findByText('Invoice follow-up');
+    expect(cardTitles()).toEqual([
+      'Invoice follow-up',
+      'Warehouse visit',
+      'Release notes draft',
+    ]);
+
+    const search = screen.getByLabelText('Search archived tasks');
+    fireEvent.change(search, { target: { value: 'warehouse' } });
+    await waitFor(() => expect(cardTitles()).toEqual(['Warehouse visit']));
+
+    // 'accounting' and 'pallet' appear in descriptions only, never in a title.
+    fireEvent.change(search, { target: { value: 'accounting' } });
+    await waitFor(() => expect(cardTitles()).toEqual(['Invoice follow-up']));
+    fireEvent.change(search, { target: { value: '  PICKUP  ' } });
+    await waitFor(() => expect(cardTitles()).toEqual(['Release notes draft']));
+
+    fireEvent.change(search, { target: { value: 'nothing like this' } });
+    await waitFor(() => expect(cardTitles()).toEqual([]));
+    expect(screen.getByText('No archived tasks match.')).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() => expect(cardTitles()).toHaveLength(3));
+    expect(
+      screen.queryByText('No archived tasks match.')
+    ).not.toBeInTheDocument();
+  });
+
+  it('restores a search match, reports it and drops the card from the archive list', async () => {
+    let archived: Task[] = [invoice, warehouse, release];
+    apiMocks.tasks.mockImplementation(async (archivedOnly: boolean) =>
+      archivedOnly ? [...archived] : []
+    );
+    apiMocks.restoreTask.mockImplementation(async (id: string) => {
+      const restored = archived.find(task => task.id === id);
+      if (!restored) throw new Error(`Unknown archived task ${id}`);
+      archived = archived.filter(task => task.id !== id);
+      return restored;
+    });
+    const notify = vi.fn();
+    renderArchive(notify);
+    await screen.findByText('Warehouse visit');
+
+    fireEvent.change(screen.getByLabelText('Search archived tasks'), {
+      target: { value: 'warehouse' },
+    });
+    const card = screen.getByText('Warehouse visit').closest('article');
+    if (!card) throw new Error('Expected the archived card to render');
+    fireEvent.click(within(card).getByRole('button', { name: 'Restore' }));
+
+    // TanStack Query passes a mutation context as the second argument.
+    await waitFor(() =>
+      expect(apiMocks.restoreTask.mock.calls[0]?.[0]).toBe('task-b')
+    );
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith('Task restored to the board.')
+    );
+    // The refreshed archive list no longer holds the restored card, so the
+    // board list is the only place it can be seen now.
+    await waitFor(() => expect(cardTitles()).toEqual([]));
+    expect(screen.getByText('No archived tasks match.')).toBeInTheDocument();
   });
 });
