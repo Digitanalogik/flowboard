@@ -9,6 +9,7 @@ Flowboard is a Kanban web app: NestJS, TypeORM and PostgreSQL 19 in `backend/`, 
 | Worktree, ports, merge | [Workflow](docs/WORKTREE_WORKFLOW.md) |
 | Hand over finished work, or review it | [Review](docs/REVIEW.md) |
 | Deploy, back up, restore, release | [Kubernetes runbook](KUBERNETES.md) |
+| Anything on AWS | [AWS decisions, prices and traps](docs/AWS.md) |
 | Versions, routes, test counts | [Facts](docs/FACTS.md), generated |
 
 `docs/DELIVERED.md`, `docs/AUDIT_REPORT.md` and `CHANGELOG.md` are history. They do not describe `main`.
