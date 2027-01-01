@@ -223,7 +223,10 @@ test('OpenAPI 3.1 documents the auth session handshake and logout operations', (
       parameter.in,
       parameter.required,
     ]),
-    [['returnTo', 'query', false]]
+    [
+      ['returnTo', 'query', false],
+      ['prompt', 'query', false],
+    ]
   );
   assert.deepEqual(
     Object.keys(document.paths['/api/auth/callback'].get.responses).sort(),

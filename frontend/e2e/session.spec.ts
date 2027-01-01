@@ -114,6 +114,62 @@ test('shows the sign-in screen at 390x844 and starts the PKCE handshake from the
   await expect(page.getByRole('heading', { name: 'Stub IdP' })).toBeVisible();
 });
 
+test('explains a refusal at every size and asks for another account', async ({
+  page,
+}) => {
+  await stubApi(page, { session: signedOutSession });
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1024, height: 600 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/board?q=plan&signin=denied');
+    const reason = page.getByRole('alert');
+    await expect(reason).toContainText('This account has no access');
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/\/board\?q=plan$/);
+    const link = page.getByRole('link', {
+      name: 'Sign in with another account',
+    });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    const box = await link.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+
+  await page
+    .getByRole('link', { name: 'Sign in with another account' })
+    .focus();
+  await Promise.all([
+    page.waitForURL(/\/api\/auth\/login/),
+    page.keyboard.press('Enter'),
+  ]);
+  const navigation = new URL(page.url());
+  expect(navigation.searchParams.get('prompt')).toBe('select_account');
+  expect(navigation.searchParams.get('returnTo')).toBe('/board?q=plan');
+});
+
+test('reports a refusal in a toast while another account is signed in', async ({
+  page,
+}) => {
+  await stubApi(page, { session: signedInSession });
+  await page.goto('/board?signin=denied');
+  const toast = page.getByRole('alert');
+  await expect(toast).toContainText('That account has no access');
+  await expect(page.getByText('ada@example.test')).toBeVisible();
+  await expect(page).toHaveURL(/\/board$/);
+
+  // The next filter must not bring the marker back into the address.
+  await page.getByRole('textbox', { name: /search/i }).fill('plan');
+  await expect(page).toHaveURL(/\/board\?q=plan$/);
+});
+
 test('renders the signed-in user at 1024x600, sends the CSRF header on logout, and returns to sign-in', async ({
   page,
   baseURL,

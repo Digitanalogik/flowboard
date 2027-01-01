@@ -17,6 +17,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from 'react-router-dom';
 import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
 import { Modal } from './components/Modal';
@@ -34,15 +35,36 @@ import type { SessionInfo, Task } from './types';
 type Theme = 'light' | 'dark';
 
 /**
+ * A sign-in that ends without a session comes back with this query parameter
+ * instead of a dead-end JSON error page.
+ */
+const SIGN_IN_MARKER = 'signin';
+const SIGN_IN_TOASTS = new Map([
+  ['cancelled', 'Sign-in was cancelled.'],
+  ['denied', 'That account has no access to this board.'],
+  ['failed', 'Sign-in failed. Please try again.'],
+]);
+
+function signInOutcome(): string | null {
+  return new URLSearchParams(window.location.search).get(SIGN_IN_MARKER);
+}
+
+function addressWithoutMarker(): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete(SIGN_IN_MARKER);
+  return `${url.pathname}${url.search}`;
+}
+
+/**
  * Session view shown when the API reports an enforced, unauthenticated
  * browser. Sign-in navigates to the backend's Authorization Code + PKCE
  * handshake, which returns to the same SPA route after minting the cookies.
  */
 function SignInScreen() {
-  const target =
-    typeof window === 'undefined'
-      ? '/board'
-      : `${window.location.pathname}${window.location.search}`;
+  // Remembered while this screen is open: the marker leaves the address at
+  // once, but the person needs the reason until they act on it.
+  const [denied] = useState(() => signInOutcome() === 'denied');
+  const signInUrl = api.loginUrl(addressWithoutMarker());
   return (
     <div className="app-shell">
       <main className="route-content">
@@ -50,12 +72,24 @@ function SignInScreen() {
           <h1 id="signin-heading" className="page-heading">
             Sign in to Flowboard
           </h1>
-          <p className="muted">
-            Use your organisation account to view and edit the shared board.
-          </p>
-          <a className="button primary" href={api.loginUrl(target)}>
+          {denied ? (
+            <p className="inline-error" role="alert">
+              This account has no access to the board. Ask the person who runs
+              Flowboard to add you, or use another account.
+            </p>
+          ) : (
+            <p className="muted">
+              Use your organisation account to view and edit the shared board.
+            </p>
+          )}
+          {/* A provider such as Google would otherwise sign the refused
+              account in again without asking. */}
+          <a
+            className="button primary"
+            href={denied ? `${signInUrl}&prompt=select_account` : signInUrl}
+          >
             <LogIn size={17} aria-hidden="true" />
-            <span>Sign in</span>
+            <span>{denied ? 'Sign in with another account' : 'Sign in'}</span>
           </a>
         </section>
       </main>
@@ -82,6 +116,7 @@ export default function App() {
 function AppContent() {
   const queryClient = useQueryClient();
   const location = useLocation();
+  const navigate = useNavigate();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -90,7 +125,7 @@ function AppContent() {
   // authorization decision: the board renders and each data request still has
   // to pass the server guard. Only an explicit `authenticated: false` switches
   // the UI to the sign-in screen.
-  const { data: session } = useQuery({
+  const { data: session, isPending: sessionPending } = useQuery({
     queryKey: ['session'],
     queryFn: () => api.session(),
     retry: false,
@@ -177,27 +212,20 @@ function AppContent() {
     document.title = `${page} · Flowboard`;
   }, [location.pathname, signedOut]);
 
-  // BL-49: a sign-in that ended at the provider returns here with a marker
-  // instead of a dead-end JSON error page. Explain it once and remove the
-  // marker so a reload does not repeat the message.
+  // Explain a failed sign-in once, and take the marker out of the address so
+  // that a reload does not repeat it. The router does the removal, because it
+  // would otherwise put the marker back with the next filter.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    const outcome = url.searchParams.get('signin');
-    if (outcome !== 'cancelled' && outcome !== 'failed') return;
-    url.searchParams.delete('signin');
-    window.history.replaceState(
-      {},
-      '',
-      `${url.pathname}${url.search}${url.hash}`
-    );
-    push(
-      'error',
-      outcome === 'cancelled'
-        ? 'Sign-in was cancelled.'
-        : 'Sign-in failed. Please try again.'
-    );
-  }, [push]);
+    const outcome = signInOutcome();
+    const message = SIGN_IN_TOASTS.get(outcome ?? '');
+    if (message === undefined) return;
+    // The sign-in screen explains a refusal itself. The board opens instead
+    // when another account is still signed in, so wait for the session.
+    if (outcome === 'denied' && sessionPending) return;
+    navigate(addressWithoutMarker(), { replace: true });
+    if (outcome === 'denied' && signedOut) return;
+    push('error', message);
+  }, [navigate, push, sessionPending, signedOut]);
 
   // 401 from any request (board poll, mutation, refetch) clears cached board
   // data immediately and drops the UI back to the sign-in screen.

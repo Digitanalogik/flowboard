@@ -56,4 +56,5 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-56 | - | `ws/bl56-column-layout` | Columns shrink to 250 px from 768 px wide so the four default columns fit 1,100 px, and card dates drop the current year. |
 | BL-59 | - | `ws/bl59-app-manifest` | An app icon in the tab, a standalone home-screen manifest with Critical tasks and Archive shortcuts, a title per page, and a browser bar that follows the theme in use. |
 | BL-60 | - | `ws/bl60-maintenance` | Dev-only `glob` advisories cleared through the 15.0.21 override; browser tests start beside a running dev server. |
+| BL-65 | AUD-29 | `ws/bl65-listed-tiles` | Sign-in refuses accounts without a matching role or a listed, verified email. `OIDC_UNMAPPED_ACCESS=viewer` lets them read the board, as before. |
 | BL-78 | - | `b1b1ab8` | Validated worktree slots before Compose use and removal, added slot recovery, and tested the generated setup commands and failure paths in the runbook. |
