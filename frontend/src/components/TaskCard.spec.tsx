@@ -116,3 +116,61 @@ describe('avatarTextColor', () => {
     expect(avatar?.style.color).toBe('rgb(17, 24, 39)');
   });
 });
+
+describe('card due dates', () => {
+  afterEach(cleanup);
+
+  const currentYear = new Date().getFullYear();
+
+  function renderDueDate(dueDate: string) {
+    return render(
+      <TaskCard
+        task={{ ...makeTask('#1d4ed8'), dueDate }}
+        assignees={[]}
+        dragDisabled={false}
+        busy={false}
+        onEdit={vi.fn()}
+        onAssign={vi.fn()}
+      />
+    );
+  }
+
+  function localized(dueDate: string, options: Intl.DateTimeFormatOptions) {
+    return new Date(`${dueDate}T00:00:00`).toLocaleDateString(
+      undefined,
+      options
+    );
+  }
+
+  function renderedTexts(container: HTMLElement) {
+    return {
+      visible: container.querySelector('.due-date > span[aria-hidden="true"]')
+        ?.textContent,
+      full: container.querySelector('.due-date .visually-hidden')?.textContent,
+    };
+  }
+
+  it('shows day and short month without the year for a date in the current year', () => {
+    const dueDate = `${currentYear}-06-15`;
+    const texts = renderedTexts(renderDueDate(dueDate).container);
+    expect(texts.visible).toBe(
+      localized(dueDate, { day: 'numeric', month: 'short' })
+    );
+    expect(texts.visible).not.toContain(String(currentYear));
+    expect(texts.full).toBe(
+      new Date(`${dueDate}T00:00:00`).toLocaleDateString()
+    );
+  });
+
+  it('adds the year in another year and keeps the full date for assistive technology', () => {
+    const dueDate = `${currentYear + 1}-01-09`;
+    const texts = renderedTexts(renderDueDate(dueDate).container);
+    expect(texts.visible).toBe(
+      localized(dueDate, { day: 'numeric', month: 'short', year: 'numeric' })
+    );
+    expect(texts.visible).toContain(String(currentYear + 1));
+    expect(texts.full).toBe(
+      new Date(`${dueDate}T00:00:00`).toLocaleDateString()
+    );
+  });
+});

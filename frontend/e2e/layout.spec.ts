@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { Assignee } from '../src/types';
+import type { Page } from '@playwright/test';
+import type { Assignee, WorkflowState } from '../src/types';
 import {
   boardGeometry,
   bounds,
@@ -159,7 +160,7 @@ test('BL-54 shares desktop space and keeps crowded columns scrollable inside the
       elements.map(el => el.getBoundingClientRect().width)
     );
     expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
-    expect(widths[0]).toBeGreaterThanOrEqual(285);
+    expect(widths[0]).toBeGreaterThanOrEqual(width >= 768 ? 250 : 285);
     expect(widths[0]).toBeLessThanOrEqual(400);
     const overflow = await board.evaluate(
       el => el.scrollWidth - el.clientWidth
@@ -191,6 +192,171 @@ test('BL-54 shares desktop space and keeps crowded columns scrollable inside the
       });
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// BL-56 · the four default columns fit a half-width desktop window from
+// 1,100 px because lanes may shrink to 250 px from tablet width upward. The
+// phone layout keeps its 285 px lanes and the 400 px cap stays.
+// ---------------------------------------------------------------------------
+
+const fourDefaultColumns: WorkflowState[] = [
+  states[0],
+  states[1],
+  { ...states[0], id: 'testing', name: 'Testing', position: 2 },
+  { ...states[2], position: 3 },
+];
+
+async function boardOverflow(page: Page) {
+  return page.evaluate(() => {
+    const board = document.querySelector<HTMLElement>('.board')!;
+    const doc = document.documentElement;
+    return {
+      boardOverflow: board.scrollWidth - board.clientWidth,
+      documentOverflow: doc.scrollWidth - doc.clientWidth,
+      columnWidths: Array.from(
+        document.querySelectorAll<HTMLElement>('.kanban-column')
+      ).map(column => column.getBoundingClientRect().width),
+    };
+  });
+}
+
+function overlaps(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number }
+): boolean {
+  return (
+    a.x + a.width - 0.5 > b.x &&
+    b.x + b.width - 0.5 > a.x &&
+    a.y + a.height - 0.5 > b.y &&
+    b.y + b.height - 0.5 > a.y
+  );
+}
+
+async function browserDate(
+  page: Page,
+  dueDate: string,
+  options?: Intl.DateTimeFormatOptions
+) {
+  return page.evaluate(
+    ({ date, format }) =>
+      new Date(`${date}T00:00:00`).toLocaleDateString(undefined, format),
+    { date: dueDate, format: options }
+  );
+}
+
+test('BL-56 four default columns fit from 1,100 px without horizontal scroll', async ({
+  page,
+}) => {
+  const year = new Date().getFullYear();
+  const sameYearDate = `${year}-06-15`;
+  const otherYearDate = `${year + 1}-06-15`;
+  await workspace(page, false, false, false, {
+    columns: fourDefaultColumns,
+    customTasks: [
+      {
+        ...fixtureTask('dense', fourDefaultColumns[0], 0, 'Short description'),
+        title:
+          'A long card title that wraps inside a narrow lane without touching the priority badge. '.repeat(
+            2
+          ),
+        priority: 'CRITICAL',
+        dueDate: sameYearDate,
+      },
+      {
+        ...fixtureTask('later', fourDefaultColumns[0], 1),
+        dueDate: otherYearDate,
+      },
+    ],
+  });
+  const board = page.locator('.board');
+  const lanes = board.locator('.kanban-column');
+  await expect(lanes).toHaveCount(4);
+
+  for (const width of [1100, 1177]) {
+    await page.setViewportSize({ width, height: 900 });
+    const report = await boardOverflow(page);
+    expect(report.boardOverflow).toBe(0);
+    expect(report.documentOverflow).toBe(0);
+    expect(
+      Math.max(...report.columnWidths) - Math.min(...report.columnWidths)
+    ).toBeLessThan(1);
+    expect(Math.min(...report.columnWidths)).toBeGreaterThanOrEqual(250);
+    expect(Math.max(...report.columnWidths)).toBeLessThanOrEqual(400);
+  }
+
+  // At the 250 px minimum a CRITICAL badge, a long title and a date share one
+  // card without overlapping, and the card never scrolls sideways.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  expect((await boardOverflow(page)).columnWidths[0]).toBeCloseTo(250, 0);
+  const card = page.locator('[data-task-id="dense"]');
+  const title = await bounds(card.locator('.card-title'));
+  const badge = await bounds(card.locator('.priority'));
+  const meta = await bounds(card.locator('.card-meta'));
+  const due = await bounds(card.locator('.due-date'));
+  expect(overlaps(title, badge)).toBe(false);
+  expect(overlaps(title, due)).toBe(false);
+  expect(overlaps(badge, due)).toBe(false);
+  expect(due.x).toBeGreaterThanOrEqual(meta.x);
+  expect(due.x + due.width).toBeLessThanOrEqual(meta.x + meta.width + 1);
+  expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  // The visible label drops the current year, while the accessibility tree
+  // keeps the full date.
+  const sameYear = card.locator('.due-date');
+  const sameYearShort = await browserDate(page, sameYearDate, {
+    day: 'numeric',
+    month: 'short',
+  });
+  await expect(sameYear.locator('span[aria-hidden="true"]')).toHaveText(
+    sameYearShort
+  );
+  const sameYearFull = await browserDate(page, sameYearDate);
+  const sameYearSnapshot = await sameYear.ariaSnapshot();
+  expect(sameYearSnapshot).toContain(sameYearFull);
+  expect(sameYearSnapshot).not.toContain(sameYearShort);
+
+  const otherYear = page.locator('[data-task-id="later"] .due-date');
+  const otherYearShort = await browserDate(page, otherYearDate, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  await expect(otherYear.locator('span[aria-hidden="true"]')).toHaveText(
+    otherYearShort
+  );
+  expect(otherYearShort).toContain(String(year + 1));
+  expect(await otherYear.ariaSnapshot()).toContain(
+    await browserDate(page, otherYearDate)
+  );
+});
+
+test('BL-56 five columns still scroll inside the board only', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await workspace(page, false, false, false, {
+    columns: [
+      ...fourDefaultColumns,
+      { ...states[2], id: 'shipped', name: 'Shipped', position: 4 },
+    ],
+  });
+  const board = page.locator('.board');
+  const lanes = board.locator('.kanban-column');
+  await expect(lanes).toHaveCount(5);
+  const report = await boardOverflow(page);
+  expect(report.boardOverflow).toBeGreaterThan(0);
+  expect(report.documentOverflow).toBe(0);
+  expect(Math.min(...report.columnWidths)).toBeGreaterThanOrEqual(250);
+
+  // The last lane is reachable by scrolling the board, not the document.
+  await board.evaluate(element => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const last = await bounds(lanes.last());
+  expect(last.x).toBeGreaterThanOrEqual(0);
+  expect(last.x + last.width).toBeLessThanOrEqual(1100);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
 });
 
 // ---------------------------------------------------------------------------

@@ -35,7 +35,6 @@ Waves 0–2 built the foundation. The next four releases are ordered by what the
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-56 | P1 S            | WS-3   | BL-55 | -        | Fit the four default columns from 1,100 px by lowering the column minimum to 250 px, and shorten card due dates. |
 | BL-57 | P1 S            | WS-3   | BL-55 | -        | Make the task form readable: 16 px fields on phones and 14 px on desktops, aligned required marks, and a quieter permanent delete. |
 | BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the phone filters behind one button with an active count, so tasks start near the top of the screen. |
 | BL-59 | P2 S            | WS-3   | -     | -        | Add an app icon and a home-screen manifest, including the Dockerfile copy they need in the image. |

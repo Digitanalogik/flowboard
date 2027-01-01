@@ -60,6 +60,21 @@ function initials(name: string) {
     .toUpperCase();
 }
 
+// The narrow lane shows day and short month, and the year only when it is not
+// the current one. The full date stays in the accessible text.
+function dueDateLabels(dueDate: string, today: Date) {
+  const date = new Date(`${dueDate}T00:00:00`);
+  const sameYear = date.getFullYear() === today.getFullYear();
+  return {
+    short: date.toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    }),
+    full: date.toLocaleDateString(),
+  };
+}
+
 function TaskCardContents({
   task,
   assignees,
@@ -83,11 +98,13 @@ function TaskCardContents({
   onEdit?: () => void;
   onAssign?: (assigneeId: string | null) => void;
 }) {
+  const now = new Date();
   const overdue = isTaskOverdue(
     task.dueDate,
     task.state.isCompletionState,
-    new Date()
+    now
   );
+  const due = task.dueDate ? dueDateLabels(task.dueDate, now) : null;
   return (
     <>
       <div className="card-topline">
@@ -162,10 +179,11 @@ function TaskCardContents({
             </select>
           )}
         </div>
-        {task.dueDate && (
+        {due && (
           <span className={`due-date ${overdue ? 'overdue' : ''}`}>
-            <Calendar size={14} />
-            {new Date(`${task.dueDate}T00:00:00`).toLocaleDateString()}
+            <Calendar size={14} aria-hidden="true" />
+            <span aria-hidden="true">{due.short}</span>
+            <span className="visually-hidden">{due.full}</span>
           </span>
         )}
       </div>
