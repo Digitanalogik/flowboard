@@ -1,8 +1,8 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-01 · rolled up through `35552f9` (BL-17 merged; `1.0.6` release prep on branch `release/v1.0.6`).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-01 · rolled up through `86b81c2` (`main` and tag `v1.0.6`).** The original plan was written at baseline `75ca639`.
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). Wave 2's delivery slices are complete, so `1.0.6` (release prep on branch `release/v1.0.6`) is the next trusted-LAN release, with the manager test-coverage expansion (`BL-19`) and the `BL-21` archive-pagination split continuing afterwards. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack (`Delivered` table below). Wave 2's delivery slices are complete, and `1.0.6` is released for trusted LANs. The remaining UI test gaps (`BL-19`) and the `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -13,8 +13,62 @@
 | **Wave 0 · Verification & parallelism foundations**                                              | Contributors and 4 parallel AI/human worktrees run isolated browser, PostgreSQL 19, OpenAPI contract, and real-stack Compose checks without port `3000` or `.env` collisions.                                                                                                                  | `BL-35`, `BL-38`, and `BL-09` merged to `main` (`BL-39` immediately follows `BL-09`); full repo passes lint/format, PG 19 integration harness, and Compose `smoke-test.sh` in CI.                        |
 | **Wave 1 · Trusted-LAN data integrity (`delivered`)**                                                  | Concurrent task edits, reassignments, moves, archives, and state deletions persist accurately in PostgreSQL with rollback-safe ordering constraints; keyboard DnD and column drop geometry are rock-solid; the fresh-install clean slate lands with all legacy upgrade support removed.        | Every `P0` closed with empirical SQL/browser/container evidence. Clean install verified on a new immutable image tag.                                                                                    |
 | **Wave 2 · Multi-device UX & contract completeness (delivered except `BL-19`)**                                    | Fluid keyboard, touch, and screen-reader operation across smartphones (`320×568` / `390×844`), palmbooks (`1024×600`), tablets, ultrabooks, and desktops; configurable completion columns; local overdue dates; sanitized health probes and production Swagger gating.                         | Full task/state/assignee lifecycle verified by keyboard, touch, and narrow/short viewports; OpenAPI 3.1 parity and `BL-37` HTTP resource matrix passing in CI.                                           |
-| **Wave 3 · Measured scale & production operations (`BL-21` split pending)**                                    | Fast active boards (500+ tasks, 12+ columns) and paginated 10k+ archives; viewport-scroll evaluation; correlation-ID logs; non-superuser PostgreSQL role and automated off-node backups.                                                                                                       | Latency/heap benchmarks recorded (`BL-22`), symmetric cardinality limits enforced on creation and reorder, and timed K8s backup/restore drill verified (`BL-25`).                                        |
+| **Wave 3 · Measured scale & production operations (`BL-21` children open)**                                    | Fast active boards (500+ tasks, 12+ columns) and paginated 10k+ archives; viewport-scroll evaluation; correlation-ID logs; non-superuser PostgreSQL role and automated off-node backups.                                                                                                       | Latency/heap benchmarks recorded (`BL-22`), symmetric cardinality limits enforced on creation and reorder, and timed K8s backup/restore drill verified (`BL-25`).                                        |
 | **Wave 4 · Public-Internet Launch Gate, M2M & multi-tenant platform (`Internet & ERP Horizon`)** | Live public-internet deployment behind TLS 1.3, rate limiting, OIDC/session AuthN, and default-deny RBAC; headless server-to-server (M2M) integration via scoped API tokens & OpenAPI 3.1; clean PostgreSQL RLS multi-workspace seam toward multi-project task management & observability ERP. | **Mandatory before any internet exposure:** `BL-42` and `BL-27` verified with automated `401`/`403`/`429` adversarial suites. Multi-workspace routing gated on `BL-44` cross-tenant RLS isolation proof. |
+
+---
+
+## Value releases after 1.0.6
+
+Waves 0–2 built the foundation. The next four releases are ordered by what the person using the board gains, and the remaining wave items below are scheduled around them. Each release closes one theme and ends in one decision by the maintainer.
+
+| Release | Theme                   | What changes for the person using it                                                                 | Gate before the next release                                         |
+| ------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1.0.7   | Daily use runs smoothly | Four columns fit a half-width window, the form is readable, phone filters stay out of the way         | One week of daily use without a blocking problem                     |
+| 1.1.0   | Phone held upright      | Every state in one vertical scroll, moves without dragging, one-step archiving, a reading view       | Ship, revise or retire the stacked layout (`BL-61`)                  |
+| 1.2.0   | Google sign-in          | Only listed accounts get in, and sign-in works on a phone at home                                     | Live evidence and the maintainer's approval on issue #24 (`BL-27`)   |
+| 1.3.0   | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
+
+### 1.0.7 · Daily use runs smoothly
+
+| ID    | Priority / size | Stream | After | Evidence | Outcome |
+| ----- | --------------- | ------ | ----- | -------- | ------- |
+| BL-55 | P1 S            | WS-3   | -     | -        | Split `styles.css` and `board.spec.ts` by component with no behavior change, so the UX slices below can run in parallel. |
+| BL-56 | P1 S            | WS-3   | BL-55 | -        | Fit the four default columns from 1,100 px by lowering the column minimum to 250 px, and shorten card due dates. |
+| BL-57 | P1 S            | WS-3   | BL-55 | -        | Make the task form readable: 16 px fields on phones and 14 px on desktops, aligned required marks, and a quieter permanent delete. |
+| BL-58 | P1 S            | WS-3   | BL-55 | -        | Put the phone filters behind one button with an active count, so tasks start near the top of the screen. |
+| BL-59 | P2 S            | WS-3   | -     | -        | Add an app icon and a home-screen manifest, including the Dockerfile copy they need in the image. |
+| BL-60 | P2 S            | WS-2   | -     | -        | Correct stale living-doc statements, clear 17 dev-only `glob` advisories, and let browser tests start beside a running dev server. |
+
+`BL-19` (Wave 2 table) runs beside these slices as the test lane. It covers archive search, restore and column order before `BL-63`, `BL-73` and `BL-75` change them.
+
+### 1.1.0 · Phone held upright
+
+| ID    | Priority / size | Stream | After                      | Evidence | Outcome |
+| ----- | --------------- | ------ | -------------------------- | -------- | ------- |
+| BL-61 | P1 M            | WS-3   | BL-55, BL-56, BL-58        | -        | Stack workflow states in one vertical scroll on portrait phones, with collapsible states; a seven-day trial decides ship, revise or retire. |
+| BL-62 | P1 M            | WS-3   | BL-55, BL-56, BL-61        | -        | Add a shared Move menu so any card changes state or position in two taps without dragging, also while filters are active. |
+| BL-63 | P1 M            | WS-1   | BL-61, BL-62               | -        | Archive every task of a completion column in one confirmed action through a transactional endpoint. |
+| BL-64 | P1 M            | WS-3   | BL-55, BL-62               | -        | Open cards in a read view with the full description and working links; editing becomes a separate step. |
+
+### 1.2.0 · Google sign-in
+
+| ID    | Priority / size | Stream | After | Evidence | Outcome |
+| ----- | --------------- | ------ | ----- | -------- | ------- |
+| BL-65 | P1 S            | WS-1   | -     | AUD-29   | Refuse sign-ins that map to no role by default, instead of giving every accepted account read access to the whole board. |
+| BL-66 | P1 M            | WS-4   | BL-65 | AUD-29   | Run the ingress overlay on the home network under a real name with HTTPS, and record the live evidence issue #24 waits for. |
+| BL-67 | P2 M            | WS-1   | BL-65 | -        | Store sessions in PostgreSQL as digests, so a backend restart or deployment no longer signs everyone out. |
+
+The frontend lane is free during this release. `BL-72` and `BL-73` (Wave 3 table) fit there once the archive passes 1,000 tasks; with 100 archived tasks the delete warning they speed up is ready in 42 ms.
+
+### 1.3.0 · Ready to announce
+
+| ID    | Priority / size | Stream | After               | Evidence | Outcome |
+| ----- | --------------- | ------ | ------------------- | -------- | ------- |
+| BL-68 | P2 S            | WS-2   | BL-60, BL-64        | -        | Add the licence the maintainer chooses, a security policy, and a README that opens with pictures and the shortest working start. |
+| BL-69 | P2 M            | WS-4   | BL-65, BL-68        | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
+| BL-70 | P2 M            | WS-3   | BL-55, BL-64, BL-68 | -        | Publish a static demo that keeps tasks in the visitor's browser and needs no server, sign-in or database. |
+| BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---
 
@@ -91,15 +145,19 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | ID    | Priority / size | Stream | After               | Evidence       | Outcome |
 | ----- | --------------- | ------ | ------------------- | -------------- | ------- |
-| BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Expand component unit specs and Chromium E2E coverage across task CRUD, archive/restore, manager dialogs, toasts, and mobile/palmbook viewports. |
+| BL-19 | P2 M            | WS-2   | BL-10, BL-16, BL-17 | AUD-08         | Test the daily paths no UI test exercises yet: creating a task in the browser, archive search and restore to the board, and moving columns left or right. |
 
 ---
 
-## Wave 3 · Measured scalability & production operations (only `BL-21`, split pending)
+## Wave 3 · Measured scalability & production operations (only `BL-21` and its child slices)
 
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
-| BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Paginate 10k+ archived tasks server-side and eliminate active-board assignee `<option>` DOM multiplication. **Split:** pending — split into archive pagination and board render optimization before coding |
+| BL-21 | P2 L            | WS-3   | BL-11, BL-17, BL-22        | AUD-17, AUD-23, AUD-42 | Keep 500-task boards and 10k+ archives fast. Start when the archive passes 1,000 tasks; lighter cards get a row when a board passes 300 (measurements in the spec). **Split:** BL-72, BL-73, BL-74, BL-75 |
+| BL-72 | P2 M            | WS-1   | BL-63                      | AUD-17                 | Return the active and archived task counts of one state or assignee in a single small read. **Parent:** BL-21 |
+| BL-73 | P2 M            | WS-3   | BL-19, BL-63, BL-65, BL-72 | AUD-23                 | Use those counts in both delete warnings, so opening a manager no longer downloads the whole archive twice. **Parent:** BL-21 |
+| BL-74 | P2 M            | WS-1   | BL-43, BL-63, BL-72        | AUD-17                 | Page and search the archive on the server with a stable order, keeping today's list response for existing clients. **Parent:** BL-21 |
+| BL-75 | P2 M            | WS-3   | BL-19, BL-55, BL-63, BL-73, BL-74 | AUD-17, AUD-42  | Search and restore across archive pages without loading the rest of the archive. **Parent:** BL-21 |
 
 ---
 
@@ -110,8 +168,8 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 | ID    | Priority / size | Stream | After                      | Evidence               | Outcome |
 | ----- | --------------- | ------ | -------------------------- | ---------------------- | ------- |
 | BL-27 | P2 L            | WS-1   | BL-39, BL-42               | AUD-29                 | Enforce default-deny `RequestPrincipal` AuthN/AuthZ and OIDC PKCE session login for public-internet readiness. **Split:** BL-48, BL-49 |
-| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
-| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
+| BL-43 | P2 M            | WS-1   | BL-23, BL-27, BL-39, BL-49, BL-63, BL-65, BL-67, BL-72 | AUD-29, AUD-34, AUD-35 | Add hashed, scoped M2M Bearer `api_tokens` (plus optional OIDC Client Credentials) and publish OpenAPI 3.1 security, error, and concurrency contracts. |
+| BL-34 | P3 S            | WS-3   | BL-17, BL-21, BL-27, BL-54, BL-56, BL-57, BL-62, BL-73 | AUD-22                 | Disambiguate assignees who share a display name via optional handle/email metadata or duplicate-name warnings across selectors and filters. |
 | BL-44 | P3 L            | WS-1   | BL-25, BL-27, BL-43        | AUD-29, AUD-38         | Design and prove composite workspace FKs and PostgreSQL `FORCE ROW LEVEL SECURITY` tenant isolation. **Split:** pending — split into the RLS schema/policy migration and the isolation proof before coding |
 | BL-28 | P3 L            | WS-3   | BL-18                      | -                      | Discovery-only menu for single-hypothesis workflow experiments, each trialed behind its own `BL-*` row. **Split:** none — discovery-only menu; every experiment is filed as its own `BL-*` row first |
 
@@ -119,9 +177,10 @@ All eight Wave 1 items (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `B
 
 | Observed user friction              | Smallest reversible experiment                                                    | Proof to collect before shipping permanently                                              |
 | ----------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| One state visible at a time on a phone | States stacked in one vertical scroll on portrait phones (filed as `BL-61`)     | Seven-day trial: every move made on the phone succeeds without opening the edit form.     |
 | Too many tasks started concurrently | Advisory column WIP badge (`wipLimit?: number` on `WorkflowState`)                | Measure task cycle time and override frequency before considering hard WIP blocks.        |
 | Frequent mouse reach to search bar  | `/` keyboard shortcut focusing search (ignored inside inputs/modals/active drags) | Verify zero key conflicts across `TaskForm`, `Managers`, and `@dnd-kit` `KeyboardSensor`. |
-| Hard to group cross-column work     | Single lightweight tag/label filter                                               | Confirm combined URL filters still pause drag unambiguously (`AGENTS.md §4`).             |
+| Hard to group cross-column work     | Single lightweight tag/label filter (filed as `BL-71`)                            | Confirm combined URL filters still pause drag unambiguously (`AGENTS.md §4`).             |
 | Repeated release/QA steps missed    | Flat boolean checklist inside task detail                                         | Verify archive/restore fidelity and card height stability before considering subtasks.    |
 | Richer task context requested       | Sanitized plain-text formatting / strict Markdown preview                         | Red-team XSS + strict CSP (`script-src 'self'`) before persisting any markup.             |
 | Auditability of who changed what    | Read-only task activity log powered by `BL-24` + `BL-27` `RequestPrincipal`       | Confirm retention bounds, redaction rules, and storage growth first.                      |
