@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Assignee, Task, WorkflowState } from '../src/types';
 
 // Only HTTP is stubbed. Components, dnd-kit, sensors, layout and animations run
@@ -63,8 +63,10 @@ async function workspace(
   options?: {
     customTasks?: Task[];
     assignees?: Assignee[];
+    columns?: WorkflowState[];
   }
 ) {
+  const columns = options?.columns ?? states;
   let tasks = options?.customTasks
     ? options.customTasks.map(task => ({ ...task }))
     : [
@@ -98,7 +100,7 @@ async function workspace(
   });
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/states') return route.fulfill({ json: states });
+    if (url.pathname === '/api/states') return route.fulfill({ json: columns });
     if (url.pathname === '/api/assignees')
       return route.fulfill({ json: assignees });
     if (url.pathname.endsWith('/move')) {
@@ -117,7 +119,7 @@ async function workspace(
         .filter(task => task.stateId === input.stateId && task.id !== id)
         .sort((a, b) => a.position - b.position);
       moving.stateId = input.stateId;
-      moving.state = states.find(state => state.id === input.stateId)!;
+      moving.state = columns.find(state => state.id === input.stateId)!;
       destination.splice(input.targetIndex, 0, moving);
       destination.forEach((task, index) => {
         task.position = index;
@@ -689,6 +691,12 @@ test('full-height columns accept horizontal drop from card #15 into an adjacent 
     .toEqual([{ id: 't15', stateId: 'doing', targetIndex: 0 }]);
 });
 
+async function bounds(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`Expected a visible element for ${locator}`);
+  return box;
+}
+
 const deviceViewports = [
   { name: 'small smartphone', width: 320, height: 568 },
   { name: 'modern smartphone', width: 390, height: 844 },
@@ -744,38 +752,45 @@ for (const device of deviceViewports) {
     await expect(workflowButton).toBeVisible();
 
     // Drag handle meets WCAG 2.5.8 minimum target size (24x24px).
-    const handleBox = (await page
-      .locator('[data-task-id="a"] .drag-handle')
-      .boundingBox())!;
+    const handleBox = await bounds(
+      page.locator('[data-task-id="a"] .drag-handle')
+    );
     expect(handleBox.width).toBeGreaterThanOrEqual(24);
     expect(handleBox.height).toBeGreaterThanOrEqual(24);
+    const titleBox = await bounds(
+      page.locator('[data-task-id="a"] .card-title')
+    );
+    expect(titleBox.width).toBeGreaterThanOrEqual(24);
+    expect(titleBox.height).toBeGreaterThanOrEqual(24);
 
     // Columns stretch to matching full height.
-    const todoBox = (await page
-      .locator('[data-state-id="todo"]')
-      .boundingBox())!;
-    const doneBox = (await page
-      .locator('[data-state-id="done"]')
-      .boundingBox())!;
+    const todoBox = await bounds(page.locator('[data-state-id="todo"]'));
+    const doneBox = await bounds(page.locator('[data-state-id="done"]'));
     expect(Math.abs(todoBox.height - doneBox.height)).toBeLessThanOrEqual(2);
 
-    // Micro-fonts lifted to readable minimums (>= 11px).
+    // Board typography stays readable even when space is tight.
     const fontSizes = await page.evaluate(() => {
       const read = (selector: string) =>
         parseFloat(
           getComputedStyle(document.querySelector(selector)!).fontSize
         );
       return {
+        heading: read('.column-header h2'),
+        title: read('[data-task-id="a"] .card-title'),
+        description: read('[data-task-id="a"] .description-preview'),
         priority: read('[data-task-id="a"] .priority'),
         avatar: read('[data-task-id="a"] .avatar'),
         dueDate: read('[data-task-id="a"] .due-date'),
         assigneeSelect: read('[data-task-id="a"] .quick-assignee select'),
       };
     });
-    expect(fontSizes.priority).toBeGreaterThanOrEqual(11);
+    expect(fontSizes.heading).toBeGreaterThanOrEqual(14);
+    expect(fontSizes.title).toBeGreaterThanOrEqual(14);
+    expect(fontSizes.description).toBeGreaterThanOrEqual(13);
+    expect(fontSizes.priority).toBeGreaterThanOrEqual(12);
     expect(fontSizes.avatar).toBeGreaterThanOrEqual(11);
-    expect(fontSizes.dueDate).toBeGreaterThanOrEqual(11);
-    expect(fontSizes.assigneeSelect).toBeGreaterThanOrEqual(11);
+    expect(fontSizes.dueDate).toBeGreaterThanOrEqual(13);
+    expect(fontSizes.assigneeSelect).toBeGreaterThanOrEqual(13);
 
     // Avatar text adapts to background luminance.
     await expect(page.locator('[data-task-id="a"] .avatar')).toHaveCSS(
@@ -813,6 +828,107 @@ for (const device of deviceViewports) {
     );
   });
 }
+
+test('BL-54 aligns titles, descriptions and metadata beside different priorities', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const person: Assignee = {
+    id: 'long',
+    name: 'LongName'.repeat(8),
+    avatarColor: '#1d4ed8',
+    createdAt: states[0].createdAt,
+    updatedAt: states[0].updatedAt,
+  };
+  await workspace(page, false, false, false, {
+    assignees: [person],
+    customTasks: [
+      { ...fixtureTask('a', states[0], 0, 'Short task'), priority: 'LOW' },
+      {
+        ...fixtureTask('b', states[0], 1, 'Description'.repeat(20)),
+        title: 'Unbroken'.repeat(20),
+        priority: 'CRITICAL',
+        assigneeId: person.id,
+        assignee: person,
+        dueDate: '2030-12-31',
+      },
+    ],
+  });
+  const firstTitle = page.locator('[data-task-id="a"] .card-title');
+  const inset = (await bounds(firstTitle)).x;
+  for (const id of ['a', 'b']) {
+    const card = page.locator(`[data-task-id="${id}"]`);
+    const title = await bounds(card.locator('.card-title'));
+    const badge = await bounds(card.locator('.priority'));
+    const description = await bounds(card.locator('.description-preview'));
+    const meta = await bounds(card.locator('.card-meta'));
+    expect(title.x).toBe(inset);
+    expect(title.x).toBe(description.x);
+    expect(title.x).toBe(meta.x);
+    expect(title.x + title.width).toBeLessThanOrEqual(badge.x);
+    expect(badge.x + badge.width).toBeCloseTo(meta.x + meta.width, 0);
+    expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await pickUp(page);
+  const preview = page.locator('.drag-overlay-card');
+  const title = await bounds(preview.locator('.card-title'));
+  const badge = await bounds(preview.locator('.priority'));
+  expect(title.x + title.width).toBeLessThanOrEqual(badge.x);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});
+
+test('BL-54 shares desktop space and keeps crowded columns scrollable inside the board', async ({
+  page,
+}) => {
+  await workspace(page, false, false, false, {
+    columns: [
+      ...states,
+      { ...states[0], id: 'extra', name: 'LongState'.repeat(6), position: 3 },
+    ],
+  });
+  const board = page.locator('.board');
+  const lanes = board.locator('.kanban-column');
+  await expect(lanes).toHaveCount(4);
+  for (const width of [1440, 1280, 1920, 1024, 320]) {
+    await page.setViewportSize({ width, height: 600 });
+    const widths = await lanes.evaluateAll(elements =>
+      elements.map(el => el.getBoundingClientRect().width)
+    );
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+    expect(widths[0]).toBeGreaterThanOrEqual(285);
+    expect(widths[0]).toBeLessThanOrEqual(400);
+    const overflow = await board.evaluate(
+      el => el.scrollWidth - el.clientWidth
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(width);
+    if (width >= 1280) {
+      expect(overflow).toBe(0);
+      if (width <= 1440) {
+        const first = await bounds(lanes.first());
+        const last = await bounds(lanes.last());
+        expect(width - last.x - last.width).toBeCloseTo(first.x, 0);
+      }
+    } else {
+      expect(overflow).toBeGreaterThan(0);
+      // On phones the lane can extend below the fold. Check its full width.
+      const first = await bounds(lanes.first());
+      expect(first.x).toBeGreaterThanOrEqual(0);
+      expect(first.x + first.width).toBeLessThanOrEqual(width);
+      await board.evaluate(el => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      const last = await bounds(lanes.last());
+      expect(last.x).toBeGreaterThanOrEqual(0);
+      expect(last.x + last.width).toBeLessThanOrEqual(width);
+      await board.evaluate(el => {
+        el.scrollLeft = 0;
+      });
+    }
+  }
+});
 
 const filterViewports = [
   { name: 'small smartphone', width: 320, height: 568 },
@@ -1399,15 +1515,15 @@ for (const viewport of [
       }
       expect(moves).toEqual([]);
 
-      // Reset before the drag half of the gate.
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await todoList.evaluate(element => {
-        element.scrollTop = 0;
-      });
       const handle = page.getByRole('button', {
         name: 'Drag Task T1',
         exact: true,
       });
+      // Momentum can outlive touchEnd. Reveal the handle inside a scrolling
+      // lane or reset the phone page so the sticky header cannot cover it.
+      if (viewport.lockedShell) await handle.scrollIntoViewIfNeeded();
+      else await page.evaluate(() => window.scrollTo(0, 0));
+      await handle.tap({ trial: true });
       const handleBox = (await handle.boundingBox())!;
       const start = {
         x: Math.round(handleBox.x + handleBox.width / 2),

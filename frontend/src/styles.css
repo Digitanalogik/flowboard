@@ -327,7 +327,9 @@ label {
   min-height: calc(100vh - 140px);
 }
 .kanban-column {
-  flex: 0 0 315px;
+  flex: 1 0 285px;
+  min-width: 0;
+  max-width: 400px;
   display: flex;
   flex-direction: column;
   min-height: 180px;
@@ -354,10 +356,14 @@ label {
   padding: 0 2px 8px 4px;
 }
 .column-header h2 {
-  font-size: 13px;
+  font-size: 14px;
   margin: 0;
   font-weight: 700;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .column-header .icon-button {
   width: 30px;
@@ -376,7 +382,7 @@ label {
   border-radius: 12px;
   background: var(--surface-3);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .task-list {
@@ -392,7 +398,7 @@ label {
   padding: 25px 14px;
   text-align: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 /* BL-41 adopted shell: from tablet width upward, and whenever the viewport is
    at least 480px tall, the board is bounded by the 100dvh app shell, so every
@@ -484,7 +490,7 @@ label {
 }
 .card-topline {
   display: grid;
-  grid-template-columns: 24px auto 1fr;
+  grid-template-columns: 24px minmax(0, 1fr) max-content;
   gap: 7px;
   align-items: start;
 }
@@ -522,9 +528,12 @@ label {
   cursor: pointer;
 }
 .card-title {
-  font-size: 13px;
+  min-height: 24px;
+  align-content: center;
+  font-size: 14px;
   line-height: 1.35;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .card-title:hover {
   color: var(--primary);
@@ -540,6 +549,10 @@ label {
   font-weight: 800;
   letter-spacing: 0.03em;
   border: 1px solid currentColor;
+}
+.card-topline .priority {
+  margin-top: 2px;
+  font-size: 12px;
 }
 .priority-low {
   color: #167a55;
@@ -576,9 +589,10 @@ label {
   overflow: hidden;
   color: var(--muted);
   margin: 8px 0 10px 31px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .card-meta {
   margin: 10px 0 0 31px;
@@ -598,12 +612,13 @@ label {
   color: var(--muted);
 }
 .quick-assignee select {
+  min-width: 0;
   max-width: 128px;
   border: 0;
   background: transparent;
   padding: 1px 2px;
   height: 28px;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
 }
 .preview-assignee {
@@ -614,7 +629,7 @@ label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .avatar {
@@ -630,10 +645,11 @@ label {
 }
 .due-date {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .due-date.overdue {
@@ -1129,9 +1145,6 @@ label {
   }
   .filter-note {
     margin: -3px 14px 10px;
-  }
-  .kanban-column {
-    flex-basis: 285px;
   }
   .page-heading,
   .archive-card {

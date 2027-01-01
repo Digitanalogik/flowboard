@@ -106,9 +106,6 @@ function TaskCardContents({
             <GripVertical size={17} />
           </button>
         )}
-        <span className={`priority priority-${task.priority.toLowerCase()}`}>
-          {task.priority}
-        </span>
         {preview ? (
           <span className="card-title">{task.title}</span>
         ) : (
@@ -120,6 +117,9 @@ function TaskCardContents({
             {task.title}
           </button>
         )}
+        <span className={`priority priority-${task.priority.toLowerCase()}`}>
+          {task.priority}
+        </span>
       </div>
       {task.description && (
         <p className="description-preview">{task.description}</p>
