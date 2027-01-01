@@ -1,0 +1,120 @@
+.filter-bar {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 18px 24px 12px;
+  flex-wrap: nowrap;
+  border: 0;
+  margin: 0;
+  /* <fieldset> has a default min-inline-size: min-content; without these the
+     bar overflows even when every child can shrink. */
+  width: 100%;
+  min-width: 0;
+  min-inline-size: 0;
+}
+.filter-bar select,
+.filter-bar input,
+.archive-search input {
+  height: 40px;
+}
+.filter-bar select {
+  flex: 0 1 165px;
+  min-width: 130px;
+}
+.search-field {
+  height: 40px;
+  flex: 1 1 240px;
+  min-width: 180px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.search-field input {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+}
+.filter-result {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 100px;
+}
+.compact-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 40px;
+}
+.filter-note {
+  margin: -3px 24px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1099px) {
+  /* Grid keeps the 4 filters + Clear + result count predictable where
+     flex-wrap would stack unpredictably. minmax(0, 1fr) stops long select
+     labels from blowing out a column. */
+  .filter-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .filter-bar .search-field {
+    grid-column: 1 / -1;
+    flex: none;
+    min-width: 0;
+  }
+  .filter-bar select {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .filter-bar .compact-button {
+    grid-column: 1;
+    justify-self: start;
+    min-width: 0;
+  }
+  .filter-bar .filter-result {
+    grid-column: -2 / -1;
+    justify-self: end;
+    margin-left: 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 820px) {
+  .filter-note {
+    margin: -3px 14px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-bar .search-field,
+  .filter-bar select,
+  .filter-bar .filter-result,
+  .filter-bar .compact-button {
+    min-width: 0;
+  }
+  .filter-bar select {
+    width: 100%;
+    text-overflow: ellipsis;
+  }
+}
