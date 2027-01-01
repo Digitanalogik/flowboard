@@ -69,6 +69,18 @@ Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) 
 
 ---
 
+## Product discovery
+
+[Proposed ADR 0001](adr/0001-protect-attention.md) aims to reduce the work of keeping a board useful. These are experiments with suggested targets, outside the release commitments.
+
+1. **Capture.** In [BL-76](backlog/BL-76.md), time five phone entries of “Buy coffee” from Add to confirmed save. Target a median of five seconds or less with the title alone. A failed save keeps the draft. If both checks pass, skip the shortcut.
+2. **Resume.** On a test board paused a month ago, find the correct next action in 30 seconds without help or sorting. Try a single cue only if people get stuck.
+3. **Decide.** With a named client, replay 1,000 synthetic events for three open decisions in a read-only prototype. Expect three requests even after retries. Resolve one at the source and replay. Only two should remain. Machine access still depends on [BL-43](backlog/BL-43.md).
+
+Use [BL-28](backlog/BL-28.md) to file one small trial at a time. Compare with the current flow, count extra upkeep and decide after two weeks whether to keep, change or remove it.
+
+---
+
 ## Trusted-LAN release evidence
 
 Follow [Release a new version](../KUBERNETES.md#release-a-new-version). For 1.0.7 include the UI changes and the upgrade notes for account admission, browser requests and database timeouts. Record the candidate SHA and image identifiers, fresh install, tests and rollback to the actual previous images on the same disposable database. Keep rollback isolated because older images lack the current access policy. Do not rebuild an old tag. Link independent review of the final change and the maintainer's decisions on sign-in and CORS. Green CI on main alone does not establish these facts.
