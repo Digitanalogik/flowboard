@@ -69,8 +69,8 @@
     align-items: center;
     gap: 7px;
   }
-  .manager-row input:not([type='color']) {
-    flex: 1 1 130px;
+  .manager-row > input:not([type='color']) {
+    flex: 1 1 100px;
     min-width: 0;
   }
   .manager-row input[type='color'] {
