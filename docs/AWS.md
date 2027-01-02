@@ -40,7 +40,7 @@ The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-0
 - **A browser keeps a separate board for every address.** Export yours before you move here, and before `remove`: a deleted address never comes back.
 - CloudFront's **Free plan** costs nothing and never bills for more. It covers 1 million requests and 100 GB a month. An account can have three, but none while it is on AWS's own Free Tier plan.
 - The plan requires a firewall (web ACL), which costs 5 dollars a month without the plan. The template makes both, and `publish` checks the plan every time.
-- `off` answers 403, and `on` brings the address back. `remove` turns it off, ends the plan and deletes the rest.
+- `off` answers 403, `on` returns the address. `remove` deletes the stack; the plan may run to month's end.
 
 ## What the options cost
 
