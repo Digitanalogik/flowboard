@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
+- **The browser version on AWS.** `aws/demo/demo.sh publish` puts it online with S3 and CloudFront for nothing a month, and `status` shows which commit is there (`BL-70`).
+- **A private test server on AWS.** `aws/dev-server/server.sh` creates a small server without an open port, turns it on and off, and deletes it. AWS stops it every night (`BL-83`).
 
 ## 1.0.7 — 2027-01-01
 

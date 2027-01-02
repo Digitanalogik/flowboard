@@ -53,7 +53,7 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 | Styles and colour tokens | `frontend/src/styles.css` |
 | Icons and manifest | `frontend/public/`, `frontend/index.html` |
 | Static demo | `frontend/src/demo/` |
-| Deployment | `compose.yaml`, `frontend/nginx.conf`, `kubernetes/` |
+| Deployment | `compose.yaml`, `frontend/nginx.conf`, `kubernetes/`, `aws/` |
 
 ## Configuration
 
