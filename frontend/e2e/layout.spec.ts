@@ -163,6 +163,9 @@ test('BL-54 shares desktop space and keeps crowded columns scrollable inside the
   await expect(lanes).toHaveCount(4);
   for (const width of [1440, 1280, 1920, 1024, 320]) {
     await page.setViewportSize({ width, height: 600 });
+    // The phone layout scrolls to the remembered state when it appears, so a
+    // scroll made before that would be undone.
+    await expect(page.locator('.state-tabs')).toHaveCount(width <= 640 ? 1 : 0);
     const widths = await lanes.evaluateAll(elements =>
       elements.map(el => el.getBoundingClientRect().width)
     );
