@@ -66,7 +66,7 @@ Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) 
 | ----- | --------------- | ------ | ------------------- | -------- | ------- |
 | BL-68 | P2 S            | WS-2   | BL-60, BL-64        | -        | Add the licence the maintainer chooses, a security policy, and a README that opens with pictures and the shortest working start. |
 | BL-69 | P2 M            | WS-4   | BL-65, BL-68, BL-93 | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
-| BL-70 | P2 S            | WS-4   | BL-55               | -        | Publish the browser version from every release tag. It is online since 2027-01-02, and each update is an upload by hand. **Waits on maintainer:** how the host takes files |
+| BL-70 | P2 S            | WS-4   | BL-55               | -        | Publish the browser version from every release tag. It is online since 2027-01-02, and each update is an upload by hand. **Waits on maintainer:** move it to AWS with `aws/demo/demo.sh`, or say how the present host takes files |
 | BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---
@@ -161,10 +161,10 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. |
+| BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. **Waits on maintainer:** the first run on AWS |
 | BL-92 | P2 S            | WS-4   | BL-25 | -        | Back up and restore a board that runs in Compose with one command each. Only the cluster has backups today, and a board in daily use should not depend on one disk. |
 
-Both can start at any time and hold up no release. The decisions and prices behind `BL-83` are in [Flowboard on AWS](AWS.md).
+Neither holds up a release. `BL-92` can start at any time. `BL-83` is written but has never run on AWS; [Flowboard on AWS](AWS.md) has its commands, decisions and prices.
 
 ---
 
