@@ -7,6 +7,8 @@ import { HashRouter, MemoryRouter } from 'react-router-dom';
 import App from '../App';
 import '../styles.css';
 import './demo.css';
+import './theme.css';
+import { Brand } from './Brand';
 import { DemoBar } from './DemoBar';
 import { answerInBrowser } from './server';
 
@@ -37,7 +39,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <Router>
-        <App />
+        <App name="Todoviestin" brand={<Brand />} />
         <DemoBar />
       </Router>
     </QueryClientProvider>

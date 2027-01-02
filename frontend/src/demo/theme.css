@@ -1,0 +1,154 @@
+/* Signal Amber, the look of Todoviestin: matte graphite and one warm colour.
+   The names come from `base.css`. */
+:root {
+  --bg: #f7f5f0;
+  --chrome: #efece4;
+  --surface: #ffffff;
+  --surface-2: #f3f0e8;
+  --surface-3: #e2ddd2;
+  --text: #181a20;
+  --muted: #525866;
+  --border: #e2ddd2;
+  --border-strong: #cfc8b8;
+  /* The amber of the buttons is only 2:1 as text on this background. */
+  --primary: #9a4606;
+  --primary-fill: #f59e0b;
+  --primary-hover: #fbbf24;
+  --on-primary: #111318;
+  --danger: #b91c1c;
+  --danger-soft: #fdf0ee;
+  --tint: rgba(217, 119, 6, 0.12);
+  --tint-border: rgba(217, 119, 6, 0.35);
+  --glow: rgba(217, 119, 6, 0.07);
+  --critical: #be123c;
+  --high: #b93c0a;
+  --medium: #0369a1;
+  --low: #047857;
+}
+:root[data-theme='dark'] {
+  --bg: #0e1015;
+  --chrome: #151821;
+  --surface: #1b1f2a;
+  --surface-2: #232836;
+  --surface-3: #2b3141;
+  --text: #f5f2eb;
+  --muted: #9ca3b5;
+  --border: #272c3a;
+  --border-strong: #363d50;
+  --primary: #f59e0b;
+  --on-primary: #111318;
+  --danger: #fb7185;
+  --danger-soft: #351c27;
+  --tint: rgba(245, 158, 11, 0.14);
+  --tint-border: rgba(245, 158, 11, 0.38);
+  --glow: rgba(245, 158, 11, 0.09);
+  /* As text. The stripe of a critical card has the stronger #f43f5e. */
+  --critical: #fb7185;
+  --high: #fb923c;
+  --medium: #38bdf8;
+  --low: #34d399;
+}
+
+body {
+  background:
+    radial-gradient(56rem 26rem at 100% 0, var(--glow), transparent 70%),
+    radial-gradient(44rem 34rem at 0 100%, var(--glow), transparent 70%),
+    var(--bg);
+}
+input,
+select,
+textarea,
+.search-field,
+.button:not(.primary, .ghost, .danger, .subtle-danger),
+.theme-toggle {
+  border-color: var(--border-strong);
+}
+.toast-info {
+  background: #232836;
+}
+
+/* Header */
+.brand strong {
+  font-weight: 700;
+}
+.brand-v {
+  color: var(--primary);
+}
+.brand small {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+.brand > svg {
+  flex: none;
+}
+@media (min-width: 821px) {
+  .header-actions {
+    gap: 8px;
+  }
+  .header-actions .button.ghost {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+}
+
+/* Columns, where they stand side by side. A phone held upright has none. */
+@media (min-width: 641px), (min-width: 501px) and (orientation: landscape) {
+  .kanban-column {
+    background: color-mix(in srgb, var(--chrome) 88%, transparent);
+  }
+  .column-header {
+    height: 46px;
+    margin: -10px -10px 10px;
+    padding: 0 10px 0 14px;
+    border-bottom: 1px solid var(--border);
+    border-radius: 11px 11px 0 0;
+    background: var(--chrome);
+  }
+  .column-header .icon-button {
+    border-color: var(--border-strong);
+  }
+}
+.count-badge:not(.is-empty) {
+  background: color-mix(in srgb, var(--state-color) 18%, transparent);
+  color: color-mix(in srgb, var(--state-color) 45%, var(--text));
+}
+.column-empty {
+  border: 1.5px dashed var(--border-strong);
+}
+
+/* The priority is a stripe on the card as well as a word. */
+:root .priority.priority-critical {
+  color: var(--critical);
+}
+:root .priority.priority-high {
+  color: var(--high);
+}
+:root .priority.priority-medium {
+  color: var(--medium);
+}
+:root .priority.priority-low {
+  color: var(--low);
+}
+.priority[class] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.task-card {
+  border-color: var(--border-strong);
+  border-left: 4px solid var(--stripe);
+}
+.task-card:hover {
+  border-left-color: var(--stripe);
+}
+.task-card:has(.priority-critical) {
+  --stripe: #f43f5e;
+}
+.task-card:has(.priority-high) {
+  --stripe: var(--high);
+}
+.task-card:has(.priority-medium) {
+  --stripe: var(--medium);
+}
+.task-card:has(.priority-low) {
+  --stripe: var(--low);
+}

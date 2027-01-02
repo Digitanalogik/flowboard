@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, type SortingStrategy } from '@dnd-kit/sortable';
 import { Plus } from 'lucide-react';
@@ -50,6 +51,7 @@ export function KanbanColumn({
       ref={setNodeRef}
       data-state-id={state.id}
       aria-label={showHeader ? undefined : state.name}
+      style={{ '--state-color': state.color } as CSSProperties}
     >
       {showHeader && (
         <header className="column-header">
@@ -58,7 +60,9 @@ export function KanbanColumn({
             style={{ backgroundColor: state.color }}
           />
           <h2>{state.name}</h2>
-          <span className="count-badge">{tasks.length}</span>
+          <span className={`count-badge ${tasks.length ? '' : 'is-empty'}`}>
+            {tasks.length}
+          </span>
           {onAdd && (
             <button
               className="icon-button"

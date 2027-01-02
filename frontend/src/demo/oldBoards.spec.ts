@@ -133,3 +133,21 @@ it('leaves `version` alone, because an old page starts over from a new one', () 
     (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '') as DemoData).version
   ).toBe(1);
 });
+
+it('gives the first columns the new colours once', () => {
+  const board = oldBoard();
+  board.states[0].color = '#64748b';
+  board.states[1].color = '#3b82f6';
+  // A colour that somebody chose.
+  board.states[2].color = '#123456';
+  board.states[3].color = '#22c55e';
+  // As an older page wrote it, without the mark that `save` leaves.
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(board));
+  const colors = () => load().states.map(state => state.color);
+  expect(colors()).toEqual(['#6b7280', '#f59e0b', '#123456', '#22c55e']);
+
+  const changed = load();
+  changed.states[1].color = '#3b82f6';
+  save(changed);
+  expect(colors()[1]).toBe('#3b82f6');
+});

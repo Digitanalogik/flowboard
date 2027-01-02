@@ -50,3 +50,21 @@ export function withoutExamples(data: DemoData): DemoData {
   for (const state of board.states) renumber(column(board, state.id));
   return board;
 }
+
+const NEW_COLORS = new Map([
+  ['#64748b', '#6b7280'],
+  ['#3b82f6', '#f59e0b'],
+  ['#a855f7', '#c47a45'],
+]);
+
+/** Once, so a person can still choose one of the old colours afterwards. */
+export function inNewColors(data: DemoData): DemoData {
+  if (data.look === 1) return data;
+  return {
+    ...data,
+    states: data.states.map(state => ({
+      ...state,
+      color: NEW_COLORS.get(state.color) ?? state.color,
+    })),
+  };
+}

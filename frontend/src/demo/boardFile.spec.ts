@@ -38,7 +38,7 @@ beforeEach(async () => {
 
 it('reads back exactly what it wrote', () => {
   const { name, text } = toFile(load(), new Date(2027, 0, 2, 2, 40));
-  expect(name).toBe('flowboard-2027-01-02.json');
+  expect(name).toBe('todoviestin-2027-01-02.json');
   const { states, assignees, tasks } = load();
   expect(tasks).toHaveLength(3);
   expect(fromFile(text)).toMatchObject({ states, assignees, tasks });
@@ -57,12 +57,12 @@ const edit = (change: (rows: Rows) => void) =>
 describe('a file that is not a whole board', () => {
   it.each([
     ['text', 'Hei!', 'not JSON'],
-    ['another JSON file', '{"name":"flowboard-frontend"}', 'not a Flowboard'],
-    ['an empty JSON file', 'null', 'not a Flowboard'],
+    ['another JSON file', '{"name":"flowboard-frontend"}', 'not an exported'],
+    ['an empty JSON file', 'null', 'not an exported'],
     [
       'a later format',
       '{"format":"flowboard","version":2}',
-      'from a newer Flowboard',
+      'from a newer version',
     ],
   ])('says so for %s', (_, text, reason) => {
     expect(() => fromFile(text)).toThrow(reason);

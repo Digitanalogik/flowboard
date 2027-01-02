@@ -17,6 +17,11 @@
   --border: #dce2eb;
   --primary: #4f46e5;
   --primary-hover: #4338ca;
+  /* Buttons. A theme can need another shade for text than for a filled area. */
+  --primary-fill: var(--primary);
+  --on-primary: #ffffff;
+  /* The header and the browser's own bar above it. */
+  --chrome: var(--surface);
   --danger: #dc2626;
   --danger-soft: #fff1f2;
   --shadow: 0 8px 30px rgba(24, 33, 50, 0.09);
@@ -33,6 +38,7 @@
   --border: #303b4e;
   --primary: #818cf8;
   --primary-hover: #9aa3ff;
+  --on-primary: #111827;
   --danger: #fb7185;
   --danger-soft: #351c27;
   --shadow: 0 10px 34px rgba(0, 0, 0, 0.32);

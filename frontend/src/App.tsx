@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -105,15 +105,25 @@ function initialTheme(): Theme {
     : 'light';
 }
 
-export default function App() {
+/** What another edition of the app, such as `src/demo`, can change. */
+interface Edition {
+  /** The name in page titles. */
+  name?: string;
+  /** Replaces the logo and the name in the header. */
+  brand?: ReactNode;
+  /** Goes before the theme button. */
+  headerExtra?: ReactNode;
+}
+
+export default function App(edition: Edition) {
   return (
     <ToastProvider>
-      <AppContent />
+      <AppContent {...edition} />
     </ToastProvider>
   );
 }
 
-function AppContent() {
+function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
@@ -191,14 +201,14 @@ function AppContent() {
     localStorage.setItem('flowboard-theme', theme);
     // The media queries in index.html only cover the first paint. From here on
     // the app's own theme decides, which can differ from the system scheme.
-    const surface = getComputedStyle(document.documentElement)
-      .getPropertyValue('--surface')
+    const chrome = getComputedStyle(document.documentElement)
+      .getPropertyValue('--chrome')
       .trim();
-    if (!surface) return;
+    if (!chrome) return;
     document
       .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
       .forEach(meta => {
-        meta.content = surface;
+        meta.content = chrome;
       });
   }, [theme]);
 
@@ -209,8 +219,8 @@ function AppContent() {
       : location.pathname === '/archive'
         ? 'Archive'
         : 'Board';
-    document.title = `${page} · Flowboard`;
-  }, [location.pathname, signedOut]);
+    document.title = `${page} · ${name}`;
+  }, [location.pathname, name, signedOut]);
 
   // Explain a failed sign-in once, and take the marker out of the address so
   // that a reload does not repeat it. The router does the removal, because it
@@ -292,15 +302,17 @@ function AppContent() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div className="brand">
-          <span className="brand-mark">
-            <Columns3 size={21} />
-          </span>
-          <div>
-            <strong>Flowboard</strong>
-            <small>Shared workspace</small>
+        {brand ?? (
+          <div className="brand">
+            <span className="brand-mark">
+              <Columns3 size={21} />
+            </span>
+            <div>
+              <strong>Flowboard</strong>
+              <small>Shared workspace</small>
+            </div>
           </div>
-        </div>
+        )}
         <nav aria-label="Primary navigation">
           <NavLink to="/board">
             <Workflow size={17} />
@@ -346,6 +358,7 @@ function AppContent() {
               </button>
             </>
           )}
+          {headerExtra}
           <button
             className="icon-button theme-toggle"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}

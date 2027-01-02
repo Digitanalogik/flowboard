@@ -78,7 +78,7 @@ for (const [device, viewport] of [
       await manage.getByRole('button', { name: 'Export JSON' }).click();
       const download = await downloading;
       expect(download.suggestedFilename()).toMatch(
-        /^flowboard-\d{4}-\d{2}-\d{2}\.json$/
+        /^todoviestin-\d{4}-\d{2}-\d{2}\.json$/
       );
       await manage.getByRole('button', { name: 'Reset' }).click();
       await asked.getByRole('button', { name: 'Delete tasks' }).click();

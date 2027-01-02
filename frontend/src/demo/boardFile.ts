@@ -28,7 +28,7 @@ export function toFile(
   const pad = (value: number) => String(value).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return {
-    name: `flowboard-${day}.json`,
+    name: `todoviestin-${day}.json`,
     text: `${JSON.stringify(file, null, 2)}\n`,
   };
 }
@@ -125,9 +125,9 @@ export function fromFile(text: string): BoardFile {
     throw new Error('The file is not JSON.');
   }
   if (file?.format !== 'flowboard')
-    throw new Error('The file is not a Flowboard export.');
+    throw new Error('The file is not an exported board.');
   if (file.version !== 1)
-    throw new Error('The file comes from a newer Flowboard. Reload this page.');
+    throw new Error('The file comes from a newer version. Reload this page.');
   const board: BoardFile = {
     format: 'flowboard',
     version: 1,
