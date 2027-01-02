@@ -1,6 +1,6 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. The scripts for the browser version (`BL-70`) and a private test server (`BL-83`) ran on AWS on 2027-01-02, all but `open` and `remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
+What we have decided, measured and priced. The scripts for the browser version (`BL-70`) and a private test server (`BL-83`) ran on AWS on 2027-01-02, all but `demo.sh remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
 
 ## Commands
 
@@ -78,7 +78,7 @@ Without Docker, 1.0.7 needs about 140 MB with a few tasks and 225 MB with 10,000
 
 So a server with 0.5 GB, such as a `t3.nano`, could hold Flowboard only without Docker, with a swap file and with everything built elsewhere. It is also no saving: always on, a `t3.nano` and its address cost more than the `t4g.small` with its free hours.
 
-Images and build files take about 1.7 GB. In an Amazon Linux container on x86 the first start used 38 seconds of processor time and managed with 1,200 MB and no swap file. On a `t4g.small` (ARM) the board answered in about six minutes, with 3.6 GB of the disk in use.
+Images and build files take about 1.7 GB. In an Amazon Linux container on x86 the first start used 38 seconds of processor time and managed with 1,200 MB and no swap file. On a `t4g.small` (ARM) the board answered in about six minutes, with 3.6 GB of disk in use.
 
 ## Traps
 

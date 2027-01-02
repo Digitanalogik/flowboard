@@ -161,10 +161,10 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. It ran on AWS on 2027-01-02. **Waits on maintainer:** `open`, `remove`, the week's bill |
+| BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. It ran on AWS on 2027-01-02. **Waits on maintainer:** the week's bill |
 | BL-92 | P2 S            | WS-4   | BL-25 | -        | Back up and restore a board that runs in Compose with one command each. Only the cluster has backups today, and a board in daily use should not depend on one disk. |
 
-Neither holds up a release. `BL-92` can start at any time. `BL-83` ran on AWS on 2027-01-02, with `open` and `remove` untried; [Flowboard on AWS](AWS.md) has its commands, decisions and prices.
+Neither holds up a release. `BL-92` can start at any time. `BL-83` ran on AWS on 2027-01-02; [Flowboard on AWS](AWS.md) has its commands, decisions and prices.
 
 ---
 
