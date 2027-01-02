@@ -193,6 +193,19 @@ temp_assignee="$(curl -fsS -X POST -H 'Content-Type: application/json' \
   fail "DELETE assignee failed"
 pass "migrations, states/assignees/tasks create+patch+move+archive+delete work through HTTP as the app role"
 
+# Import the exported board back: a replace saves the previous board into
+# board_backups, so the snapshot and restore below compare a non-empty table.
+curl -fsS -D "$work/export-headers.txt" "$api/api/board/export" > "$work/export.json" ||
+  fail "board export failed"
+export_revision="$(grep -i '^x-board-revision:' "$work/export-headers.txt" | head -n 1 | awk '{print $2}' | tr -d '\r')"
+[[ -n "$export_revision" ]] || fail "board export gave no revision"
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -H "X-Board-Revision: $export_revision" --data @"$work/export.json" \
+  "$api/api/board/import")" == "204" ]] || fail "board import failed"
+psql_admin "$source_container" -tA -c "SELECT count(*) FROM board_backups" | grep -qx '1' ||
+  fail "board import did not save one board into board_backups"
+pass "board import saved one previous board into board_backups"
+
 snapshot "$source_container" > "$work/source-snapshot.txt"
 echo "[4/9] Probe atomic backup failure, interruption, truncation and preservation against real PostgreSQL"
 mkdir -p "$work/bin"
