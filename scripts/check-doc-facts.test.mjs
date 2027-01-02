@@ -330,6 +330,35 @@ test('reports documents that outgrow their byte budget', t => {
   ]);
 });
 
+test('budget overruns are non-blocking advisories, factual errors still fail', t => {
+  const root = makeFactsFixture(t);
+  writeFacts(root, { release: true });
+  assert.deepEqual(checkDocs(root, { strict: true }).advisories, []);
+
+  // Exceed the raised AGENTS.md soft budget (12_000 bytes) with filler.
+  writeInto(root, 'AGENTS.md', 'x'.repeat(12_001));
+  const over = checkDocs(root, { strict: true });
+  assert.deepEqual(over.errors, []);
+  assert.equal(over.advisories.length, 1);
+  assert.match(
+    over.advisories[0],
+    /Distillation reminder: AGENTS\.md is 12,001 bytes, over its soft budget of 12,000/
+  );
+
+  // A factual error in the same tree still lands in errors, not advisories.
+  writeInto(
+    root,
+    'docs/backlog/BL-01.md',
+    'See [missing spec link](../nonexistent.md).\n'
+  );
+  const factual = checkDocs(root, { strict: true });
+  assert.match(
+    factual.errors.join('\n'),
+    /docs\/backlog\/BL-01\.md:1 links to missing \.\.\/nonexistent\.md/
+  );
+  assert.equal(factual.advisories.length, 1);
+});
+
 test('derives facts, writes the block, and detects drift', t => {
   const root = makeFactsFixture(t);
   writeFacts(root, { release: true });

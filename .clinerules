@@ -1,3 +1,5 @@
 # Cline
 
 Read [AGENTS.md](AGENTS.md) first. It holds every rule for this repository, and this file adds none.
+
+Do not read or grep `docs/audit/` or `docs/workshop/` during normal `BL-*` work; they are historical snapshots, not `main`.

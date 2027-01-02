@@ -1,6 +1,6 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-02 · rolled up through `3079b68` (`main`, the `v1.0.9` release prep).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-02 · rolled up through `19352bf` (`main`, PR #92 merged; `v1.0.9` release prep on top).** The original plan was written at baseline `75ca639`.
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
@@ -126,7 +126,7 @@ To maximize parallel velocity across Flowboard's small codebase (current size an
 
 ### Launch sequence (waves 0–2 delivered)
 
-Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) landed between `f047d08` and `d1887d8`; their merge SHAs are in the `Delivered` table. Wave 2's delivery slices (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`, `BL-54`, `BL-53`, `BL-17`) landed after that window, also recorded in the `Delivered` table. The same fan-out rules now apply to the remaining open rows:
+Waves 0–2 are delivered; their items and merge SHAs are in [DELIVERED.md](DELIVERED.md). The same fan-out rules now apply to the remaining open rows:
 
 1. **Claim one slice per [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md)** with exact write paths, base SHA, reviewer, and host slot; check open issues and PRs first.
 2. **Respect the shared-resource locks** in the [worktree workflow](WORKTREE_WORKFLOW.md): one migration writer, one contract writer per DTO/OpenAPI change, and a separate window for `package.json`/lockfile edits.

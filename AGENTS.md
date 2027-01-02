@@ -15,6 +15,8 @@ Flowboard is a Kanban web app: NestJS, TypeORM and PostgreSQL 19 in `backend/`, 
 
 `docs/DELIVERED.md`, `docs/AUDIT_REPORT.md`, `docs/audit/`, `docs/workshop/` and `CHANGELOG.md` are history. They do not describe `main`, so leave them out of searches.
 
+Do not read or grep `docs/audit/` or `docs/workshop/` during normal `BL-*` work; they hold historical snapshots that waste context and cause drift. Open them only when the task explicitly names them.
+
 ## Safety
 
 - **Never expose Flowboard beyond localhost or a firewalled trusted LAN.** By default, anyone who reaches the port can read and delete everything. Only the maintainer can lift this, by closing `BL-27`.
