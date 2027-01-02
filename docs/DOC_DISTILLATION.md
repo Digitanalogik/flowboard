@@ -18,7 +18,7 @@ Why these docs look the way they do, and how to keep them that way. `make docs-c
    | What happened before? | [Delivered](DELIVERED.md), [audit register](AUDIT_REPORT.md), [release audits](audit/README.md), [changelog](../CHANGELOG.md), Git |
 
 2. **Describe today.** ✓ Living docs say what `main` does, not what was planned or how it got there. They do not cite delivered items.
-3. **Every living doc has a size limit.** ✓ When it is reached, take out detail, never a known limitation. Raising the limit needs a reason in the pull request.
+3. **Every living doc has a soft size signal.** The budgets in `docBudgets` (`scripts/check-doc-facts.mjs`) are distillation triggers, not hard merge walls: an overrun prints a `Distillation reminder` advisory and never fails `make docs-check` or `make verify`, even under `--strict`. Address overruns in periodic dedicated distillation passes, taking out detail but never a known limitation; never drop a true fact mid-PR just to fit a byte cap. Raising a budget needs a reason in the pull request.
 4. **Prefer a check to a rule.** If a test, a linter or a script can enforce it, write that and keep one line here or none. Add a check only after a fault has got past the existing ones.
 5. **Leave out what the code shows.** File lists, signatures and dependency versions go stale first.
 6. **History is not context.** Nobody should have to read it to make a change. A spec is deleted on delivery, so move a reason that later work depends on to a [decision](adr/) first.

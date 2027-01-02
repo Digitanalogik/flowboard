@@ -27,6 +27,8 @@ Frontend: Nginx, or Vite in development
 
 The browser only talks to the frontend origin.
 
+Flowboard intentionally targets three deployment modes: a standalone static HTML browser edition backed by `localStorage`, Docker Compose for local and cloud use, and organization-intranet Kubernetes (`kubernetes/base/` with the `lan-nodeport` overlay). All three are first-class; none is a prototype to retire.
+
 | Environment | Browser URL | Backend and database |
 | --- | --- | --- |
 | Local development | `http://localhost:3000` (Vite) | `localhost:8080` and `localhost:5432` |
@@ -203,7 +205,7 @@ The logic is in `useBoardDrag.ts`, with pure helpers in `dragAndDrop.ts` and inp
 
 **Nginx** sends `/api/` to the backend through `location ^~`, so the asset rule cannot catch the API docs' scripts. The app's security headers are set per location. API responses carry only the backend's own headers.
 
-**Kubernetes** has a base and two overlays. `lan-nodeport` exposes the frontend on the LAN. `public-ingress` is for firewalled staging, enforces sign-in and adds outbound HTTPS for the provider. Network policies deny everything else. [KUBERNETES.md](../KUBERNETES.md) is the runbook.
+**Kubernetes** has a base and two overlays. `lan-nodeport` exposes the frontend on the LAN. `public-ingress` is for firewalled staging, enforces sign-in and adds outbound HTTPS for the provider. Network policies deny everything else. [KUBERNETES.md](../KUBERNETES.md) is the runbook. Kubernetes is one of the three intended targets, alongside the browser edition and Compose.
 
 **Images** are pinned: base images by digest, and application images by a release tag that never changes.
 

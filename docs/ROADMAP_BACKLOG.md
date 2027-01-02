@@ -1,10 +1,10 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-02 · rolled up through `18192a2` (`main`, before the `1.0.8` release prep).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-02 · rolled up through `5ef80eb` (`main`, after the `v1.0.8` release).** The original plan was written at baseline `75ca639`.
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The interim `1.0.8` adds the browser version and the AWS scripts with no backend change. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The released `1.0.8` adds the browser version and the AWS scripts with no backend change. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -32,7 +32,7 @@ Waves 0–2 built the foundation. The next three releases are ordered by what th
 
 The targets come from the maintainer's own board. They are aims, not promises.
 
-### 1.0.8 · Browser version and phone layout (interim, candidate for 2027-01-02)
+### 1.0.8 · Browser version and phone layout (released 2027-01-02)
 
 Delivered: `BL-70` (Todoviestin via `aws/demo/demo.sh`) and `BL-83` (AWS test server, run twice on 2027-01-02). Maintainer accepted both closures with evidence pending: real-phone trial, cross-device export/import, update persistence, and one-week AWS bill check (2027-01-03 evening–2027-01-10). The release freezes the AWS code under measurement. Phone layout (`BL-61`, `BL-62`) still undecided: seven days of real-phone use decide. No backend, API or schema change. Next: `1.1.0`.
 
@@ -120,7 +120,7 @@ To maximize parallel velocity across Flowboard's small codebase (current size an
 
 ### Launch sequence (waves 0–2 delivered)
 
-Wave 0 (`BL-35`, `BL-38`, `BL-09`, `BL-39`) and Wave 1 (`BL-29`, `BL-07`, `BL-31`, `BL-32`, `BL-33`, `BL-06`, `BL-36`, `BL-40`) landed between `f047d08` and `d1887d8`; their merge SHAs are in the `Delivered` table. Wave 2's delivery slices (`BL-16`, `BL-10`, `BL-41`, `BL-48`, `BL-22`, `BL-50`, `BL-49`, `BL-54`, `BL-53`, `BL-17`) landed after that window, also recorded in the `Delivered` table. The same fan-out rules now apply to the remaining open rows:
+Waves 0–2 are delivered; their items and merge SHAs are in [DELIVERED.md](DELIVERED.md). The same fan-out rules now apply to the remaining open rows:
 
 1. **Claim one slice per [workstream issue](../.github/ISSUE_TEMPLATE/workstream.md)** with exact write paths, base SHA, reviewer, and host slot; check open issues and PRs first.
 2. **Respect the shared-resource locks** in the [worktree workflow](WORKTREE_WORKFLOW.md): one migration writer, one contract writer per DTO/OpenAPI change, and a separate window for `package.json`/lockfile edits.

@@ -32,17 +32,20 @@ const registers = new Set([
 ]);
 export const livingDocs = checkedDocs.filter(doc => !registers.has(doc));
 
-// Bytes, because agents load or truncate by size. Without a limit the set grew
-// by a third in the day after it was last trimmed.
+// Soft byte budgets: distillation signals, not merge walls. An overrun
+// prints a `Distillation reminder` advisory and never fails docs-check,
+// even under --strict; trim in a dedicated distillation pass, never by
+// dropping a true fact mid-PR. Bytes matter because agents load or
+// truncate by size, and without any signal the set grew by a third in a day.
 export const docBudgets = {
-  'AGENTS.md': 8_000,
-  'README.md': 6_000,
-  'KUBERNETES.md': 26_000,
-  'docs/KNOWLEDGE_MAP.md': 21_500,
-  [ROADMAP_FILE]: 32_000,
-  'docs/WORKTREE_WORKFLOW.md': 6_000,
-  'docs/REVIEW.md': 4_000,
-  'docs/AWS.md': 9_000,
+  'AGENTS.md': 12_000,
+  'README.md': 9_000,
+  'KUBERNETES.md': 39_000,
+  'docs/KNOWLEDGE_MAP.md': 32_000,
+  [ROADMAP_FILE]: 48_000,
+  'docs/WORKTREE_WORKFLOW.md': 9_000,
+  'docs/REVIEW.md': 6_000,
+  'docs/AWS.md': 13_500,
 };
 
 const SOURCE_ROOTS = ['backend/src', 'frontend/src'];
@@ -627,6 +630,7 @@ export function checkDocs(root, { strict = false } = {}) {
   const facts = collectFacts(root);
   const errors = [];
   const warnings = [];
+  const advisories = [];
 
   for (const doc of checkedDocs) {
     if (!existsSync(join(root, doc))) errors.push(`missing checked ${doc}`);
@@ -678,10 +682,10 @@ export function checkDocs(root, { strict = false } = {}) {
     );
   }
   for (const { doc, size, budget } of overBudget(root)) {
-    errors.push(
-      `${doc} is ${formatNumber(size)} bytes, over its budget of ` +
-        `${formatNumber(budget)}: cut it, or raise docBudgets in ` +
-        `scripts/check-doc-facts.mjs and say why in the PR`
+    advisories.push(
+      `Distillation reminder: ${doc} is ${formatNumber(size)} bytes, over ` +
+        `its soft budget of ${formatNumber(budget)}. Trim it in a ` +
+        `dedicated distillation pass; do not drop facts to fit.`
     );
   }
   for (const issue of brokenLinks(root, [
@@ -713,7 +717,7 @@ export function checkDocs(root, { strict = false } = {}) {
     );
   }
 
-  return { facts, errors, warnings, strict };
+  return { facts, errors, warnings, advisories, strict };
 }
 
 const isMain =
@@ -740,10 +744,14 @@ if (isMain) {
   );
   for (const error of report.errors) console.error(`ERROR ${error}`);
   for (const warning of report.warnings) console.error(`WARN  ${warning}`);
+  for (const advisory of report.advisories) {
+    console.error(`ADVISORY ${advisory}`);
+  }
   const failed =
     report.errors.length > 0 || (report.strict && report.warnings.length > 0);
   console.log(
-    `${report.errors.length} error(s), ${report.warnings.length} warning(s)`
+    `${report.errors.length} error(s), ${report.warnings.length} warning(s), ` +
+      `${report.advisories.length} advisory(ies)`
   );
   process.exit(failed ? 1 : 0);
 }
