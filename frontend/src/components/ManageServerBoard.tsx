@@ -24,6 +24,8 @@ export function ManageServerBoard({
     queryKey: ['board-backups'],
     queryFn: api.boardBackups,
     enabled: canImport,
+    // Another admin can change the list, so every opening reads it again.
+    gcTime: 0,
   });
 
   async function replace(send: () => Promise<void>) {
@@ -65,7 +67,7 @@ export function ManageServerBoard({
       }
       onClose={onClose}
       more={(ask, busy) =>
-        backups.data ? (
+        backups.data && !backups.error ? (
           backups.data.length > 0 && (
             <ReplacedBoards
               backups={backups.data}

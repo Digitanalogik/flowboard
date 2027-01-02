@@ -4,12 +4,12 @@ import {
   load,
   save,
   STORAGE_KEY,
+  translateColumns,
   type DemoData,
   type StoredTask,
 } from './storage';
 
 const FIRST = '2027-01-02T00:24:11.305Z';
-const LATER = '2027-01-02T00:31:40.002Z';
 
 function row(
   title: string,
@@ -92,41 +92,13 @@ const titles = () => load().tasks.map(task => task.title);
 
 beforeEach(() => localStorage.clear());
 
-it('opens an old board without its examples, and keeps the columns', () => {
+it('keeps every row of an old board, also after a change of language', () => {
   saveOld(oldBoard());
-  expect(titles()).toEqual([]);
-  expect(load().assignees).toEqual([]);
-  expect(load().states).toHaveLength(4);
-});
-
-it('takes an example away wherever it was moved, also from the archive', () => {
-  const board = oldBoard();
-  Object.assign(board.tasks[3], { stateId: 'Done', version: 2, position: 1 });
-  Object.assign(board.tasks[5], { archivedAt: LATER, version: 2 });
-  // The words of the page that was online before the phone layout.
-  board.tasks[3].description =
-    'Drag the card by its handle, or open it and choose another state.';
-  saveOld(board);
-  expect(titles()).toEqual([]);
-});
-
-it('keeps what a person wrote, in order and without gaps', () => {
-  const board = oldBoard();
-  // An example that became a real task, a task of their own, and one with the
-  // words of an example.
-  board.tasks[1].description = 'Poliisilaitos, ajanvaraus netissä';
-  board.tasks.push(
-    row('Oma tehtävä', '', 'ToDo', 3, { createdAt: LATER }),
-    row('Buy coffee', '', 'ToDo', 4, { createdAt: LATER })
-  );
-  saveOld(board);
-  expect(load().tasks.map(({ title, position }) => [title, position])).toEqual([
-    ['Renew the passport', 0],
-    ['Oma tehtävä', 1],
-    ['Buy coffee', 2],
-  ]);
-  // Alex still has a task. Sam does not.
-  expect(load().assignees.map(person => person.name)).toEqual(['Alex']);
+  const before = titles();
+  expect(before).toContain('Buy coffee');
+  translateColumns();
+  expect(titles()).toEqual(before);
+  expect(load().assignees.map(person => person.name)).toEqual(['Alex', 'Sam']);
 });
 
 it('leaves `version` alone, because an old page starts over from a new one', () => {

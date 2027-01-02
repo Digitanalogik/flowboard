@@ -45,13 +45,12 @@ const board = (name: string): BoardFile => ({
 
 const notify = vi.fn();
 const onClose = vi.fn();
-const show = (canImport = true) =>
+const show = (
+  canImport = true,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <ManageServerBoard
           languageSwitch={null}
@@ -153,6 +152,42 @@ it('says that the replaced boards did not load, and tries again', async () => {
   press('Try again');
   await screen.findByRole('combobox');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it.each([
+  ['an empty list', []],
+  [
+    'a list with boards',
+    [{ id: 'a', number: 1, createdAt: at, states: 1, assignees: 0, tasks: 1 }],
+  ],
+])('says so when %s cannot be read again', async (_, known) => {
+  calls.boardBackups.mockResolvedValueOnce(known);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  show(true, client);
+  await waitFor(() =>
+    expect(client.getQueryData(['board-backups'])).toEqual(known)
+  );
+  calls.boardBackups.mockRejectedValueOnce(new ApiError('Busy', 503));
+  await client.refetchQueries();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Busy');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+});
+
+it('reads the list again every time it is opened', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 15_000 } },
+  });
+  const first = show(true, client);
+  await waitFor(() => expect(calls.boardBackups).toHaveBeenCalledOnce());
+  first.unmount();
+  await waitFor(() =>
+    expect(client.getQueryState(['board-backups'])).toBeUndefined()
+  );
+  show(true, client);
+  await waitFor(() => expect(calls.boardBackups).toHaveBeenCalledTimes(2));
 });
 
 it('says why the server refused the file', async () => {
