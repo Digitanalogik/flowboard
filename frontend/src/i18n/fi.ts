@@ -284,7 +284,7 @@ export const fi = {
   'The board has changed. Replace it anyway?':
     'Taulu on muuttunut. Korvataanko se silti?',
   'Board {number}, replaced {time}, has {tasks}, {columns} and {people}.':
-    'Taulussa {number}, joka korvattiin {time}, on {tasks}, {columns} ja {people}.',
+    'Taulussa nro {number}, joka korvattiin {time}, on {tasks}, {columns} ja {people}.',
   'Brings back a board that was replaced. The server keeps the 10 latest, so a task deleted since can still be in one.':
     'Palauttaa korvatun taulun. Palvelin säilyttää 10 viimeisintä, joten niissä voi olla myös sen jälkeen poistettuja tehtäviä.',
   'Loading the replaced boards…': 'Ladataan korvattuja tauluja…',

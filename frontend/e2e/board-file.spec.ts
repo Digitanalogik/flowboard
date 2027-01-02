@@ -111,7 +111,7 @@ for (const [device, viewport] of [
     expect(await fits()).toBe(true);
     await dialog.getByRole('button', { name: 'Palauta', exact: true }).click();
     await expect(question).toContainText(
-      /Taulussa 12, joka korvattiin .*, on 12 tehtävää/
+      /Taulussa nro 12, joka korvattiin .*, on 12 tehtävää/
     );
     await question.getByRole('button', { name: 'Korvaa' }).click();
     await expect(dialog).toBeHidden();
