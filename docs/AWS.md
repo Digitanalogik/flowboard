@@ -1,10 +1,10 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. Two scripts are ready, and **neither has run on AWS yet**: one puts the browser version online (`BL-70`), the other makes a private test server for one person (`BL-83`). [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
+What we have decided, measured and priced. The scripts for the browser version (`BL-70`) and a private test server (`BL-83`) ran on AWS on 2027-01-02, all but `open` and `remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
 
 ## Commands
 
-The scripts use your own AWS credentials, show the account, and ask before they create or delete anything. Both also have `status` and `help`.
+The scripts use your own AWS credentials, show the account, and ask before they create or delete anything. Both have `status` and `help`.
 
 | To | Run |
 | --- | --- |
@@ -39,7 +39,7 @@ The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-0
 
 - **A browser keeps a separate board for every address.** Export yours before you move here, and before `remove`: a deleted address never comes back.
 - CloudFront's **Free plan** costs nothing and never bills for more. It covers 1 million requests and 100 GB a month. An account can have three, but none while it is on AWS's own Free Tier plan.
-- The plan requires a firewall (web ACL), which costs 5 dollars a month without the plan. `demo.sh` checks the plan after every publish.
+- The plan requires a firewall (web ACL), which costs 5 dollars a month without the plan. The template makes both, and `demo.sh` checks the plan after every publish. `off` answers 403, and `on` brings the same address back.
 
 ## What the options cost
 
@@ -78,7 +78,7 @@ Without Docker, 1.0.7 needs about 140 MB with a few tasks and 225 MB with 10,000
 
 So a server with 0.5 GB, such as a `t3.nano`, could hold Flowboard only without Docker, with a swap file and with everything built elsewhere. It is also no saving: always on, a `t3.nano` and its address cost more than the `t4g.small` with its free hours.
 
-Images and build files take about 1.7 GB of disk. The server's first start, tried in an Amazon Linux container on x86, used 38 seconds of processor time and managed with 1,200 MB and no swap file. Flowboard has **not** been run on an ARM server, which every `t4g` is. Both images build for ARM under emulation.
+Images and build files take about 1.7 GB. In an Amazon Linux container on x86 the first start used 38 seconds of processor time and managed with 1,200 MB and no swap file. On a `t4g.small` (ARM) the board answered in about six minutes, with 3.6 GB of the disk in use.
 
 ## Traps
 
