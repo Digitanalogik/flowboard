@@ -1,5 +1,6 @@
-import { setLanguage } from '../i18n';
-import { fi } from '../i18n/fi';
+import { fi } from './fi';
+import { fiServer } from './fiServer';
+import { setLanguage } from './index';
 
 export type Language = 'fi' | 'en';
 
@@ -29,7 +30,7 @@ export function rememberLanguage(language: Language): void {
 
 /** From here on every text and date is in this language. */
 export function speak(language: Language): void {
-  if (language === 'fi') setLanguage(fi, 'fi');
+  if (language === 'fi') setLanguage(fi, 'fi', fiServer);
   else
     // British when the browser has no English: the day comes before the month.
     setLanguage(

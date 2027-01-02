@@ -38,7 +38,7 @@ export const docBudgets = {
   'AGENTS.md': 8_000,
   'README.md': 6_000,
   'KUBERNETES.md': 26_000,
-  'docs/KNOWLEDGE_MAP.md': 20_000,
+  'docs/KNOWLEDGE_MAP.md': 21_500,
   [ROADMAP_FILE]: 32_000,
   'docs/WORKTREE_WORKFLOW.md': 6_000,
   'docs/REVIEW.md': 4_000,

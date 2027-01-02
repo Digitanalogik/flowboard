@@ -269,14 +269,34 @@ export const fi = {
   Testing: 'Testaus',
   Done: 'Valmis',
 
-  // `src/demo`: the bar and the Manage dialog
+  // `src/demo`: the bar
   'Your tasks stay in this browser.': 'Tehtäväsi pysyvät tässä selaimessa.',
   'This browser does not keep your tasks.':
     'Tämä selain ei säilytä tehtäviäsi.',
   Install: 'Asenna',
+
+  // Manage board
   Manage: 'Hallinta',
   'Manage board': 'Taulun hallinta',
   Language: 'Kieli',
+  'This changes the board for everybody. The server keeps a copy until 10 more boards have been replaced, and you can bring it back here.':
+    'Taulu vaihtuu kaikilta käyttäjiltä. Palvelin säilyttää nykyisestä kopion, kunnes 10 muuta taulua on korvattu, ja voit palauttaa sen täältä.',
+  'The board has changed. Replace it anyway?':
+    'Taulu on muuttunut. Korvataanko se silti?',
+  'Board {number}, replaced {time}, has {tasks}, {columns} and {people}.':
+    'Taulussa nro {number}, joka korvattiin {time}, on {tasks}, {columns} ja {people}.',
+  'Brings back a board that was replaced. The server keeps the 10 latest, so a task deleted since can still be in one.':
+    'Palauttaa korvatun taulun. Palvelin säilyttää 10 viimeisintä, joten niissä voi olla myös sen jälkeen poistettuja tehtäviä.',
+  'Loading the replaced boards…': 'Ladataan korvattuja tauluja…',
+  'The replaced boards could not be loaded.':
+    'Korvattuja tauluja ei voitu ladata.',
+  'Bring back': 'Palauta',
+  'Exported {name}. It is larger than 10 MB, so no board can import it.':
+    'Viety tiedostoon {name}. Se on yli 10 megatavua, joten sitä ei voi tuoda mihinkään tauluun.',
+  'The export failed.': 'Vienti epäonnistui.',
+  'The board was replaced.': 'Taulu vaihdettu.',
+  'The server did not confirm the import. Check the board before you try again.':
+    'Palvelin ei vahvistanut tuontia. Tarkista taulu, ennen kuin yrität uudelleen.',
   'Every task, person and column in one file.':
     'Kaikki tehtävät, tekijät ja sarakkeet yhdessä tiedostossa.',
   'Export JSON': 'Vie JSON',
@@ -307,7 +327,7 @@ export const fi = {
   Replace: 'Korvaa',
   'Keep this board': 'Pidä tämä taulu',
 
-  // `src/demo`: a file that cannot be imported
+  // A file that cannot be imported
   'Nothing was imported.': 'Mitään ei tuotu.',
   'The file is too large.': 'Tiedosto on liian suuri.',
   'This browser has no room for the board.':
@@ -328,7 +348,7 @@ export const fi = {
   '"{state}" has more than {max} tasks.':
     'Sarakkeessa ”{state}” on yli {max} tehtävää.',
 
-  // `src/demo`: a change that the board refuses
+  // A change that the board refuses, here or on the server
   'The title must have 1 to {max} characters':
     'Otsikossa pitää olla 1–{max} merkkiä',
   'The name must have 1 to {max} characters':

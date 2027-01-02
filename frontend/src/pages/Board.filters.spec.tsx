@@ -182,6 +182,24 @@ describe('Board URL filters', () => {
     expect(screen.queryByText('Beta task')).not.toBeInTheDocument();
   });
 
+  it('shows the whole board when its filters name rows that are gone', async () => {
+    const { client } = renderBoard('/board?state=todo&assignee=alice');
+    await screen.findByText('1 shown');
+
+    // Somebody else imports a board, and every row gets a new id.
+    const next = { ...todo, id: 'new-todo' };
+    apiMocks.states.mockResolvedValue([next]);
+    apiMocks.assignees.mockResolvedValue([{ ...alice, id: 'new-alice' }]);
+    apiMocks.tasks.mockResolvedValue([task('new-task', 'Imported', next)]);
+    await client.refetchQueries();
+
+    expect(await screen.findByText('Imported')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by state')).toHaveValue('');
+    expect(screen.getByLabelText('Filter by assignee')).toHaveValue('');
+    // Nothing is filtered, so cards can be dragged again.
+    expect(screen.queryByText(/Dragging is paused/)).not.toBeInTheDocument();
+  });
+
   it('stores search updates on the URL while preserving other filters', async () => {
     const { router } = renderBoard(
       '/board?q=alpha&state=todo&assignee=unassigned&priority=HIGH&extra=keep'

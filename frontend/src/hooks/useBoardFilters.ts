@@ -1,25 +1,42 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { filterTasks } from '../filterTasks';
-import type { Filters, Task, WorkflowState } from '../types';
+import type { Assignee, Filters, Task, WorkflowState } from '../types';
 
 export type BoardFilterKey = 'q' | 'state' | 'assignee' | 'priority';
 
 interface UseBoardFiltersOptions {
   tasks: Task[];
   states: WorkflowState[];
+  assignees: Assignee[];
 }
 
-export function useBoardFilters({ tasks, states }: UseBoardFiltersOptions) {
+/** The id, if it still names something. */
+const known = (id: string | null, rows: { id: string }[]) =>
+  rows.some(row => row.id === id) ? (id ?? '') : '';
+
+/**
+ * The address can name a column or a person that somebody has deleted, or that
+ * went away with an import. Such a filter counts as none, because its control
+ * cannot show it.
+ */
+export function useBoardFilters({
+  tasks,
+  states,
+  assignees,
+}: UseBoardFiltersOptions) {
   const [params, setParams] = useSearchParams();
   const filters = useMemo<Filters>(
     () => ({
       search: params.get('q') ?? '',
-      stateId: params.get('state') ?? '',
-      assigneeId: params.get('assignee') ?? '',
+      stateId: known(params.get('state'), states),
+      assigneeId: known(params.get('assignee'), [
+        { id: 'unassigned' },
+        ...assignees,
+      ]),
       priority: params.get('priority') ?? '',
     }),
-    [params]
+    [params, states, assignees]
   );
   const visibleTasks = useMemo(
     () => filterTasks(tasks, filters),

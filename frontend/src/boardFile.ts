@@ -1,21 +1,43 @@
-import { t } from '../i18n';
-import type { Assignee, WorkflowState } from '../types';
-import { byPosition, column, renumber } from './columns';
-import { MAX_ACTIVE_TASKS_PER_COLUMN, MAX_WORKFLOW_STATES } from './server';
-import type { DemoData, StoredTask } from './storage';
+import { t } from './i18n';
+import type { Assignee, BoardFile, BoardTask, WorkflowState } from './types';
 
-/** What Export writes. The rows are the saved ones, so nothing gets lost. */
-export interface BoardFile {
-  format: 'flowboard';
-  version: 1;
-  exportedAt: string;
-  states: WorkflowState[];
-  assignees: Assignee[];
-  tasks: StoredTask[];
+/** The backend has the same limits, in `states.dto.ts` and `tasks.service.ts`. */
+export const MAX_WORKFLOW_STATES = 50;
+export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
+
+/** The largest body that the backend and Nginx take for an import. */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/** What a file keeps of a board. */
+export type BoardRows = Pick<BoardFile, 'states' | 'assignees' | 'tasks'>;
+
+export function byPosition(
+  a: { position: number },
+  b: { position: number }
+): number {
+  return a.position - b.position;
 }
 
+export function renumber(rows: { position: number }[]): void {
+  rows.forEach((row, index) => {
+    row.position = index;
+  });
+}
+
+/** The tasks of one column on the board, in order. */
+export function column(
+  { tasks }: Pick<BoardRows, 'tasks'>,
+  stateId: string
+): BoardTask[] {
+  return tasks
+    .filter(task => task.archivedAt === null && task.stateId === stateId)
+    .sort(byPosition);
+}
+
+/** The rows are the saved ones, so nothing gets lost. */
 export function toFile(
-  { states, assignees, tasks }: DemoData,
+  { states, assignees, tasks }: BoardRows,
+  product: string,
   now = new Date()
 ): { name: string; text: string } {
   const file: BoardFile = {
@@ -29,33 +51,53 @@ export function toFile(
   const pad = (value: number) => String(value).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return {
-    name: `todoviestin-${day}.json`,
-    text: `${JSON.stringify(file, null, 2)}\n`,
+    name: `${product}-${day}.json`,
+    // Without line breaks, so the file is as large as the import that sends it.
+    text: JSON.stringify(file),
   };
 }
 
-// The limits follow the backend's `*.dto.ts`.
+// The limits follow the backend's `board.dto.ts`, so that whatever a server
+// exports can be read here, and whatever passes here is taken by a server.
+const MAX_COUNT = 1_000_000_000;
 type Check = (value: unknown) => boolean;
 const matches =
   (pattern: RegExp): Check =>
   value =>
     typeof value === 'string' && pattern.test(value);
+/** As `validator` counts: an emoji is one, also with a variant mark. */
+const lengthOf = (text: string) =>
+  text.length -
+  (text.match(/[^\uFE0F\uFE0E][\uFE0F\uFE0E]/g) ?? []).length -
+  (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) ?? []).length;
 const isText =
   (shortest: number, longest: number): Check =>
   value =>
     typeof value === 'string' &&
-    value.trim().length >= shortest &&
-    value.length <= longest;
+    lengthOf(value) >= shortest &&
+    lengthOf(value) <= longest;
 const isWhole =
-  (smallest: number): Check =>
+  (smallest: number, largest: number): Check =>
   value =>
-    Number.isSafeInteger(value) && (value as number) >= smallest;
-const isMoment: Check = value =>
-  typeof value === 'string' && !Number.isNaN(Date.parse(value));
-const isDay: Check = value =>
-  matches(/^\d{4}-\d{2}-\d{2}$/)(value) && isMoment(value);
+    Number.isInteger(value) &&
+    (value as number) >= smallest &&
+    (value as number) <= largest;
+const isMoment: Check = value => {
+  if (
+    typeof value !== 'string' ||
+    !/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/.test(value)
+  )
+    return false;
+  // `Date` reads 30 February as 2 March.
+  const date = new Date(value);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 19) === value.slice(0, 19)
+  );
+};
+const isDay: Check = value => isMoment(`${value}T00:00:00Z`);
 const isId = matches(/^[\w-]{1,64}$/);
-const isColor = matches(/^#([\da-f]{3,4}){1,2}$/i);
+const isColor = matches(/^#?([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i);
 const orNull =
   (check: Check): Check =>
   value =>
@@ -66,7 +108,7 @@ const STATE = {
   id: isId,
   name: isText(1, 100),
   color: isColor,
-  position: isWhole(0),
+  position: isWhole(0, MAX_COUNT),
   isCompletionState: value => typeof value === 'boolean',
   createdAt: isMoment,
   updatedAt: isMoment,
@@ -86,12 +128,26 @@ const TASK = {
   assigneeId: orNull(isId),
   priority: matches(/^(LOW|MEDIUM|HIGH|CRITICAL)$/),
   dueDate: orNull(isDay),
-  position: isWhole(0),
-  version: isWhole(1),
+  position: isWhole(0, MAX_COUNT),
+  version: isWhole(1, 2_147_483_647),
   archivedAt: orNull(isMoment),
   createdAt: isMoment,
   updatedAt: isMoment,
-} satisfies Record<keyof StoredTask, Check>;
+} satisfies Record<keyof BoardTask, Check>;
+
+/**
+ * Trims names as the backend does, gives a colour the "#" CSS needs, and leaves
+ * a version room to grow.
+ */
+function normal(field: string, value: unknown): unknown {
+  if (field === 'version' && TASK.version(value))
+    return Math.min(value as number, MAX_COUNT);
+  if (typeof value !== 'string') return value;
+  if (field === 'name' || field === 'title') return value.trim();
+  return /color$/i.test(field) && isColor(value)
+    ? `#${value.replace('#', '')}`
+    : value;
+}
 
 function readRows<Row extends { id: string }>(
   file: Record<string, unknown>,
@@ -106,7 +162,7 @@ function readRows<Row extends { id: string }>(
     // Only the known fields are taken from the file.
     const row: Record<string, unknown> = {};
     for (const [field, isValid] of Object.entries(fields)) {
-      row[field] = value?.[field];
+      row[field] = normal(field, value?.[field]);
       if (!isValid(row[field]))
         throw new Error(
           t('{place} is missing or has a wrong value.', {
@@ -140,10 +196,12 @@ export function fromFile(text: string): BoardFile {
   const board: BoardFile = {
     format: 'flowboard',
     version: 1,
-    exportedAt: isMoment(file.exportedAt) ? (file.exportedAt as string) : '',
+    exportedAt: isMoment(file.exportedAt)
+      ? (file.exportedAt as string)
+      : new Date().toISOString(),
     states: readRows<WorkflowState>(file, 'states', STATE),
     assignees: readRows<Assignee>(file, 'assignees', ASSIGNEE),
-    tasks: readRows<StoredTask>(file, 'tasks', TASK),
+    tasks: readRows<BoardTask>(file, 'tasks', TASK),
   };
 
   const { states, assignees, tasks } = board;
@@ -172,7 +230,7 @@ export function fromFile(text: string): BoardFile {
   });
   renumber(states.sort(byPosition));
   for (const state of states) {
-    const active = column({ version: 1, states, assignees, tasks }, state.id);
+    const active = column(board, state.id);
     if (active.length > MAX_ACTIVE_TASKS_PER_COLUMN)
       throw new Error(
         t('"{state}" has more than {max} tasks.', {

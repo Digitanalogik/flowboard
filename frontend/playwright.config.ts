@@ -24,6 +24,9 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL,
+    // The app opens in Finnish in a browser whose clock is in Finland.
+    locale: 'en-US',
+    timezoneId: 'UTC',
     viewport: { width: 1280, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

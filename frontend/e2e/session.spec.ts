@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { bounds } from './fixtures';
 
 // Only HTTP is stubbed. The session UI, router, query cache and Chromium
 // keyboard/pointer behavior are real; the backend OIDC provider is not
@@ -207,6 +208,59 @@ test('renders the signed-in user at 1024x600, sends the CSRF header on logout, a
   expect(logoutRequests).toEqual([['csrf-e2e-token']]);
   await expect(page.getByText('ada@example.test')).toHaveCount(0);
 });
+
+// The name and the Sign out button are the widest the header gets.
+for (const language of ['fi', 'en']) {
+  test(`fits the signed-in header at every width in ${language}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      value => localStorage.setItem('flowboard-language', value),
+      language
+    );
+    await stubApi(page, {
+      session: {
+        ...signedInSession,
+        principal: {
+          ...signedInSession.principal,
+          email: 'WWWWWWWWWWWWWWWWWWWW@example.test',
+        },
+      },
+    });
+    await page.goto('/board');
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await expect(
+      page.getByRole('button', { name: /WWW@example\.test$/ })
+    ).toBeVisible();
+    // Another device has another font, and CI found one that was wider.
+    await page.addStyleTag({
+      content: '.app-header { letter-spacing: 0.02em; }',
+    });
+    const tooWide: string[] = [];
+    for (const width of [
+      320, 360, 380, 381, 390, 480, 600, 601, 640, 768, 820, 821, 960, 961,
+      1024, 1279, 1280, 1440,
+    ]) {
+      await page.setViewportSize({ width, height: 700 });
+      const content = await page.evaluate(
+        () => document.documentElement.scrollWidth
+      );
+      const logo = await bounds(page.locator('.brand'));
+      const links = await bounds(page.locator('.app-header nav'));
+      const last = await bounds(page.locator('.theme-toggle'));
+      const edges = [logo.x + logo.width, links.x, last.x + last.width];
+      if (content > width || edges[0] > edges[1] || edges[2] > width)
+        tooWide.push(`${width}: ${content}, ${edges.join(', ')}`);
+    }
+    expect(tooWide).toEqual([]);
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const button of await page.locator('.app-header button').all()) {
+      if (!(await button.isVisible())) continue;
+      const box = await bounds(button);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+    }
+  });
+}
 
 test('returns to the sign-in screen when a board request answers 401', async ({
   page,

@@ -35,6 +35,19 @@ export interface Task {
   updatedAt: string;
 }
 
+/** A task as a file or a database row has it: ids only. */
+export type BoardTask = Omit<Task, 'state' | 'assignee'>;
+
+/** A whole board in one file, for the server and for the browser version. */
+export interface BoardFile {
+  format: 'flowboard';
+  version: 1;
+  exportedAt: string;
+  states: WorkflowState[];
+  assignees: Assignee[];
+  tasks: BoardTask[];
+}
+
 export interface StateInput {
   name: string;
   color: string;
@@ -84,6 +97,17 @@ export interface Filters {
   stateId: string;
   assigneeId: string;
   priority: string;
+}
+
+/** A board that an import replaced. The server keeps the latest ones. */
+export interface BoardBackup {
+  id: string;
+  /** Their order, because a clock can be set back. */
+  number: number;
+  createdAt: string;
+  states: number;
+  assignees: number;
+  tasks: number;
 }
 
 export type AuthMode = 'disabled_trusted_lan' | 'enforced';

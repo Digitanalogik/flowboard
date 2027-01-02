@@ -112,7 +112,10 @@ export function Board({
     refetchInterval: convergenceInterval,
   });
   const states = useMemo(() => statesQuery.data ?? [], [statesQuery.data]);
-  const assignees = assigneesQuery.data ?? [];
+  const assignees = useMemo(
+    () => assigneesQuery.data ?? [],
+    [assigneesQuery.data]
+  );
   const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
   const {
     filters,
@@ -121,7 +124,7 @@ export function Board({
     shownStates,
     setFilter,
     clearFilters,
-  } = useBoardFilters({ tasks, states });
+  } = useBoardFilters({ tasks, states, assignees });
   const mutations = useTaskMutations({
     notify,
     onEditorSuccess: closeEditor,

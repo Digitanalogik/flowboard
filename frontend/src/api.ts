@@ -1,7 +1,9 @@
-import { t } from './i18n';
+import { t, tServer } from './i18n';
 import type {
   Assignee,
   AssigneeInput,
+  BoardBackup,
+  BoardFile,
   DeleteStateInput,
   MoveTaskInput,
   ReorderStatesInput,
@@ -27,6 +29,9 @@ export class ApiError extends Error {
 export const UNAUTHORIZED_EVENT = 'flowboard:unauthorized';
 const CSRF_COOKIE_NAME = 'fb_csrf';
 const CSRF_HEADER = 'X-CSRF-Token';
+const REVISION_HEADER = 'X-Board-Revision';
+/** A broken file can have a fault on every row. */
+const MAX_REASONS = 5;
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function readCookie(name: string): string | undefined {
@@ -50,7 +55,7 @@ function announceUnauthorized(): void {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase();
   // BL-49: cookie sessions require the session-bound CSRF token on mutations;
   // the readable `fb_csrf` cookie mirrors the token stored with the session.
@@ -77,17 +82,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       currentTask?: Task;
     };
     const detail = Array.isArray(body.message)
-      ? body.message.join(', ')
+      ? body.message.slice(0, MAX_REASONS).join(', ')
       : body.message;
     // The guard answers a missing role with a bare "Forbidden". Any other text,
     // such as an address that is not set up, says what has to change.
     const message =
       response.status === 403 && (detail ?? 'Forbidden') === 'Forbidden'
         ? t('You do not have permission to perform that action.')
-        : (detail ??
-          t('Request failed ({status})', { status: response.status }));
+        : detail === undefined
+          ? t('Request failed ({status})', { status: response.status })
+          : tServer(detail);
     throw new ApiError(message, response.status, body.currentTask);
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
@@ -155,6 +166,27 @@ export const api = {
     request<Task>(`/tasks/${id}/restore`, { method: 'POST' }),
   deleteTask: (id: string) =>
     request<void>(`/tasks/${id}`, { method: 'DELETE' }),
+
+  exportBoard: async () => {
+    const response = await send('/board/export');
+    return {
+      board: (await response.json()) as BoardFile,
+      revision: response.headers.get(REVISION_HEADER) ?? '',
+    };
+  },
+  // Both answer 412 when `revision` is not the board of today.
+  importBoard: (file: BoardFile, revision: string) =>
+    request<void>('/board/import', {
+      method: 'POST',
+      headers: { [REVISION_HEADER]: revision },
+      body: JSON.stringify(file),
+    }),
+  boardBackups: () => request<BoardBackup[]>('/board/backups'),
+  restoreBoard: (id: string, revision: string) =>
+    request<void>(`/board/backups/${id}/restore`, {
+      method: 'POST',
+      headers: { [REVISION_HEADER]: revision },
+    }),
 
   session: () => request<SessionInfo>('/auth/session'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),

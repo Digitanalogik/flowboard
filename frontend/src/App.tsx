@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   Columns3,
+  FileJson,
   LogIn,
   LogOut,
   Moon,
@@ -20,6 +21,7 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
+import { ManageServerBoard } from './components/ManageServerBoard';
 import { Modal } from './components/Modal';
 import {
   AssigneeManager,
@@ -61,7 +63,7 @@ function addressWithoutMarker(): string {
  * browser. Sign-in navigates to the backend's Authorization Code + PKCE
  * handshake, which returns to the same SPA route after minting the cookies.
  */
-function SignInScreen() {
+function SignInScreen({ languageSwitch }: { languageSwitch: ReactNode }) {
   // Remembered while this screen is open: the marker leaves the address at
   // once, but the person needs the reason until they act on it.
   const [denied] = useState(() => signInOutcome() === 'denied');
@@ -97,6 +99,7 @@ function SignInScreen() {
               {denied ? t('Sign in with another account') : t('Sign in')}
             </span>
           </a>
+          {languageSwitch}
         </section>
       </main>
     </div>
@@ -117,8 +120,9 @@ interface Edition {
   name?: string;
   /** Replaces the logo and the name in the header. */
   brand?: ReactNode;
-  /** Goes before the theme button. */
-  headerExtra?: ReactNode;
+  languageSwitch?: ReactNode;
+  /** False when the edition has its own place for export and import. */
+  managesBoard?: boolean;
 }
 
 export default function App(edition: Edition) {
@@ -129,12 +133,19 @@ export default function App(edition: Edition) {
   );
 }
 
-function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
+function AppContent({
+  name = 'Flowboard',
+  brand,
+  languageSwitch,
+  managesBoard = true,
+}: Edition) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [manager, setManager] = useState<'assignees' | 'states' | null>(null);
+  const [manager, setManager] = useState<
+    'assignees' | 'states' | 'board' | null
+  >(null);
   const [signingOut, setSigningOut] = useState(false);
   const { push } = useToasts();
   // A failing probe (trusted-LAN backend, older API, stubbed tests) is not an
@@ -153,7 +164,7 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
   // list is only needed on `/board` (where `pages/Board.tsx` also observes it)
   // or while a manager modal is open, because its deletion warnings count the
   // affected active and archived tasks.
-  const managerOpen = manager !== null;
+  const managerOpen = manager === 'assignees' || manager === 'states';
   const onBoard = location.pathname === '/board';
   const activeTasksQuery = useQuery({
     queryKey: ['tasks', false],
@@ -297,7 +308,7 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
     push(error ? 'error' : 'success', message);
 
   if (signedOut) {
-    return <SignInScreen />;
+    return <SignInScreen languageSwitch={languageSwitch} />;
   }
 
   const principal =
@@ -332,7 +343,7 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
             {t('Archive')}
           </NavLink>
         </nav>
-        <div className="header-actions">
+        <div className={`header-actions ${managesBoard ? 'is-full' : ''}`}>
           <button
             className="button ghost"
             aria-label={t('Assignees')}
@@ -349,6 +360,16 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
             <Settings2 size={17} aria-hidden="true" />
             <span>{t('Workflow')}</span>
           </button>
+          {managesBoard && (
+            <button
+              className="button ghost"
+              aria-label={t('Manage board')}
+              onClick={() => setManager('board')}
+            >
+              <FileJson size={17} aria-hidden="true" />
+              <span>{t('Manage')}</span>
+            </button>
+          )}
           {signedInLabel !== undefined && (
             <>
               <span className="muted session-identity" title={signedInLabel}>
@@ -367,7 +388,7 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
               </button>
             </>
           )}
-          {headerExtra}
+          {languageSwitch}
           <button
             className="icon-button theme-toggle"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -388,6 +409,15 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
           <Route path="*" element={<Navigate to="/board" replace />} />
         </Routes>
       </div>
+      {manager === 'board' && (
+        <ManageServerBoard
+          languageSwitch={languageSwitch}
+          // The server decides. This only hides a button that it would refuse.
+          canImport={!principal || principal.roles.includes('admin')}
+          onClose={() => setManager(null)}
+          notify={notify}
+        />
+      )}
       {manager === 'assignees' && (
         <Modal
           title={t('Manage assignees')}

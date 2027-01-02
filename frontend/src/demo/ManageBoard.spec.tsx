@@ -6,7 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { toFile } from './boardFile';
+import { toFile } from '../boardFile';
 import { ManageBoard } from './ManageBoard';
 import { load, save, type StoredTask } from './storage';
 
@@ -81,7 +81,7 @@ it('has nothing to reset on an empty board', () => {
 
 it('replaces the board with the one in a file, after a yes', async () => {
   addTask('From the file');
-  const { text } = toFile(load());
+  const { text } = toFile(load(), 'todoviestin');
   localStorage.clear();
   addTask('Here now');
   show();
@@ -101,6 +101,39 @@ it('replaces the board with the one in a file, after a yes', async () => {
   expect(onReplaced).toHaveBeenCalledOnce();
 });
 
+it('keeps every row of a file, also one that looks like an old example', async () => {
+  const board = load();
+  const at = board.states[0].createdAt;
+  addTask('Buy coffee');
+  addTask('Regular task');
+  const { text } = toFile(
+    {
+      ...board,
+      assignees: [
+        {
+          id: 'alex',
+          name: 'Alex',
+          avatarColor: '#6366f1',
+          createdAt: at,
+          updatedAt: at,
+        },
+      ],
+      tasks: load().tasks.map(task => ({ ...task, createdAt: at })),
+    },
+    'flowboard'
+  );
+  localStorage.clear();
+  show();
+  pick(text);
+  await screen.findByText('Replace this board?');
+  press('Replace');
+  expect(titles()).toEqual(['Buy coffee', 'Regular task']);
+  expect(load().assignees.map(person => person.name)).toEqual(['Alex']);
+  // What a later change writes and a later export reads.
+  save(load());
+  expect(titles()).toEqual(['Buy coffee', 'Regular task']);
+});
+
 it('says why a file was not imported, and changes nothing', async () => {
   addTask('Here now');
   show();
@@ -114,7 +147,7 @@ it('says why a file was not imported, and changes nothing', async () => {
 
 it('keeps the old board when the browser has no room for the new one', async () => {
   addTask('From the file');
-  const { text } = toFile(load());
+  const { text } = toFile(load(), 'todoviestin');
   show();
   pick(text);
   await screen.findByText('Replace this board?');

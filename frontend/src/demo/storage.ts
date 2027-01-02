@@ -1,14 +1,14 @@
 import { t } from '../i18n';
-import type { Assignee, Task, WorkflowState } from '../types';
+import type { Assignee, BoardTask, WorkflowState } from '../types';
 import { FIRST_COLUMNS, inThisLanguage } from './columns';
-import { inNewLook, withoutExamples } from './oldBoards';
+import { inNewLook } from './oldBoards';
 
 /** A task as it is saved: ids only, like a database row. */
-export type StoredTask = Omit<Task, 'state' | 'assignee'>;
+export type StoredTask = BoardTask;
 
 export interface DemoData {
   version: 1;
-  /** Missing from a board that `inNewLook` has not seen yet. */
+  /** Missing from a board that an old page saved. */
   look?: 1;
   states: WorkflowState[];
   assignees: Assignee[];
@@ -98,7 +98,7 @@ export function load(): DemoData {
   // People keep tasks here, so convert an old board in place and leave
   // `version` alone. A page from before the change, still open or cached, would
   // start over from a number that it does not know.
-  if (board?.version === 1) return inNewLook(withoutExamples(board));
+  if (board?.version === 1) return board.look === 1 ? board : inNewLook(board);
   const data = emptyBoard();
   save(data);
   return data;

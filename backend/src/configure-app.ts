@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -5,10 +6,12 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import helmet from 'helmet';
 import { parseAuthMode, parseSessionConfig } from './auth/auth-config';
 import { parseCookies } from './auth/cookies';
+import { BOARD_REVISION_HEADER } from './board/board.controller';
 import {
   attachPrincipal,
   type RequestPrincipal,
 } from './auth/request-principal';
+import { hasRole } from './auth/roles';
 import { InMemorySessionStore } from './auth/session-store';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { RequestErrorCodeInterceptor } from './common/request-error-code.interceptor';
@@ -174,8 +177,32 @@ function createSwaggerDocsGate(
   };
 }
 
+const BOARD_IMPORT_PATH = '/api/board/import';
+
+/**
+ * Recognises the one request that may carry a whole board. The parser runs
+ * before the guards, so with sign-in on it looks for an admin session itself.
+ * Nobody else can make the server read a large body.
+ */
+function createBoardImportCheck(sessions: InMemorySessionStore | undefined) {
+  return (request: IncomingMessage): boolean => {
+    const path = (request.url ?? '').split('?')[0];
+    if (request.method !== 'POST' || path !== BOARD_IMPORT_PATH) return false;
+    if (!sessions) return true;
+    const sessionId = parseCookies(request.headers.cookie)[
+      parseSessionConfig().cookieName
+    ];
+    const session = sessionId ? sessions.getSession(sessionId) : undefined;
+    return hasRole(session?.roles ?? [], 'admin');
+  };
+}
+
 export function configureApp(app: INestApplication) {
   const allowedOrigins = parseAllowedOrigins(process.env.CORS_ORIGINS);
+  const sessions =
+    parseAuthMode(process.env.AUTH_MODE) === 'enforced'
+      ? app.get(InMemorySessionStore, { strict: false })
+      : undefined;
   app
     .getHttpAdapter()
     .getInstance()
@@ -191,6 +218,12 @@ export function configureApp(app: INestApplication) {
   // Mirror the Nginx edge bound (frontend/nginx.conf client_max_body_size
   // 256k) so proxied and direct requests share one JSON limit (BL-06). This
   // runs before init(), so Nest skips its default 100kb JSON parser.
+  // A whole board is larger, so its import has a limit of its own. Nginx has
+  // the same two limits.
+  app.getHttpAdapter().useBodyParser?.('json', false, {
+    limit: '10mb',
+    type: createBoardImportCheck(sessions),
+  });
   app.getHttpAdapter().useBodyParser?.('json', false, { limit: '256kb' });
   app.useGlobalPipes(
     new ValidationPipe({
@@ -205,7 +238,7 @@ export function configureApp(app: INestApplication) {
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     credentials: false,
     // BL-24: let cross-origin consumers correlate responses with server logs.
-    exposedHeaders: [REQUEST_ID_HEADER],
+    exposedHeaders: [REQUEST_ID_HEADER, BOARD_REVISION_HEADER],
   });
 
   // BL-13 / AUD-13: keep the OpenAPI surface off in production unless an
@@ -230,10 +263,6 @@ export function configureApp(app: INestApplication) {
     // them. Both providers are resolved eagerly so a missing one fails the
     // boot closed instead of silently serving ungated documentation.
     const storage = app.get(ThrottlerStorage, { strict: false });
-    const sessions =
-      parseAuthMode(process.env.AUTH_MODE) === 'enforced'
-        ? app.get(InMemorySessionStore, { strict: false })
-        : undefined;
     app.use(createSwaggerDocsGate(sessions, storage));
     SwaggerModule.setup('api/docs', app, document);
   }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkflowState } from '../types';
 import { inThisLanguage } from './columns';
-import { rememberLanguage, savedLanguage, speak } from './language';
+import { rememberLanguage, savedLanguage, speak } from '../i18n/language';
 import { load, save, STORAGE_KEY, translateColumns } from './storage';
 
 beforeEach(() => localStorage.clear());

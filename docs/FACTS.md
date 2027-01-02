@@ -9,7 +9,7 @@ Generated from the source by `node scripts/check-doc-facts.mjs --write`. Do not 
 | Package versions | `flowboard-backend` 1.0.8; `flowboard-frontend` 1.0.8 |
 | Compose image tag default | `1.0.8` |
 | Kustomize image tags | `1.0.8` |
-| HTTP routes | 24 |
+| HTTP routes | 28 |
 <!-- facts:end -->
 
 ## Release snapshot

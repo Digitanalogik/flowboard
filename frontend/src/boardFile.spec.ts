@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Assignee, Task, WorkflowState } from '../types';
+import type { Assignee, Task, WorkflowState } from './types';
 import { fromFile, toFile } from './boardFile';
-import { answer } from './server';
-import { load } from './storage';
+import { answer } from './demo/server';
+import { load } from './demo/storage';
 
 async function call<Body>(
   method: string,
@@ -37,7 +37,11 @@ beforeEach(async () => {
 });
 
 it('reads back exactly what it wrote', () => {
-  const { name, text } = toFile(load(), new Date(2027, 0, 2, 2, 40));
+  const { name, text } = toFile(
+    load(),
+    'todoviestin',
+    new Date(2027, 0, 2, 2, 40)
+  );
   expect(name).toBe('todoviestin-2027-01-02.json');
   const { states, assignees, tasks } = load();
   expect(tasks).toHaveLength(3);
@@ -46,7 +50,10 @@ it('reads back exactly what it wrote', () => {
 
 /** The exported board with one change, as text. */
 function changed(change: (file: Record<string, never>) => void): string {
-  const file = JSON.parse(toFile(load()).text) as Record<string, never>;
+  const file = JSON.parse(toFile(load(), 'flowboard').text) as Record<
+    string,
+    never
+  >;
   change(file);
   return JSON.stringify(file);
 }
@@ -143,4 +150,36 @@ it('closes the gaps and drops what it does not know', () => {
   ]);
   expect(board.tasks[0].position).toBe(0);
   expect(board.tasks[0]).not.toHaveProperty('onclick');
+});
+
+it('reads whatever a server takes', () => {
+  const board = fromFile(
+    edit(rows => {
+      rows.tasks[0].title = '😀'.repeat(110);
+      rows.tasks[1].title = '✔️'.repeat(150);
+      rows.tasks[2].title = ` ${'a'.repeat(200)} `;
+      rows.states[0].color = 'ABCDEF';
+      rows.states[1].color = '#abcd';
+      rows.tasks[0].version = 2 ** 31 - 1;
+    })
+  );
+  expect(board.tasks.map(task => task.title.length)).toEqual([220, 300, 200]);
+  // Room for the edits to come, so the next export is still a valid file.
+  expect(board.tasks[0].version).toBe(1_000_000_000);
+  // CSS needs the "#".
+  expect(board.states[0].color).toBe('#ABCDEF');
+  expect(board.states[1].color).toBe('#abcd');
+});
+
+it.each<[string, string, unknown]>([
+  ['a title of 201 emoji', 'title', '😀'.repeat(201)],
+  ['30 February', 'dueDate', '2027-02-30'],
+  ['30 February as a time', 'createdAt', '2027-02-30T10:00:00.000Z'],
+  ['a day as a time', 'createdAt', '2027-02-28'],
+  ['a local time', 'updatedAt', '2027-02-28T10:00:00'],
+  ['a huge version', 'version', 2 ** 31],
+])('refuses what a server refuses: %s', (_, field, value) => {
+  expect(() => fromFile(edit(rows => (rows.tasks[0][field] = value)))).toThrow(
+    `tasks[0].${field}`
+  );
 });
