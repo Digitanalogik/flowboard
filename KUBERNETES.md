@@ -47,7 +47,7 @@ Flowboard installs only into an empty database volume, because PostgreSQL create
 Build from a clean checkout of the release tag. Never build changed code under a tag that already exists.
 
 ```bash
-TAG=1.0.8
+TAG=1.0.9
 docker build -t localhost/digitanalogik/flowboard-backend:$TAG ./backend
 docker build -t localhost/digitanalogik/flowboard-frontend:$TAG ./frontend
 docker save -o /tmp/flowboard-images-$TAG.tar \

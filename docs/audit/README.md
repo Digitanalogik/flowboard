@@ -10,6 +10,10 @@ Each report describes the commit it names, not `main`. What became of its findin
 4. Use one API key per audit, so that its price can be read afterwards.
 5. Put both reports into one table. Check each finding against `main`, because work goes on meanwhile, and give it one home: a spec, a decision, or a reason to drop it.
 
+## The 2027-01-02 set
+
+Four extra reviews of `5ef80eb`, preserved with `1.0.9`: [Astra](audit-astra-2027-01-02.md), [DeepSeek V4.1 Flash](audit-deepseek-2027-01-02.md), [Opus 5.6](audit-opus-2027-01-02.md) and a [Gemini synthesis](audit-summary-gemini-2027-01-02.md). The maintainer wanted them kept in the release; their findings are not yet dispositioned in the roadmap.
+
 ## What the first pair gave
 
 Both read `925b656` on 2027-01-01. Two hours after that commit the main findings were in the backlog. The charter was the same, apart from the name of the output file.

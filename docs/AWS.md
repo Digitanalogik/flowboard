@@ -1,6 +1,6 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. The browser-version and test-server scripts ran on AWS on 2027-01-02, except `demo.sh remove`. One-week bill check: 2027-01-03 evening–2027-01-10; 1.0.8 freezes the AWS code under measurement. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. Cluster estimates: Kubernetes only.
+Decisions, measurements and prices. Browser/test-server scripts ran on AWS 2027-01-02, except `demo.sh remove`. One-week bill check: 2027-01-03 evening–2027-01-10; 1.0.8 froze the AWS code and 1.0.9 changes no `aws/` code, so the baseline holds. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. Cluster: Kubernetes only.
 
 ## Commands
 
