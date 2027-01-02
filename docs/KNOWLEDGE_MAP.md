@@ -76,7 +76,7 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 
 ## Database
 
-Migrations create the schema. They run in the backend container's start command, in the Kubernetes init container, or with `npm run migration:run`. The first migration seeds `ToDo`, `In Progress`, `Testing` and `Done`.
+A single squashed baseline migration creates the schema, including `board_backups`. It runs in the backend container's start command, in the Kubernetes init container, or with `npm run migration:run`, and seeds `ToDo`, `In Progress`, `Testing` and `Done`.
 
 | Table | What the columns do not tell you |
 | --- | --- |
@@ -92,7 +92,7 @@ Migrations create the schema. They run in the backend container's start command,
 
 **Errors.** `DatabaseExceptionFilter` in `common.ts` turns constraint violations, deadlocks and serialization failures into `409` or `400`, a wait limit into `503` with `Retry-After`, a lost connection into `503` asking for a reload, and a NUL character into `400`. Anything else is a `500` without SQL.
 
-**The generated column.** TypeORM compares the `active_position` expression as text with a row in `typeorm_metadata`. Change both together. If you restore a database under another name, update the `database` field of that row, or the schema diff will propose dropping the column. Never apply that diff. `schema.spec.ts` requires an empty diff after migrating, and again after reverting and migrating.
+**The generated column.** TypeORM compares the `active_position` expression as text with a row in `typeorm_metadata`. Change both together. If you restore a database under another name, update the `database` field of that row, or the schema diff will propose dropping the column. Never apply that diff. Restore backups into a clean database. `schema.spec.ts` requires an empty diff after migrating, and again after reverting and migrating.
 
 ## API
 

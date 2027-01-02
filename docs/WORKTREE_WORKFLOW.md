@@ -48,7 +48,7 @@ Files have one writer at a time. The item's `## Write paths` is the reservation,
 
 | Shared file | Rule |
 | --- | --- |
-| Migrations and `data-source.ts` | One branch in the whole repository. Test forward, back, and with the previous release's code |
+| Migrations and `data-source.ts` | One branch in the whole repository. Test forward and back; no previous-release compatibility is required until the first official external release |
 | DTOs, `responses.dto.ts`, `api.ts`, `types.ts` | One writer. Settle the shapes, `null` handling and status codes first |
 | `Board.tsx`, `Managers.tsx`, `styles.css` | One change after the other |
 | `package.json`, lockfiles, CI, `Makefile`, image tags | In their own PR, not inside a feature |

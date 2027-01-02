@@ -9,6 +9,11 @@
 # - takes and verifies a pre-restore safety backup first
 # - restores with --single-transaction --exit-on-error so a corrupt or
 #   incompatible archive rolls back atomically instead of leaving a partial DB
+# - requires a clean target database: --clean drops only objects listed in
+#   the archive, so tables or rows from a newer schema that the archive does
+#   not mention would survive and the migrations log would revert under them.
+#   Restore into a fresh/empty database (or a fresh volume), never onto a
+#   live one that may hold objects the archive predates.
 # - restores objects as the least-privilege application role via --role
 # - verifies the application role can authenticate and read the restored schema
 set -euo pipefail
@@ -20,6 +25,7 @@ confirm="${2:-}"
 if [[ -z "$archive" || "$confirm" != "--confirm" ]]; then
   echo "Usage: $0 <verified-backup.dump> --confirm" >&2
   echo "Restore is destructive; scale deployment/flowboard-backend to 0 first." >&2
+  echo "Restore only into a clean target database: --clean cannot remove objects the archive does not list." >&2
   exit 2
 fi
 if [[ ! -f "$archive" || ! -r "$archive" || ! -s "$archive" ]]; then

@@ -30,7 +30,7 @@ Open <http://localhost:3000>. The first start creates the columns `ToDo`, `In Pr
 
 `docker compose down` stops it and keeps the data. Adding `--volumes` deletes the data.
 
-**To upgrade,** read the [changelog](CHANGELOG.md), get the new release and run the same command again. If `IMAGE_TAG` in `.env` is a version number, change it first, or the new code gets the old version's name. Reload any open page afterwards.
+**To upgrade,** read the [changelog](CHANGELOG.md) and get the new release. **This version needs a fresh volume:** export the board first (Manage board → Export JSON), then `docker compose down --volumes`, start again, and import the JSON. Do not start this version on a volume created by an older release; it looks healthy, but board import fails. If `IMAGE_TAG` in `.env` is a version number, change it first, or the new code gets the old version's name. Reload any open page afterwards.
 
 ## Good to know
 
