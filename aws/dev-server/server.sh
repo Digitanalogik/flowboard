@@ -71,6 +71,24 @@ parameter() {
     --query "Stacks[0].Parameters[?ParameterKey=='$1'].ParameterValue | [0]" --output text
 }
 
+# The state of the stack, named as CloudFormation names it.
+stack_status() {
+  aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
+    --query 'Stacks[0].StackStatus' --output text
+}
+
+# Waits for an operation that AWS is already running on the stack. A waiter that ends
+# on a rollback reports an error, so the state is read again afterwards instead.
+wait_for_stack() { # <StackStatus>
+  {
+    case "$1" in
+      CREATE_IN_PROGRESS) aws cloudformation wait stack-create-complete --region "$region" --stack-name "$stack" ;;
+      DELETE_IN_PROGRESS) aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ;;
+      *) aws cloudformation wait stack-update-complete --region "$region" --stack-name "$stack" ;;
+    esac
+  } || true
+}
+
 find_server() {
   exists || die 'There is no server. "create" makes one.'
   server="$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
@@ -397,13 +415,30 @@ remove() {
   exists || has_budget || die 'There is nothing to delete.'
   confirm 'Delete it, with every task on its board?'
   if exists; then
-    aws cloudformation delete-stack --region "$region" --stack-name "$stack"
-    printf 'Deleting. This takes some minutes.\n'
-    aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ||
-      {
-        explain_failure
-        die 'Some of it is still there. Run "remove" again.'
-      }
+    # CloudFormation refuses a delete while it is working on the stack, so a removal
+    # started after an interrupted one waits for that to finish first.
+    local state
+    state="$(stack_status)"
+    if [[ "$state" == *_IN_PROGRESS || "$state" == *_CLEANUP_IN_PROGRESS ]]; then
+      printf 'AWS is still working on the stack. Waiting for it.\n'
+      wait_for_stack "$state"
+      if exists; then
+        state="$(stack_status)"
+        [[ "$state" != *_IN_PROGRESS && "$state" != *_CLEANUP_IN_PROGRESS ]] ||
+          die 'AWS is still working on it. Run "remove" again in a few minutes.'
+      else
+        state=''
+      fi
+    fi
+    if [[ -n "$state" ]]; then
+      aws cloudformation delete-stack --region "$region" --stack-name "$stack"
+      printf 'Deleting. This takes some minutes.\n'
+      aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ||
+        {
+          explain_failure
+          die 'Some of it is still there. Run "remove" again.'
+        }
+    fi
     printf 'The server and its board are deleted.\n'
   fi
   if has_budget; then

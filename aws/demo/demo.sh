@@ -73,6 +73,24 @@ enabled() {
     --query "Stacks[0].Parameters[?ParameterKey=='Enabled'].ParameterValue | [0]" --output text
 }
 
+# The state of the stack, named as CloudFormation names it.
+stack_status() {
+  aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
+    --query 'Stacks[0].StackStatus' --output text
+}
+
+# Waits for an operation that AWS is already running on the stack. A waiter that ends
+# on a rollback reports an error, so the state is read again afterwards instead.
+wait_for_stack() { # <StackStatus>
+  {
+    case "$1" in
+      CREATE_IN_PROGRESS) aws cloudformation wait stack-create-complete --region "$region" --stack-name "$stack" ;;
+      DELETE_IN_PROGRESS) aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ;;
+      *) aws cloudformation wait stack-update-complete --region "$region" --stack-name "$stack" ;;
+    esac
+  } || true
+}
+
 explain_failure() {
   printf '\nWhat AWS refused:\n' >&2
   aws cloudformation describe-stack-events --region "$region" --stack-name "$stack" \
@@ -190,33 +208,49 @@ remove() {
   announce 'Deletes the page, its address and everything created for it. Nobody can then open the tasks that browsers keep for that address, so export them first. "off" only hides the page.'
   exists || die 'There is nothing to delete.'
   confirm 'Delete it?'
-  # CloudFront deletes only a page that is off. A stack that never got ready or is half
-  # gone cannot be changed any more, so that one is deleted as it is.
+  # CloudFormation refuses an update or a delete while it is working on the stack, so a
+  # removal started after an interrupted one waits for that to finish first.
   local state
-  state="$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
-    --query 'Stacks[0].StackStatus' --output text)"
-  if [[ "$state" == @(CREATE|UPDATE|UPDATE_ROLLBACK)_COMPLETE && "$(enabled)" != false ]]; then
-    printf 'Turning the page off first. This takes some minutes.\n'
-    {
-      aws cloudformation update-stack --region "$region" --stack-name "$stack" --output text \
-        --use-previous-template --parameters ParameterKey=Enabled,ParameterValue=false >/dev/null &&
-        aws cloudformation wait stack-update-complete --region "$region" --stack-name "$stack"
-    } || die 'The page could not be turned off, so nothing was deleted. Run "remove" again.'
+  state="$(stack_status)"
+  if [[ "$state" == *_IN_PROGRESS || "$state" == *_CLEANUP_IN_PROGRESS ]]; then
+    printf 'AWS is still working on the stack. Waiting for it.\n'
+    wait_for_stack "$state"
+    if exists; then
+      state="$(stack_status)"
+      [[ "$state" != *_IN_PROGRESS && "$state" != *_CLEANUP_IN_PROGRESS ]] ||
+        die 'AWS is still working on it. Run "remove" again in a few minutes.'
+    else
+      state=''
+    fi
   fi
-  local bucket
-  bucket="$(output Bucket)"
-  # It is gone already if an earlier removal stopped half-way.
-  ! aws s3api head-bucket --region "$region" --bucket "$bucket" >/dev/null 2>&1 ||
-    aws s3 rm --region "$region" --only-show-errors --recursive "s3://$bucket"
-  aws cloudformation delete-stack --region "$region" --stack-name "$stack"
-  printf 'Deleting. CloudFront needs some minutes.\n'
-  aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ||
-    {
-      explain_failure
-      # CloudFront's guide says that a Free plan ends at once, CloudFormation's that
-      # every plan runs to the end of the month. Until it ends, AWS keeps the page.
-      die 'Some of it is still there. Run "remove" again in a few minutes. If AWS keeps the plan until the end of the month, run it again then, because after that the firewall costs about 5 dollars a month.'
-    }
+  if [[ -n "$state" ]]; then
+    # CloudFront deletes only a page that is off. A stack that never got ready has no
+    # page to turn off; one in DELETE_FAILED can still be updated, so its page is
+    # turned off here too.
+    if [[ "$state" == @(CREATE|UPDATE|UPDATE_ROLLBACK)_COMPLETE || "$state" == DELETE_FAILED ]] &&
+      [[ "$(enabled)" != false ]]; then
+      printf 'Turning the page off first. This takes some minutes.\n'
+      {
+        aws cloudformation update-stack --region "$region" --stack-name "$stack" --output text \
+          --use-previous-template --parameters ParameterKey=Enabled,ParameterValue=false >/dev/null &&
+          aws cloudformation wait stack-update-complete --region "$region" --stack-name "$stack"
+      } || die 'Turning the page off did not finish, and nothing was deleted. Run "remove" again.'
+    fi
+    local bucket
+    bucket="$(output Bucket)"
+    # It is gone already if an earlier removal stopped half-way.
+    ! aws s3api head-bucket --region "$region" --bucket "$bucket" >/dev/null 2>&1 ||
+      aws s3 rm --region "$region" --only-show-errors --recursive "s3://$bucket"
+    aws cloudformation delete-stack --region "$region" --stack-name "$stack"
+    printf 'Deleting. CloudFront needs some minutes.\n'
+    aws cloudformation wait stack-delete-complete --region "$region" --stack-name "$stack" ||
+      {
+        explain_failure
+        # CloudFront's guide says that a Free plan ends at once, CloudFormation's that
+        # every plan runs to the end of the month. Until it ends, AWS keeps the page.
+        die 'Some of it is still there. Run "remove" again in a few minutes. If AWS keeps the plan until the end of the month, run it again then, because after that the firewall costs about 5 dollars a month.'
+      }
+  fi
   printf 'The page is deleted.\n'
   local left
   left="$(aws resourcegroupstaggingapi get-resources --region "$region" \
