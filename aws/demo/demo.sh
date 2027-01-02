@@ -21,7 +21,8 @@ Usage: aws/demo/demo.sh <command>
   status    Show the address, what is published and the pricing plan.
   off       Take the page offline. Nothing is deleted.
   on        Bring the page back at the same address.
-  remove    Delete the page, its address and everything created for it. Asks first.
+  remove    Delete the page with its CloudFront address, plan, firewall and files.
+            Asks first.
 
 Choose the AWS account with AWS_PROFILE, as with any aws command.
 USAGE
@@ -64,6 +65,12 @@ exists() {
 output() {
   aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
+}
+
+# Prints "true" when the page is on and "false" when it is off.
+enabled() {
+  aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
+    --query "Stacks[0].Parameters[?ParameterKey=='Enabled'].ParameterValue | [0]" --output text
 }
 
 explain_failure() {
@@ -156,9 +163,7 @@ status() {
   announce 'Flowboard in the browser.'
   exists || die 'Nothing is online. "publish" creates it.'
   local state
-  state="$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
-    --query "Stacks[0].Parameters[?ParameterKey=='Enabled'].ParameterValue | [0]" \
-    --output text)" || true
+  state="$(enabled)" || true
   case "$state" in
     true) state=on ;;
     false) state=off ;;
@@ -185,6 +190,19 @@ remove() {
   announce 'Deletes the page, its address and everything created for it. Nobody can then open the tasks that browsers keep for that address, so export them first. "off" only hides the page.'
   exists || die 'There is nothing to delete.'
   confirm 'Delete it?'
+  # CloudFront deletes only a page that is off. A stack that never got ready or is half
+  # gone cannot be changed any more, so that one is deleted as it is.
+  local state
+  state="$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
+    --query 'Stacks[0].StackStatus' --output text)"
+  if [[ "$state" == @(CREATE|UPDATE|UPDATE_ROLLBACK)_COMPLETE && "$(enabled)" != false ]]; then
+    printf 'Turning the page off first. This takes some minutes.\n'
+    {
+      aws cloudformation update-stack --region "$region" --stack-name "$stack" --output text \
+        --use-previous-template --parameters ParameterKey=Enabled,ParameterValue=false >/dev/null &&
+        aws cloudformation wait stack-update-complete --region "$region" --stack-name "$stack"
+    } || die 'The page could not be turned off, so nothing was deleted. Run "remove" again.'
+  fi
   local bucket
   bucket="$(output Bucket)"
   # It is gone already if an earlier removal stopped half-way.
