@@ -85,12 +85,15 @@ function oldBoard(): DemoData {
   };
 }
 
+/** As an old page wrote it, without the mark that `save` leaves. */
+const saveOld = (board: DemoData) =>
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(board));
 const titles = () => load().tasks.map(task => task.title);
 
 beforeEach(() => localStorage.clear());
 
 it('opens an old board without its examples, and keeps the columns', () => {
-  save(oldBoard());
+  saveOld(oldBoard());
   expect(titles()).toEqual([]);
   expect(load().assignees).toEqual([]);
   expect(load().states).toHaveLength(4);
@@ -103,7 +106,7 @@ it('takes an example away wherever it was moved, also from the archive', () => {
   // The words of the page that was online before the phone layout.
   board.tasks[3].description =
     'Drag the card by its handle, or open it and choose another state.';
-  save(board);
+  saveOld(board);
   expect(titles()).toEqual([]);
 });
 
@@ -116,7 +119,7 @@ it('keeps what a person wrote, in order and without gaps', () => {
     row('Oma tehtävä', '', 'ToDo', 3, { createdAt: LATER }),
     row('Buy coffee', '', 'ToDo', 4, { createdAt: LATER })
   );
-  save(board);
+  saveOld(board);
   expect(load().tasks.map(({ title, position }) => [title, position])).toEqual([
     ['Renew the passport', 0],
     ['Oma tehtävä', 1],
@@ -127,7 +130,7 @@ it('keeps what a person wrote, in order and without gaps', () => {
 });
 
 it('leaves `version` alone, because an old page starts over from a new one', () => {
-  save(oldBoard());
+  saveOld(oldBoard());
   save(load());
   expect(
     (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '') as DemoData).version
@@ -141,8 +144,7 @@ it('gives the first columns the new colours once', () => {
   // A colour that somebody chose.
   board.states[2].color = '#123456';
   board.states[3].color = '#22c55e';
-  // As an older page wrote it, without the mark that `save` leaves.
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(board));
+  saveOld(board);
   const colors = () => load().states.map(state => state.color);
   expect(colors()).toEqual(['#6b7280', '#f59e0b', '#123456', '#22c55e']);
 

@@ -338,6 +338,39 @@ describe('the board as one file', () => {
     expect((await backups()).map(({ tasks }) => tasks)).toEqual([0, 2]);
   });
 
+  it('keeps the board it just replaced, also after the clock was set back', async () => {
+    for (let n = 0; n < 10; n++) await load(file());
+    await harness.query(
+      `UPDATE "board_backups" SET "created_at" = now() + interval '1 minute'`
+    );
+    const only = column('Only', 0);
+    await load(file({ states: [only], tasks: [card(only.id, 'Mine', 0)] }));
+    expect((await load(file())).status).toBe(204);
+
+    const kept = await backups();
+    expect(kept.map(({ number }) => number)).toEqual([
+      12, 11, 10, 9, 8, 7, 6, 5, 4, 3,
+    ]);
+    expect(kept[0].tasks).toBe(1);
+    const { revision } = await read();
+    await replace(`backups/${kept[0].id}/restore`, revision);
+    expect((await exported()).tasks.map(({ title }) => title)).toEqual([
+      'Mine',
+    ]);
+  });
+
+  it('takes its own export after an edit of the highest version', async () => {
+    const only = column('Only', 0);
+    const highest = { ...card(only.id, 'Busy', 0), version: 2 ** 31 - 1 };
+    const sent = await load(file({ states: [only], tasks: [highest] }));
+    expect(sent.status).toBe(204);
+    const [{ id }] = (await call<TaskBody[]>('GET', '/tasks')).body;
+    const edit = await call('PATCH', `/tasks/${id}`, { title: 'Edited' });
+    expect(edit.status).toBe(200);
+    expect((await load(await exported())).status).toBe(204);
+    expect((await exported()).tasks[0].title).toBe('Edited');
+  });
+
   it('keeps the ten latest boards', async () => {
     for (let n = 1; n <= 12; n++) {
       const states = Array.from({ length: n }, (_, i) => column(`C${i}`, i));
@@ -356,6 +389,13 @@ describe('the board as one file', () => {
       file({ states: [only], tasks: [{ ...task, ...change }] });
     const faults: [string, unknown, string][] = [
       ['no columns', file({ states: [] }), 'states'],
+      ['a list as a column', { ...file(), states: [[]] }, 'states'],
+      ['a column in a list', { ...file(), states: [[only]] }, 'states'],
+      ['a list as a person', { ...file(), assignees: [[]] }, 'assignees'],
+      ['a list as a task', { ...file(), tasks: [[]] }, 'tasks'],
+      ['nothing as a task', { ...file(), tasks: [null] }, 'tasks'],
+      ['a list as a file', [], ''],
+      ['a file in a list', [file()], ''],
       ['another format', { ...file(), format: 'trello' }, 'format'],
       ['a newer version', { ...file(), version: 2 }, 'version'],
       ['an unknown field', { ...file(), look: 1 }, 'look'],
@@ -365,7 +405,7 @@ describe('the board as one file', () => {
       ['an impossible day', withTask({ dueDate: '2027-02-30' }), 'dueDate'],
       ['a time of no use', withTask({ createdAt: '2027-W01' }), 'createdAt'],
       ['year zero', withTask({ createdAt: `0000${moment.slice(4)}` }), 'creat'],
-      ['a huge version', withTask({ version: 2 ** 31 - 1 }), 'version'],
+      ['a huge version', withTask({ version: 2 ** 31 }), 'version'],
       ['30 February', withTask({ createdAt: '2027-02-30T10:00:00Z' }), 'creat'],
       ['an id with a space', withTask({ id: 'a b' }), 'id'],
       ['a NUL character', withTask({ title: 'a\0b' }), 'cannot store'],

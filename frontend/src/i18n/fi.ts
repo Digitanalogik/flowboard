@@ -279,13 +279,17 @@ export const fi = {
   Manage: 'Hallinta',
   'Manage board': 'Taulun hallinta',
   Language: 'Kieli',
-  'This changes the board for everybody. The server keeps the current one, and you can bring it back here.':
-    'Taulu vaihtuu kaikilta käyttäjiltä. Nykyinen taulu jää palvelimelle talteen, ja voit palauttaa sen täältä.',
+  'This changes the board for everybody. The server keeps a copy until 10 more boards have been replaced, and you can bring it back here.':
+    'Taulu vaihtuu kaikilta käyttäjiltä. Palvelin säilyttää nykyisestä kopion, kunnes 10 muuta taulua on korvattu, ja voit palauttaa sen täältä.',
   'The board has changed. Replace it anyway?':
     'Taulu on muuttunut. Korvataanko se silti?',
-  'The earlier board has {tasks}, {columns} and {people}.':
-    'Aiemmassa taulussa on {tasks}, {columns} ja {people}.',
-  'Brings back a board that was replaced.': 'Palauttaa korvatun taulun.',
+  'Board {number}, replaced {time}, has {tasks}, {columns} and {people}.':
+    'Taulussa {number}, joka korvattiin {time}, on {tasks}, {columns} ja {people}.',
+  'Brings back a board that was replaced. The server keeps the 10 latest, so a task deleted since can still be in one.':
+    'Palauttaa korvatun taulun. Palvelin säilyttää 10 viimeisintä, joten niissä voi olla myös sen jälkeen poistettuja tehtäviä.',
+  'Loading the replaced boards…': 'Ladataan korvattuja tauluja…',
+  'The replaced boards could not be loaded.':
+    'Korvattuja tauluja ei voitu ladata.',
   'Bring back': 'Palauta',
   'Exported {name}. It is larger than 10 MB, so no board can import it.':
     'Viety tiedostoon {name}. Se on yli 10 megatavua, joten sitä ei voi tuoda mihinkään tauluun.',

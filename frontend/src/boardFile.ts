@@ -59,6 +59,7 @@ export function toFile(
 
 // The limits follow the backend's `board.dto.ts`, so that whatever a server
 // exports can be read here, and whatever passes here is taken by a server.
+const MAX_COUNT = 1_000_000_000;
 type Check = (value: unknown) => boolean;
 const matches =
   (pattern: RegExp): Check =>
@@ -76,11 +77,11 @@ const isText =
     lengthOf(value) >= shortest &&
     lengthOf(value) <= longest;
 const isWhole =
-  (smallest: number): Check =>
+  (smallest: number, largest: number): Check =>
   value =>
     Number.isInteger(value) &&
     (value as number) >= smallest &&
-    (value as number) <= 1_000_000_000;
+    (value as number) <= largest;
 const isMoment: Check = value => {
   if (
     typeof value !== 'string' ||
@@ -107,7 +108,7 @@ const STATE = {
   id: isId,
   name: isText(1, 100),
   color: isColor,
-  position: isWhole(0),
+  position: isWhole(0, MAX_COUNT),
   isCompletionState: value => typeof value === 'boolean',
   createdAt: isMoment,
   updatedAt: isMoment,
@@ -127,15 +128,20 @@ const TASK = {
   assigneeId: orNull(isId),
   priority: matches(/^(LOW|MEDIUM|HIGH|CRITICAL)$/),
   dueDate: orNull(isDay),
-  position: isWhole(0),
-  version: isWhole(1),
+  position: isWhole(0, MAX_COUNT),
+  version: isWhole(1, 2_147_483_647),
   archivedAt: orNull(isMoment),
   createdAt: isMoment,
   updatedAt: isMoment,
 } satisfies Record<keyof BoardTask, Check>;
 
-/** Trims names as the backend does, and gives a colour the "#" CSS needs. */
+/**
+ * Trims names as the backend does, gives a colour the "#" CSS needs, and leaves
+ * a version room to grow.
+ */
 function normal(field: string, value: unknown): unknown {
+  if (field === 'version' && TASK.version(value))
+    return Math.min(value as number, MAX_COUNT);
   if (typeof value !== 'string') return value;
   if (field === 'name' || field === 'title') return value.trim();
   return /color$/i.test(field) && isColor(value)

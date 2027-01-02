@@ -102,6 +102,8 @@ export interface Filters {
 /** A board that an import replaced. The server keeps the latest ones. */
 export interface BoardBackup {
   id: string;
+  /** Their order, because a clock can be set back. */
+  number: number;
   createdAt: string;
   states: number;
   assignees: number;

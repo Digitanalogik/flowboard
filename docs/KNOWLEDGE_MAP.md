@@ -118,7 +118,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 - `DELETE /api/states/:id` takes `moveTasksToStateId` in the body or the query, because some proxies drop `DELETE` bodies. Active tasks without a destination give `409`. An invalid destination, or two that disagree, gives `400`.
 - If only archived tasks remain and no destination is given, they move to the first remaining column.
 
-**The whole board.** `GET /api/board/export` reads everything, also the archive, from one moment. `POST /api/board/import` replaces everything in one transaction, for an `admin` only. It needs the `X-Board-Revision` of the export it replaces, and answers `412` if anything has changed since. Every row gets a new id, so a page that was open before cannot change the new board. The replaced board stays in `board_backups`, which keeps the ten latest, and `POST /api/board/backups/:id/restore` brings one back without a size limit.
+**The whole board.** `GET /api/board/export` reads everything, also the archive, from one moment. `POST /api/board/import` replaces everything in one transaction, for an `admin` only. It needs the `X-Board-Revision` of the export it replaces, and answers `412` if anything has changed since. Every row gets a new id, so a page that was open before cannot change the new board. The replaced board stays in `board_backups`, which keeps the ten latest by `number`, not by the clock, with no time limit, and `POST /api/board/backups/:id/restore` brings one back without a size limit.
 
 **Limits, health and logs**
 

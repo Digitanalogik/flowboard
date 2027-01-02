@@ -47,7 +47,11 @@ const notify = vi.fn();
 const onClose = vi.fn();
 const show = (canImport = true) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <MemoryRouter>
         <ManageServerBoard
           languageSwitch={null}
@@ -111,24 +115,44 @@ it('asks again when somebody changed the board after the question', async () => 
   expect(calls.importBoard).toHaveBeenLastCalledWith(board('New'), 'second');
 });
 
-it('brings back a board that the server kept', async () => {
+it('brings back a board that the server kept, and tells two alike apart', async () => {
+  const one = { states: 1, assignees: 0, tasks: 1 };
   calls.boardBackups.mockResolvedValue([
-    { id: 'late', createdAt: at, states: 4, assignees: 2, tasks: 7 },
-    { id: 'early', createdAt: at, states: 1, assignees: 0, tasks: 1 },
+    { id: 'late', number: 12, createdAt: at, ...one },
+    { id: 'early', number: 11, createdAt: at, ...one },
   ]);
   show();
   fireEvent.change(await screen.findByRole('combobox'), {
     target: { value: 'early' },
   });
+  const [late, early] = screen.getAllByRole('option');
+  expect(late.textContent).toMatch(/^12 · .*:00:00.* · 1 task$/);
+  expect(early.textContent).toMatch(/^11 · /);
+  expect(screen.getByText(/keeps the 10 latest/)).toBeVisible();
   press('Bring back');
   await screen.findByText(
-    /The earlier board has 1 task, 1 column and 0 people\./
+    /Board 11, replaced .*:00:00.*, has 1 task, 1 column and 0 people\./
   );
   press('Replace');
   await waitFor(() =>
     expect(calls.restoreBoard).toHaveBeenCalledWith('early', 'first')
   );
   expect(calls.importBoard).not.toHaveBeenCalled();
+});
+
+it('says that the replaced boards did not load, and tries again', async () => {
+  calls.boardBackups
+    .mockRejectedValueOnce(new ApiError('Busy', 503))
+    .mockResolvedValue([
+      { id: 'a', number: 1, createdAt: at, states: 1, assignees: 0, tasks: 1 },
+    ]);
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The replaced boards could not be loaded. Busy'
+  );
+  press('Try again');
+  await screen.findByRole('combobox');
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('says why the server refused the file', async () => {

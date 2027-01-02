@@ -11,9 +11,15 @@ import { Assignee, Task, WorkflowState } from '../database/entities';
 import { MAX_ACTIVE_TASKS_PER_COLUMN } from '../tasks/tasks.service';
 import { BoardBackupDto, BoardFileDto, BoardTaskDto } from './board.dto';
 
+/** So that the column has room for the edits after the import. */
+const MAX_IMPORTED_VERSION = 1_000_000_000;
+
 type Board = Pick<BoardFileDto, 'states' | 'assignees' | 'tasks'>;
 
-/** Older ones are deleted. One can be as large as the whole board. */
+/**
+ * Older ones are deleted. One can be as large as the whole board. The app names
+ * this amount in `ManageServerBoard.tsx`.
+ */
 const KEPT_BACKUPS = 10;
 
 function uniqueIds(rows: readonly { id: string }[], list: string): Set<string> {
@@ -176,11 +182,17 @@ export class BoardService {
 
   async backups(): Promise<BoardBackupDto[]> {
     const rows = (await this.dataSource.query(
-      `SELECT "id", "created_at" AS "createdAt", "states", "assignees", "tasks"
-       FROM "board_backups" ORDER BY "created_at" DESC, "id"`
-    )) as (Omit<BoardBackupDto, 'createdAt'> & { createdAt: Date })[];
+      `SELECT "id", "number", "created_at" AS "createdAt",
+         "states", "assignees", "tasks"
+       FROM "board_backups" ORDER BY "number" DESC`
+    )) as (Omit<BoardBackupDto, 'number' | 'createdAt'> & {
+      /** The driver gives a bigint as text. */
+      number: string;
+      createdAt: Date;
+    })[];
     return rows.map(row => ({
       ...row,
+      number: Number(row.number),
       createdAt: row.createdAt.toISOString(),
     }));
   }
@@ -227,9 +239,9 @@ export class BoardService {
         ]
       );
       await manager.query(
-        `DELETE FROM "board_backups" WHERE "id" NOT IN (
-           SELECT "id" FROM "board_backups"
-           ORDER BY "created_at" DESC, "id" LIMIT $1)`,
+        `DELETE FROM "board_backups" WHERE "number" NOT IN (
+           SELECT "number" FROM "board_backups"
+           ORDER BY "number" DESC LIMIT $1)`,
         [KEPT_BACKUPS]
       );
       // Only what is in the copy. New people need no lock, so one can appear
@@ -304,7 +316,7 @@ async function insertBoard(
       tasks.map(task => task.priority),
       tasks.map(task => task.dueDate),
       tasks.map(task => taskPositions.get(task.id) ?? task.position),
-      tasks.map(task => task.version),
+      tasks.map(task => Math.min(task.version, MAX_IMPORTED_VERSION)),
       tasks.map(task => task.archivedAt),
       tasks.map(task => task.createdAt),
       tasks.map(task => task.updatedAt),

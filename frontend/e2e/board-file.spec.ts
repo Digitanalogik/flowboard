@@ -30,6 +30,7 @@ const exportedTask: BoardFile['tasks'][number] = {
 
 const backup: BoardBackup = {
   id: '7d0f1c0e-58a4-4f0e-9d0a-0c5b1d1c7a11',
+  number: 12,
   createdAt: file.exportedAt,
   states: 4,
   assignees: 2,
@@ -109,7 +110,9 @@ for (const [device, viewport] of [
     await expect(dialog.getByRole('combobox')).toHaveValue(backup.id);
     expect(await fits()).toBe(true);
     await dialog.getByRole('button', { name: 'Palauta', exact: true }).click();
-    await expect(question).toContainText('Aiemmassa taulussa on 12 tehtävää');
+    await expect(question).toContainText(
+      /Taulussa 12, joka korvattiin .*, on 12 tehtävää/
+    );
     await question.getByRole('button', { name: 'Korvaa' }).click();
     await expect(dialog).toBeHidden();
     expect(revisions).toEqual(['today', 'today']);

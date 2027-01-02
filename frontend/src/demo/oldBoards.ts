@@ -60,10 +60,10 @@ const NEW_COLORS = new Map([
 
 /**
  * The colours and the language of Todoviestin for the columns that the page
- * itself made. Once, so a person can still choose an old one afterwards.
+ * itself made. Only for a board without the mark `look`, so a person can still
+ * choose an old one afterwards.
  */
 export function inNewLook(data: DemoData): DemoData {
-  if (data.look === 1) return data;
   return {
     ...data,
     states: inThisLanguage(data.states).map(state => ({

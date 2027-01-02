@@ -20,7 +20,7 @@ export function ManageServerBoard({
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { data: backups = [] } = useQuery({
+  const backups = useQuery({
     queryKey: ['board-backups'],
     queryFn: api.boardBackups,
     enabled: canImport,
@@ -57,7 +57,7 @@ export function ManageServerBoard({
       languageSwitch={languageSwitch}
       canImport={canImport}
       importNote={t(
-        'This changes the board for everybody. The server keeps the current one, and you can bring it back here.'
+        'This changes the board for everybody. The server keeps a copy until 10 more boards have been replaced, and you can bring it back here.'
       )}
       read={api.exportBoard}
       replace={(file, revision) =>
@@ -65,26 +65,58 @@ export function ManageServerBoard({
       }
       onClose={onClose}
       more={(ask, busy) =>
-        backups.length > 0 && (
-          <ReplacedBoards
-            backups={backups}
-            busy={busy}
-            ask={({ id, states, assignees, tasks }) =>
-              ask({
-                summary: t(
-                  'The earlier board has {tasks}, {columns} and {people}.',
-                  amounts(states, assignees, tasks)
-                ),
-                replace: revision =>
-                  replace(() => api.restoreBoard(id, revision)),
-              } satisfies NextBoard)
-            }
-          />
-        )
+        backups.data ? (
+          backups.data.length > 0 && (
+            <ReplacedBoards
+              backups={backups.data}
+              busy={busy}
+              ask={backup =>
+                ask({
+                  summary: t(
+                    'Board {number}, replaced {time}, has {tasks}, {columns} and {people}.',
+                    {
+                      number: backup.number,
+                      time: moment(backup),
+                      ...amounts(backup.states, backup.assignees, backup.tasks),
+                    }
+                  ),
+                  replace: revision =>
+                    replace(() => api.restoreBoard(backup.id, revision)),
+                } satisfies NextBoard)
+              }
+            />
+          )
+        ) : canImport ? (
+          <div>
+            {backups.error ? (
+              <p className="inline-error" role="alert">
+                {t('The replaced boards could not be loaded.')}{' '}
+                {backups.error.message}
+              </p>
+            ) : (
+              <p>{t('Loading the replaced boards…')}</p>
+            )}
+            <button
+              type="button"
+              className="button"
+              disabled={backups.isFetching}
+              onClick={() => void backups.refetch()}
+            >
+              {t('Try again')}
+            </button>
+          </div>
+        ) : null
       }
     />
   );
 }
+
+/** To the second, because two boards can be replaced in one minute. */
+const moment = ({ createdAt }: BoardBackup) =>
+  new Date(createdAt).toLocaleString(locale(), {
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  });
 
 function ReplacedBoards({
   backups,
@@ -100,19 +132,20 @@ function ReplacedBoards({
   return (
     <div>
       <label>
-        {t('Brings back a board that was replaced.')}
+        {t(
+          'Brings back a board that was replaced. The server keeps the 10 latest, so a task deleted since can still be in one.'
+        )}
         <select
           value={backup.id}
           onChange={event => setChosen(event.target.value)}
         >
-          {backups.map(({ id, createdAt, states, assignees, tasks }) => (
-            <option key={id} value={id}>
-              {new Date(createdAt).toLocaleString(locale(), {
-                dateStyle: 'short',
-                timeStyle: 'short',
-              })}
-              {' · '}
-              {amounts(states, assignees, tasks).tasks}
+          {backups.map(row => (
+            <option key={row.id} value={row.id}>
+              {[
+                row.number,
+                moment(row),
+                amounts(row.states, row.assignees, row.tasks).tasks,
+              ].join(' · ')}
             </option>
           ))}
         </select>

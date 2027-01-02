@@ -9,6 +9,7 @@ import {
   IsEnum,
   IsHexColor,
   IsInt,
+  IsObject,
   IsString,
   Length,
   Matches,
@@ -25,8 +26,10 @@ import { TaskPriority } from '../database/entities';
 import { MAX_WORKFLOW_STATES } from '../states/states.dto';
 import { ISO_DATE, IsCalendarDateConstraint } from '../tasks/tasks.dto';
 
-/** A position or a version. The column still has room to count up from here. */
-const MAX_COUNT = 1_000_000_000;
+/** The column still has room to count up from here. */
+const MAX_POSITION = 1_000_000_000;
+/** All that the column holds, because every edit of a task adds one. */
+const MAX_VERSION = 2_147_483_647;
 
 const trimmed = () =>
   Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -88,7 +91,7 @@ export class BoardStateDto extends BoardRowDto {
   @ApiProperty({ type: 'integer', minimum: 0 })
   @IsInt()
   @Min(0)
-  @Max(MAX_COUNT)
+  @Max(MAX_POSITION)
   position: number;
 
   @ApiProperty()
@@ -144,13 +147,13 @@ export class BoardTaskDto extends BoardRowDto {
   @ApiProperty({ type: 'integer', minimum: 0 })
   @IsInt()
   @Min(0)
-  @Max(MAX_COUNT)
+  @Max(MAX_POSITION)
   position: number;
 
   @ApiProperty({ type: 'integer', minimum: 1 })
   @IsInt()
   @Min(1)
-  @Max(MAX_COUNT)
+  @Max(MAX_VERSION)
   version: number;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
@@ -185,18 +188,22 @@ export class BoardFileDto {
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(MAX_WORKFLOW_STATES)
+  // `ValidateNested` alone lets a list inside the list through.
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => BoardStateDto)
   states: BoardStateDto[];
 
   @ApiProperty({ type: [BoardAssigneeDto] })
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => BoardAssigneeDto)
   assignees: BoardAssigneeDto[];
 
   @ApiProperty({ type: [BoardTaskDto] })
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => BoardTaskDto)
   tasks: BoardTaskDto[];
@@ -207,6 +214,12 @@ export class BoardFileDto {
 export class BoardBackupDto {
   @ApiProperty({ format: 'uuid' })
   id: string;
+
+  @ApiProperty({
+    type: 'integer',
+    description: 'Grows with every replaced board, also when a clock does not',
+  })
+  number: number;
 
   @ApiProperty({ format: 'date-time' })
   createdAt: string;

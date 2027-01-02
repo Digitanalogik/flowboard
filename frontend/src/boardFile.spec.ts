@@ -160,9 +160,12 @@ it('reads whatever a server takes', () => {
       rows.tasks[2].title = ` ${'a'.repeat(200)} `;
       rows.states[0].color = 'ABCDEF';
       rows.states[1].color = '#abcd';
+      rows.tasks[0].version = 2 ** 31 - 1;
     })
   );
   expect(board.tasks.map(task => task.title.length)).toEqual([220, 300, 200]);
+  // Room for the edits to come, so the next export is still a valid file.
+  expect(board.tasks[0].version).toBe(1_000_000_000);
   // CSS needs the "#".
   expect(board.states[0].color).toBe('#ABCDEF');
   expect(board.states[1].color).toBe('#abcd');
@@ -174,7 +177,7 @@ it.each<[string, string, unknown]>([
   ['30 February as a time', 'createdAt', '2027-02-30T10:00:00.000Z'],
   ['a day as a time', 'createdAt', '2027-02-28'],
   ['a local time', 'updatedAt', '2027-02-28T10:00:00'],
-  ['a huge version', 'version', 1_000_000_001],
+  ['a huge version', 'version', 2 ** 31],
 ])('refuses what a server refuses: %s', (_, field, value) => {
   expect(() => fromFile(edit(rows => (rows.tasks[0][field] = value)))).toThrow(
     `tasks[0].${field}`
