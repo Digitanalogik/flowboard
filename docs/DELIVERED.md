@@ -44,7 +44,7 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-40 | AUD-41, AUD-43, AUD-48 | `651f993` | Full-height drop lanes, accessible names and 24 px targets on every screen. |
 | BL-41 | AUD-41 | `a4d30c3` | Columns scroll inside the viewport from 768 px wide. |
 | BL-42 | AUD-29, AUD-37, AUD-39 | `567037f` | Staging ingress overlay, explicit proxy trust and per-client rate limits. |
-| BL-45 | - | `21cc7f8` | Generated facts and a documentation check (`ws/document-distillation`, `ws/roadmap-sync-refinement`). |
+| BL-45 | - | `21cc7f8` | Generated facts and a documentation check (`ws/document-distillation`, `ws/roadmap-sync-refinement`, `ws/docs-reconciliation-hygiene`). |
 | BL-46 | - | `9d55581` | Item specs in their own files, with write paths checked for overlap (`ws/bookkeeping-rollup`). |
 | BL-47 | AUD-14 | `be7331b` | Entities match the migrated schema exactly. |
 | BL-48 | AUD-29 | `62452e4` | Default-deny auth guard with a trusted-LAN mode. |
