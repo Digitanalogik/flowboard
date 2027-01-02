@@ -1,6 +1,6 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. The scripts for the browser version (`BL-70`) and a private test server (`BL-83`) ran on AWS on 2027-01-02, all but `demo.sh remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
+What we have decided, measured and priced. The scripts for the browser version and a private test server ran on AWS on 2027-01-02, all but `demo.sh remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
 
 ## Commands
 

@@ -53,7 +53,7 @@ Settings live in `.env`, and [`.env.example`](.env.example) explains them. You a
 | `CORS_ORIGINS` | `http://localhost:3000` | The addresses people open in the browser, separated by commas. A host name such as `http://nas.local:3000` works only if it is listed |
 | `AUTH_MODE` | `disabled_trusted_lan` | `enforced` requires sign-in through your OIDC provider |
 | `ENABLE_SWAGGER` | off | `true` serves the API documentation at `/api/docs` |
-| `IMAGE_TAG` | `1.0.7` | Image version. Use a `dev-*` tag for your own builds |
+| `IMAGE_TAG` | `1.0.8` | Image version. Use a `dev-*` tag for your own builds |
 
 To turn sign-in on, set `AUTH_MODE=enforced` and the `OIDC_*` values. Only accounts with a matching role, or with a verified email on your lists, get in. **Images up to 1.0.6 do not check this: everyone the provider lets in can read the whole board**, so with those, restrict the accounts at the provider.
 

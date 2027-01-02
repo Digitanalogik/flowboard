@@ -3,8 +3,17 @@
 ## [Unreleased]
 
 - **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
-- **The browser version on AWS.** `aws/demo/demo.sh publish` puts it online with S3 and CloudFront for nothing a month, and `status` shows which commit is there (`BL-70`).
-- **A private test server on AWS.** `aws/dev-server/server.sh` creates a small server without an open port, turns it on and off, and deletes it. AWS stops it every night (`BL-83`).
+
+## 1.0.8 — 2027-01-02
+
+Interim release on top of `1.0.7`: the browser version, the phone layout and the AWS scripts, with no backend, API or schema change. Flowboard still has **no public-internet clearance**: keep the server version on localhost or a firewalled trusted LAN until Wave 4's launch gate (`BL-42` live ingress evidence plus `BL-27` negative-access verification and the human security sign-off on issue #24) passes.
+
+- **A browser version that needs no server.** Flowboard now also runs alone in the browser as Todoviestin (`npm run build:demo` in `frontend/`): the tasks stay in the visitor's own browser, it starts empty, can be installed on a phone, and exports, imports and resets its board as a JSON file. It speaks Finnish and English; the server version stays Flowboard, in English. `aws/demo/demo.sh publish` puts it online with S3 and CloudFront for nothing a month, and `status` shows which commit is there. The page has been tried in emulated Chromium and on AWS, but not yet on a real phone; Safari deletes a browser's saved tasks after seven days without a visit unless the page is on the home screen, so export the board first. (`BL-70`)
+- **A phone held upright shows one state at a time.** State tabs, one fixed Add button, one list for search hits, and a Move menu on the card instead of dragging. The Move menu is phone-only for now; the decision to keep the layout waits on a week of real-phone use. (`BL-61`, `BL-62`)
+- **A private test server on AWS.** `aws/dev-server/server.sh` creates a small server without an open port, turns it on and off, and deletes it. AWS stops it every night, and it ran on the maintainer's account twice on 2027-01-02. It is for made-up test data only; the week's bill has not been checked against the prices in `docs/AWS.md`. (`BL-83`)
+- **Release mechanics.** Image tags bumped atomically to `1.0.8` in `backend/package.json`, `frontend/package.json` and both lockfiles, `compose.yaml`, the base Deployments, and both Kustomize overlays. Tag `v1.0.7` and its images are untouched; never rebuild an existing tag.
+
+Verification for this release: `make verify` (format check, lint, `openapi:check`, frontend build, backend unit tests, frontend unit tests, Compose config), `make docs-check --strict` and `make check-roadmap`. The PostgreSQL 19 integration suites, Playwright E2E and the container check with a rollback to `1.0.7` are to be run on the candidate before the tag is cut; browser tests use stubbed HTTP with real `@dnd-kit` and CSS. The release snapshot in `docs/FACTS.md` records the exact suite and case counts.
 
 ## 1.0.7 — 2027-01-01
 
