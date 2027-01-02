@@ -15,8 +15,9 @@ usage() {
   cat <<'USAGE'
 Usage: aws/demo/demo.sh <command>
 
-  publish   Build the page from the current commit and put it online. The first
-            time it shows the price and asks, and takes some minutes.
+  publish   Build the page from the current commit and put it online. Asks first if
+            the commit is not on origin/main. The first time it also shows the price
+            and asks, and takes some minutes.
   status    Show the address, what is published and the pricing plan.
   off       Take the page offline. Nothing is deleted.
   on        Bring the page back at the same address.
@@ -103,6 +104,9 @@ publish() {
   commit="$(git -C "$frontend" rev-parse HEAD)"
 
   announce "Publishes the page from commit ${commit:0:7}. Anyone with the address can open it."
+  # Browsers keep real tasks for this page, so unfinished work must not reach it by accident.
+  git -C "$frontend" merge-base --is-ancestor "$commit" origin/main 2>/dev/null ||
+    confirm 'This commit is not on origin/main. Publish it anyway?'
   if ! exists; then
     printf 'This creates a private bucket, a CloudFront page with its firewall, and the Free plan.\n'
     printf 'Price: 0 dollars a month, also if many people open it, and less than a cent for uploads.\n'
