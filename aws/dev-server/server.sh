@@ -158,7 +158,7 @@ on_server() { # <seconds it may take> <command, with any double quote as \">
 }
 
 # shellcheck disable=SC2016 # the server fills these in, not this computer
-readonly version_and_health='if [ -s /opt/flowboard.commit ]; then echo \"Version  $(cat /opt/flowboard.commit)\"; else echo \"No version is ready yet. The log of the first build ends:\"; tail -n 5 /var/log/cloud-init-output.log; fi; echo \"Board    $(curl -sS http://127.0.0.1:3000/api/health/ready 2>&1)\"'
+readonly version_and_health='if [ -s /opt/flowboard.commit ]; then echo \"Version  $(cat /opt/flowboard.commit)\"; echo \"Board    $(curl -sS http://127.0.0.1:3000/api/health/ready 2>&1)\"; else echo \"No version is ready yet. The log of the first build ends:\"; tail -n 5 /var/log/cloud-init-output.log; fi'
 readonly board_answers='timeout 240 sh -c \"until curl -fsS -o /dev/null http://127.0.0.1:3000/api/health/ready; do sleep 3; done\" 2>/dev/null'
 
 # The server fetches the source from GitHub, so the commit has to be there.
@@ -343,7 +343,9 @@ status() {
 
 open_board() {
   local port="${1:-4000}"
-  [[ "$port" =~ ^[0-9]{4,5}$ ]] || die 'Give a port from 1024 to 65535.'
+  if [[ ! "$port" =~ ^[1-9][0-9]{3,4}$ ]] || ((port < 1024 || port > 65535)); then
+    die 'Give a port from 1024 to 65535.'
+  fi
   announce 'Opens a tunnel from this computer to the board.'
   plugin_installed || {
     explain_plugin
