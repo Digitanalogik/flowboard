@@ -47,11 +47,15 @@ test('counts plain cases and each-parameterised literals', () => {
       test('two', () => {});
       it.each(['a', 'b'] as const)('%s', async () => {});
       test.each([[1, 2], [3, 4], [5, 6]])('rows %i', () => {});
+      it.each<[string, (rows: { tasks: unknown[] }) => unknown, string]>([
+        ['missing', rows => { rows.tasks = []; }, 'tasks'],
+        ['empty', rows => { rows.tasks = []; }, 'empty'],
+      ])('generic %s', () => {});
       test.describe('nested suite', () => {});
       test('with a comma, and a paren', () => {});
     });
   `;
-  assert.equal(countTestCases(source), 3 + 2 + 3);
+  assert.equal(countTestCases(source), 3 + 2 + 3 + 2);
 });
 
 test('reports only relative links to missing files and headings', t => {

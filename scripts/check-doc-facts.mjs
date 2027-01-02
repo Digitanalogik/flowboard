@@ -76,17 +76,57 @@ function walk(dir) {
   });
 }
 
-// `it.each([...])` expands to one case per array item, so a source-level
-// count has to read the literal. Verified against Jest and Vitest totals.
+// `it.each([...])` and `it.each<...>([...])` expand to one case per array
+// item, so a source-level count has to read the literal. Verified against
+// Jest and Vitest totals.
 export function countTestCases(text) {
   let cases = (text.match(/^[ \t]*(?:it|test)\s*\(/gm) ?? []).length;
-  for (const match of text.matchAll(/\b(?:it|test)\.each\s*\(\s*\[/g)) {
-    const open = match.index + match[0].length - 1;
+  for (const match of text.matchAll(/\b(?:it|test)\.each\b/g)) {
+    const open = findEachArrayOpen(text, match.index + match[0].length);
+    if (open === -1) continue;
     const close = findClosingBracket(text, open);
     if (close === -1) continue;
     cases += countArrayItems(text.slice(open + 1, close));
   }
   return cases;
+}
+
+function findEachArrayOpen(text, from) {
+  let index = from;
+  while (index < text.length && /\s/.test(text[index])) index += 1;
+  if (text[index] === '<') {
+    let depth = 0;
+    let quote = null;
+    while (index < text.length) {
+      const char = text[index];
+      if (quote) {
+        if (char === '\\') index += 1;
+        else if (char === quote) quote = null;
+        index += 1;
+        continue;
+      }
+      if (char === '"' || char === "'" || char === '`') {
+        quote = char;
+        index += 1;
+        continue;
+      }
+      if (char === '<') depth += 1;
+      else if (char === '>' && text[index - 1] !== '=') {
+        depth -= 1;
+        if (depth === 0) {
+          index += 1;
+          break;
+        }
+      }
+      index += 1;
+    }
+    if (depth !== 0) return -1;
+    while (index < text.length && /\s/.test(text[index])) index += 1;
+  }
+  if (text[index] !== '(') return -1;
+  index += 1;
+  while (index < text.length && /\s/.test(text[index])) index += 1;
+  return text[index] === '[' ? index : -1;
 }
 
 function findClosingBracket(text, open) {
