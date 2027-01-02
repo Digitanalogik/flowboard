@@ -2,11 +2,20 @@
 
 ## [Unreleased]
 
-- **This version needs a fresh volume.** The migrations are squashed into a single baseline, so do not start it on a volume created by an older release: export the board as JSON first, `docker compose down --volumes`, start again, and import the JSON.
+- **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
+
+## 1.0.9 — 2027-01-02
+
+Ramp-up release on top of `1.0.8`: Finnish and whole-board files, one squashed migration baseline, and four extra audit reviews preserved. Flowboard still has **no public-internet clearance**: keep the server version on localhost or a firewalled trusted LAN until Wave 4's launch gate (`BL-42` live ingress evidence plus `BL-27` negative-access verification and the human security sign-off on issue #24) passes. No AWS code changed, so the one-week AWS bill check (2027-01-03 evening–2027-01-10) keeps the `1.0.8` baseline.
+
+- **This version needs a fresh volume.** The migrations are squashed into a single baseline, so do not start it on a volume created by an older release: export the board as JSON first, `docker compose down --volumes`, start again, and import the JSON. The previous-release schema rule is suspended until the first official external release, and backups restore into a clean database.
 - **Finnish and English.** The app opens in Finnish in a browser that speaks Finnish or whose clock is in Finland, and a FI/EN switch changes it: in the header on a wide screen, under Manage board on a narrow one. Column names stay as people wrote them (`BL-94`).
 - **The whole board as a file.** Manage board exports every task, person and column to JSON and imports such a file in place of the board. An import replaces everybody's board. With sign-in on, only an admin can do it. The server keeps the ten latest boards that were replaced, and an admin can bring one back under Manage board. A copy goes only when ten newer ones exist, so a task you deleted can stay in one for as long as nobody imports. If somebody changes the board while you confirm, the app asks again. The browser version uses the same files, so a board can move either way. Through the `public-ingress` overlay a file can be at most 256 kB (`BL-94`).
 - **Todoviestin deletes nothing by itself.** It used to take the old example tasks off a board when it opened it. Now they go away with Reset, which deletes every task and keeps the columns and people (`BL-94`).
-- **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
+- **Four extra audit reviews, preserved.** Astra, DeepSeek V4.1 Flash, Opus 5.6 and a Gemini synthesis of `5ef80eb` are kept under `docs/audit/` as input only; no finding has been turned into a spec yet. The migration squash follows the Opus finding on the previous-release schema rule.
+- **Release mechanics.** Image tags bumped atomically to `1.0.9` in `backend/package.json`, `frontend/package.json` and both lockfiles, `compose.yaml`, the base Deployments, and both Kustomize overlays. Tag `v1.0.8` and its images are untouched; never rebuild an existing tag.
+
+Verification for this release: `make verify`, `make docs-check` and `make check-roadmap` on the release candidate; the release snapshot in `docs/FACTS.md` records the exact suite and case counts. PostgreSQL 19 integration, Playwright E2E and the container check are run on the candidate before the tag is cut; browser tests use stubbed HTTP with real `@dnd-kit` and CSS.
 
 ## 1.0.8 — 2027-01-02
 

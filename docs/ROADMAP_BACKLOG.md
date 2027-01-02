@@ -1,10 +1,10 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-02 · rolled up through `5ef80eb` (`main`, after the `v1.0.8` release).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-02 · rolled up through `19352bf` (`main`, PR #92 merged; `v1.0.9` release prep on top).** The original plan was written at baseline `75ca639`.
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The released `1.0.8` adds the browser version and the AWS scripts with no backend change. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The interim `1.0.8` adds the browser version and the AWS scripts with no backend change. The ramp-up `1.0.9` adds Finnish and whole-board files (`BL-94`), re-squashes the migrations (fresh volume required), and preserves four extra 2027-01-02 audits; no AWS code changed. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -32,17 +32,21 @@ Waves 0–2 built the foundation. The next three releases are ordered by what th
 
 The targets come from the maintainer's own board. They are aims, not promises.
 
-### 1.0.8 · Browser version and phone layout (released 2027-01-02)
+### 1.0.9 · Ramp-up: Finnish, board files, one baseline (released 2027-01-02)
 
-Delivered: `BL-70` (Todoviestin via `aws/demo/demo.sh`) and `BL-83` (AWS test server, run twice on 2027-01-02). Maintainer accepted both closures with evidence pending: real-phone trial, cross-device export/import, update persistence, and one-week AWS bill check (2027-01-03 evening–2027-01-10). The release freezes the AWS code under measurement. Phone layout (`BL-61`, `BL-62`) still undecided: seven days of real-phone use decide. No backend, API or schema change. Next: `1.1.0`.
+Delivered: `BL-94` (Finnish/English, whole-board JSON files, replaced boards kept). Migrations re-squashed into one baseline including `board_backups`: fresh volume required, previous-release schema rule suspended until the first external release. Four extra 2027-01-02 audits (Astra, DeepSeek, Opus, Gemini synthesis) preserved under [audit/](audit/) as input only. No AWS change; the bill check (2027-01-03 evening–2027-01-10) keeps the `1.0.8` baseline. Next: `1.1.0`.
+
+### 1.0.8 · Browser version and phone layout (interim, released 2027-01-02)
+
+Delivered: `BL-70`, `BL-83` (run twice 2027-01-02). Evidence pending: real-phone trial, cross-device file move, one-week AWS bill check (2027-01-03 evening–2027-01-10, code frozen). Phone layout (`BL-61`, `BL-62`) undecided: seven days of real-phone use decide. No backend/API/schema change. Next: `1.1.0`.
 
 ### 1.0.7 · Daily use runs smoothly (released 2027-01-01)
 
-Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`, `BL-56`, `BL-57`, `BL-58`, `BL-59`, `BL-60`, `BL-65`, `BL-78`, `BL-79` and `BL-80`. `BL-52` is retired. Gate before the next release: one week of daily use of 1.0.7 itself without a blocking problem. The maintainer's own board has run it since 2 January 2027, and their target for the gate is 16 January. The maintainer picks the next goal; `BL-27` and `BL-28` are not conditions for it, and no remote-hosting work comes first. The releases after it are a plan: `BL-76` tries 1.0.7 with real people and then confirms or changes them.
+Delivered, in [DELIVERED.md](DELIVERED.md): `BL-19`, `BL-55`–`BL-60`, `BL-65`, `BL-78`–`BL-80`. `BL-52` retired. Gate: one week of daily use without a blocker (own board since 2 Jan, target 16 Jan). `BL-27`/`BL-28` are not conditions; `BL-76` tries it with real people.
 
 ### 1.1.0 · Phone held upright
 
-**Responsive strategy, decided by the maintainer in the phone workshop on 2027-01-01:** dragging moves a card on a computer and a tablet; on a phone held upright a Move button on the card does, and there is no dragging. That phone shows one state at a time with a tab for each, one fixed Add button and, during a search, one list with the hits of every state. This layout was built first, after the maintainer tried 1.0.7 on a phone on 2027-01-02. The Move button on other screens, the read view and one-step archiving come next. `BL-76` checks these choices on real phones.
+**Responsive strategy (phone workshop, 2027-01-01):** dragging on computer/tablet; on a phone held upright a Move button does, no dragging. One state at a time with tabs, one fixed Add button, one search-hit list. Built after trying 1.0.7 on a phone 2027-01-02. Move on other screens, read view and one-step archiving come next; `BL-76` checks on real phones.
 
 | ID    | Priority / size | Stream | After                                       | Evidence | Outcome |
 | ----- | --------------- | ------ | ------------------------------------------- | -------- | ------- |
@@ -88,11 +92,9 @@ Use [BL-28](backlog/BL-28.md) to file one small trial at a time. Compare with th
 
 ## Trusted-LAN release evidence
 
-Follow [Release a new version](../KUBERNETES.md#release-a-new-version). For 1.0.7 include the UI changes and the upgrade notes for account admission, browser requests and database timeouts. Record the candidate SHA and image identifiers, fresh install, tests and rollback to the actual previous images on the same disposable database. Keep rollback isolated because older images lack the current access policy. Do not rebuild an old tag. Link independent review of the final change and the maintainer's decisions on sign-in and CORS. Green CI on main alone does not establish these facts.
+Follow [Release a new version](../KUBERNETES.md#release-a-new-version). Record candidate SHA and image IDs, fresh install, tests and rollback to the previous images on a disposable database. Do not rebuild an old tag. Green CI on main alone does not establish these facts.
 
-For 1.0.7 the [approval on PR #84](https://github.com/Digitanalogik/flowboard/pull/84#issuecomment-8290026703) records the clean start, the tests and a rollback to 1.0.6 and back. It names no image identifiers and did not cover a live cluster, a real sign-in provider or real phones.
-
-Use `BL-76` for field feedback. Confirm a week of daily use without a blocker before the next release. Neither staging, AWS, nor the idea list blocks this LAN release.
+For 1.0.7, [PR #84 approval](https://github.com/Digitanalogik/flowboard/pull/84#issuecomment-8290026703) records clean start, tests and rollback to 1.0.6; no image IDs, live cluster, real provider or phones. `BL-76` collects field feedback.
 
 ### Audit follow-up · 2027-01-01
 
@@ -106,6 +108,10 @@ Use `BL-76` for field feedback. Confirm a week of daily use without a blocker be
 | K A4/B, D A4–5/B2 · environments | [Choose the target](backlog/BL-77.md) before building. Private AWS testing uses disposable data. Neither a reboot nor a different identity provider proves launch readiness. |
 | K C, D C1–2 · scale and tenancy | [Measure the serving process](backlog/BL-21.md). Replace full-list counts before pagination. Keep drag rollback. Require a real machine client for `BL-43` and a second team for [isolation](backlog/BL-44.md). Labels group work without changing access. |
 | K A5/E, D A6/E · process | Keep independent review and reservations. Compare active branches to the register at handoff. Record the exact tested image in the release PR. Keep `BL-52` retired. File individual [experiments](backlog/BL-28.md) only for observed friction. Mine, quick add, undo and history are suggestions, not commitments. |
+
+### Audit follow-up · 2027-01-02
+
+Four extra reviews of `5ef80eb` are preserved in [audit/](audit/) — [Astra](audit/audit-astra-2027-01-02.md), [DeepSeek](audit/audit-deepseek-2027-01-02.md), [Opus](audit/audit-opus-2027-01-02.md), [Gemini synthesis](audit/audit-summary-gemini-2027-01-02.md) — as input only. Findings are not yet dispositioned; the maintainer decides. The `1.0.9` squash already follows the Opus finding on the schema rule.
 
 ## Durable tracks & parallel execution waves
 

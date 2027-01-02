@@ -35,7 +35,7 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-30 | AUD-25, AUD-35 | `8563506` | Invalid or null input returns `400` and changes nothing. Archived tasks cannot be edited. |
 | BL-31 | AUD-26, AUD-40 | `d06ace8` | Keyboard drag starts at once and keeps focus across columns. |
 | BL-32 | AUD-27 | `2397508` | Dependency refresh with no known runtime vulnerabilities. |
-| BL-33 | AUD-28, AUD-38 | `7db1c66` | One baseline migration. Legacy upgrades are not supported. |
+| BL-33 | AUD-28, AUD-38 | `7db1c66` | One baseline migration, re-squashed after BL-94 added `board_backups` (`ws/squash-baseline`). Legacy upgrades are not supported. |
 | BL-35 | AUD-16, AUD-21, AUD-29, AUD-45, AUD-46, AUD-47 | `f047d08` | Lint and format cover the whole repository, and browser tests use their own port. |
 | BL-36 | AUD-30, AUD-31 | `e5bef65` | The task form sends only changed fields and recovers from edit conflicts without losing the draft. |
 | BL-37 | AUD-08 | `e038202` | Integration tests for every resource route. |
@@ -44,7 +44,7 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-40 | AUD-41, AUD-43, AUD-48 | `651f993` | Full-height drop lanes, accessible names and 24 px targets on every screen. |
 | BL-41 | AUD-41 | `a4d30c3` | Columns scroll inside the viewport from 768 px wide. |
 | BL-42 | AUD-29, AUD-37, AUD-39 | `567037f` | Staging ingress overlay, explicit proxy trust and per-client rate limits. |
-| BL-45 | - | `21cc7f8` | Generated facts and a documentation check (`ws/document-distillation`, `ws/roadmap-sync-refinement`). |
+| BL-45 | - | `21cc7f8` | Generated facts and a documentation check (`ws/document-distillation`, `ws/roadmap-sync-refinement`, `ws/docs-reconciliation-hygiene`). |
 | BL-46 | - | `9d55581` | Item specs in their own files, with write paths checked for overlap (`ws/bookkeeping-rollup`). |
 | BL-47 | AUD-14 | `be7331b` | Entities match the migrated schema exactly. |
 | BL-48 | AUD-29 | `62452e4` | Default-deny auth guard with a trusted-LAN mode. |
