@@ -4,11 +4,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, MemoryRouter } from 'react-router-dom';
+import { savedLanguage, speak } from '../i18n/language';
 import '../styles.css';
 import './demo.css';
 import './theme.css';
 import { Todoviestin } from './Todoviestin';
-import { savedLanguage, speak } from './language';
 import { answerInBrowser } from './server';
 
 speak(savedLanguage());

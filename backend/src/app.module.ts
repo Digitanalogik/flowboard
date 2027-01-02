@@ -4,6 +4,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { AssigneesModule } from './assignees/assignees.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
+import { BoardModule } from './board/board.module';
 import {
   DatabaseExceptionFilter,
   DatabaseUnavailableExceptionFilter,
@@ -26,6 +27,7 @@ import { TasksModule } from './tasks/tasks.module';
     StatesModule,
     AssigneesModule,
     TasksModule,
+    BoardModule,
   ],
   controllers: [HealthController],
   providers: [

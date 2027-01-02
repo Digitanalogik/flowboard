@@ -43,6 +43,8 @@ Compose publishes the frontend on every interface unless `FRONTEND_PORT` include
 | Tasks, columns, assignees | `backend/src/tasks/`, `backend/src/states/`, `backend/src/assignees/` |
 | Row locks and database errors | `backend/src/common.ts` |
 | Request IDs, logs, rate limits | `backend/src/common/` |
+| Export and import of the whole board | `backend/src/board/`, `frontend/src/boardFile.ts`, `frontend/src/components/ManageBoard.tsx` |
+| Texts in Finnish and English | `frontend/src/i18n/` |
 | Sign-in and the auth guard | `backend/src/auth/` |
 | Entities, data source, migrations | `backend/src/database/` |
 | Response shapes | `backend/src/responses.dto.ts`, `frontend/src/types.ts` |
@@ -101,7 +103,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 **Input**
 
 - Unknown fields are rejected. `null` clears `assigneeId` and `dueDate`, and is refused for required columns.
-- Bodies over 256 kB are refused by both Nginx and NestJS. Keep the two limits equal.
+- Bodies over 256 kB are refused by both Nginx and NestJS. Only the board import takes 10 MB, with sign-in on only from an admin session, because the body is read before the guards run. Keep the limits equal. The `public-ingress` overlay stops everything at 256 kB.
 - A workspace holds at most 50 columns and 1,000 active tasks per column. Going over gives `409`.
 
 **Tasks**
@@ -115,6 +117,8 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 - `DELETE /api/states/:id` takes `moveTasksToStateId` in the body or the query, because some proxies drop `DELETE` bodies. Active tasks without a destination give `409`. An invalid destination, or two that disagree, gives `400`.
 - If only archived tasks remain and no destination is given, they move to the first remaining column.
+
+**The whole board.** `GET /api/board/export` reads everything, also the archive, from one moment. `POST /api/board/import` replaces everything in one transaction, for an `admin` only. Ids and times come from the file, and positions are numbered again. A task that was already there gets a higher `version`, so an open form gets a conflict.
 
 **Limits, health and logs**
 
@@ -165,6 +169,10 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 **Task form.** It sends only the fields the user changed; after a `409` the draft stays and the user picks their version or the latest. Fields are 16 px up to 640 px wide and 14 px above; a task opened on a coarse pointer leaves the title unfocused.
 
 **Managers.** A deletion warning first refreshes both task lists. Until they arrive it says it is checking, and a failed load is never shown as zero tasks. An edited row keeps its draft while polling updates the other rows.
+
+**Languages.** Every text goes through `t`, and the build stops at one that `fi.ts` lacks. `tServer` translates the backend's English answers, except field errors. Column names are shared data and stay as they are.
+
+**Manage board.** Before an import the app saves the current board to a file. Without an answer from the server it asks the person to check the board, because the import may be saved.
 
 **Dialogs.** `Modal` and `ConfirmDialog` share one stack, and only the topmost reacts to Escape and Tab. Closing returns focus to the trigger, or to a fallback region if the trigger is gone.
 

@@ -24,23 +24,6 @@
   min-height: 32px;
   padding: 4px 12px;
 }
-.manage-board > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-.manage-board > div:last-of-type {
-  border: 0;
-}
-.manage-board p {
-  margin: 0;
-}
-.manage-board .button {
-  min-height: 44px;
-}
 
 /* The bar takes its height from the app, so the page does not get longer. */
 .app-shell {

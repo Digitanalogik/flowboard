@@ -1,7 +1,8 @@
-import { t } from './i18n';
+import { t, tServer } from './i18n';
 import type {
   Assignee,
   AssigneeInput,
+  BoardFile,
   DeleteStateInput,
   MoveTaskInput,
   ReorderStatesInput,
@@ -27,6 +28,8 @@ export class ApiError extends Error {
 export const UNAUTHORIZED_EVENT = 'flowboard:unauthorized';
 const CSRF_COOKIE_NAME = 'fb_csrf';
 const CSRF_HEADER = 'X-CSRF-Token';
+/** A broken file can have a fault on every row. */
+const MAX_REASONS = 5;
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function readCookie(name: string): string | undefined {
@@ -77,15 +80,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       currentTask?: Task;
     };
     const detail = Array.isArray(body.message)
-      ? body.message.join(', ')
+      ? body.message.slice(0, MAX_REASONS).join(', ')
       : body.message;
     // The guard answers a missing role with a bare "Forbidden". Any other text,
     // such as an address that is not set up, says what has to change.
     const message =
       response.status === 403 && (detail ?? 'Forbidden') === 'Forbidden'
         ? t('You do not have permission to perform that action.')
-        : (detail ??
-          t('Request failed ({status})', { status: response.status }));
+        : detail === undefined
+          ? t('Request failed ({status})', { status: response.status })
+          : tServer(detail);
     throw new ApiError(message, response.status, body.currentTask);
   }
   if (response.status === 204) return undefined as T;
@@ -155,6 +159,13 @@ export const api = {
     request<Task>(`/tasks/${id}/restore`, { method: 'POST' }),
   deleteTask: (id: string) =>
     request<void>(`/tasks/${id}`, { method: 'DELETE' }),
+
+  exportBoard: () => request<BoardFile>('/board/export'),
+  importBoard: (file: BoardFile) =>
+    request<void>('/board/import', {
+      method: 'POST',
+      body: JSON.stringify(file),
+    }),
 
   session: () => request<SessionInfo>('/auth/session'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),

@@ -65,3 +65,4 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-79 | - | `ws/bl79-request-origin` | Other websites can no longer read or change the board through a visitor's browser: a known host name, a known origin for writes, and JSON bodies only. |
 | BL-80 | - | `ws/bl80-api-query` | Bounded database waits (`503` + `Retry-After` on a timeout), a readiness probe with its own connection, and `400` for a NUL character. |
 | BL-83 | - | `18192a2` | Private AWS test server (`aws/dev-server`) built and run twice on 2027-01-02: no open port, off unless started, nightly stop; one-week bill check from 2027-01-03 evening. |
+| BL-94 | - | `ws/bl94-language-and-board-file` | The server version speaks Finnish and English, and exports and imports the whole board as one JSON file. |

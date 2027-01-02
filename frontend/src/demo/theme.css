@@ -99,49 +99,6 @@ textarea,
   }
 }
 
-/* Language. The header of a phone has no room, so Manage has the switch there. */
-.language-switch {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.language-switch button {
-  min-width: 34px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-.language-switch button:hover {
-  color: var(--text);
-}
-.language-switch button[aria-pressed='true'] {
-  background: var(--tint);
-  box-shadow: inset 0 0 0 1px var(--tint-border);
-  color: var(--primary);
-}
-@media (max-width: 820px) {
-  .app-header .language-switch {
-    display: none;
-  }
-  .language-row .language-switch button {
-    flex: 1;
-    min-height: 40px;
-    font-size: 14px;
-  }
-}
-@media (min-width: 821px) {
-  .manage-board .language-row {
-    display: none;
-  }
-}
-
 /* Columns, where they stand side by side. A phone held upright has none. */
 @media (min-width: 641px), (min-width: 501px) and (orientation: landscape) {
   .kanban-column {

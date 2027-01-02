@@ -1,21 +1,40 @@
-import { t } from '../i18n';
-import type { Assignee, WorkflowState } from '../types';
-import { byPosition, column, renumber } from './columns';
-import { MAX_ACTIVE_TASKS_PER_COLUMN, MAX_WORKFLOW_STATES } from './server';
-import type { DemoData, StoredTask } from './storage';
+import { t } from './i18n';
+import type { Assignee, BoardFile, BoardTask, WorkflowState } from './types';
 
-/** What Export writes. The rows are the saved ones, so nothing gets lost. */
-export interface BoardFile {
-  format: 'flowboard';
-  version: 1;
-  exportedAt: string;
-  states: WorkflowState[];
-  assignees: Assignee[];
-  tasks: StoredTask[];
+/** The backend has the same limits, in `states.dto.ts` and `tasks.service.ts`. */
+export const MAX_WORKFLOW_STATES = 50;
+export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
+
+/** What a file keeps of a board. */
+export type BoardRows = Pick<BoardFile, 'states' | 'assignees' | 'tasks'>;
+
+export function byPosition(
+  a: { position: number },
+  b: { position: number }
+): number {
+  return a.position - b.position;
 }
 
+export function renumber(rows: { position: number }[]): void {
+  rows.forEach((row, index) => {
+    row.position = index;
+  });
+}
+
+/** The tasks of one column on the board, in order. */
+export function column(
+  { tasks }: Pick<BoardRows, 'tasks'>,
+  stateId: string
+): BoardTask[] {
+  return tasks
+    .filter(task => task.archivedAt === null && task.stateId === stateId)
+    .sort(byPosition);
+}
+
+/** The rows are the saved ones, so nothing gets lost. */
 export function toFile(
-  { states, assignees, tasks }: DemoData,
+  { states, assignees, tasks }: BoardRows,
+  product: string,
   now = new Date()
 ): { name: string; text: string } {
   const file: BoardFile = {
@@ -29,7 +48,7 @@ export function toFile(
   const pad = (value: number) => String(value).padStart(2, '0');
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return {
-    name: `todoviestin-${day}.json`,
+    name: `${product}-${day}.json`,
     text: `${JSON.stringify(file, null, 2)}\n`,
   };
 }
@@ -91,7 +110,7 @@ const TASK = {
   archivedAt: orNull(isMoment),
   createdAt: isMoment,
   updatedAt: isMoment,
-} satisfies Record<keyof StoredTask, Check>;
+} satisfies Record<keyof BoardTask, Check>;
 
 function readRows<Row extends { id: string }>(
   file: Record<string, unknown>,
@@ -140,10 +159,12 @@ export function fromFile(text: string): BoardFile {
   const board: BoardFile = {
     format: 'flowboard',
     version: 1,
-    exportedAt: isMoment(file.exportedAt) ? (file.exportedAt as string) : '',
+    exportedAt: isMoment(file.exportedAt)
+      ? (file.exportedAt as string)
+      : new Date().toISOString(),
     states: readRows<WorkflowState>(file, 'states', STATE),
     assignees: readRows<Assignee>(file, 'assignees', ASSIGNEE),
-    tasks: readRows<StoredTask>(file, 'tasks', TASK),
+    tasks: readRows<BoardTask>(file, 'tasks', TASK),
   };
 
   const { states, assignees, tasks } = board;
@@ -172,7 +193,7 @@ export function fromFile(text: string): BoardFile {
   });
   renumber(states.sort(byPosition));
   for (const state of states) {
-    const active = column({ version: 1, states, assignees, tasks }, state.id);
+    const active = column(board, state.id);
     if (active.length > MAX_ACTIVE_TASKS_PER_COLUMN)
       throw new Error(
         t('"{state}" has more than {max} tasks.', {

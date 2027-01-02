@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Assignee, Task, WorkflowState } from '../types';
+import type { Assignee, Task, WorkflowState } from './types';
 import { fromFile, toFile } from './boardFile';
-import { answer } from './server';
-import { load } from './storage';
+import { answer } from './demo/server';
+import { load } from './demo/storage';
 
 async function call<Body>(
   method: string,
@@ -37,7 +37,11 @@ beforeEach(async () => {
 });
 
 it('reads back exactly what it wrote', () => {
-  const { name, text } = toFile(load(), new Date(2027, 0, 2, 2, 40));
+  const { name, text } = toFile(
+    load(),
+    'todoviestin',
+    new Date(2027, 0, 2, 2, 40)
+  );
   expect(name).toBe('todoviestin-2027-01-02.json');
   const { states, assignees, tasks } = load();
   expect(tasks).toHaveLength(3);
@@ -46,7 +50,10 @@ it('reads back exactly what it wrote', () => {
 
 /** The exported board with one change, as text. */
 function changed(change: (file: Record<string, never>) => void): string {
-  const file = JSON.parse(toFile(load()).text) as Record<string, never>;
+  const file = JSON.parse(toFile(load(), 'flowboard').text) as Record<
+    string,
+    never
+  >;
   change(file);
   return JSON.stringify(file);
 }

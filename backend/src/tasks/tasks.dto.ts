@@ -21,7 +21,7 @@ import { Task, TaskPriority } from '../database/entities';
 import { ErrorResponseDto, ResourceDto } from '../responses.dto';
 import { WorkflowStateResponseDto } from '../states/states.dto';
 
-const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 function isCalendarDate(value: string): boolean {
   const [y, m, d] = value.split('-').map(Number);
@@ -38,7 +38,7 @@ function isCalendarDate(value: string): boolean {
 }
 
 @ValidatorConstraint({ name: 'isCalendarDate', async: false })
-class IsCalendarDateConstraint implements ValidatorConstraintInterface {
+export class IsCalendarDateConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return typeof value === 'string' && isCalendarDate(value);
   }

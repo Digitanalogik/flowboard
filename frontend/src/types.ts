@@ -35,6 +35,19 @@ export interface Task {
   updatedAt: string;
 }
 
+/** A task as a file or a database row has it: ids only. */
+export type BoardTask = Omit<Task, 'state' | 'assignee'>;
+
+/** A whole board in one file, for the server and for the browser version. */
+export interface BoardFile {
+  format: 'flowboard';
+  version: 1;
+  exportedAt: string;
+  states: WorkflowState[];
+  assignees: Assignee[];
+  tasks: BoardTask[];
+}
+
 export interface StateInput {
   name: string;
   color: string;

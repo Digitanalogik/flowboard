@@ -1,10 +1,10 @@
 import { t } from '../i18n';
-import type { Assignee, Task, WorkflowState } from '../types';
+import type { Assignee, BoardTask, WorkflowState } from '../types';
 import { FIRST_COLUMNS, inThisLanguage } from './columns';
 import { inNewLook, withoutExamples } from './oldBoards';
 
 /** A task as it is saved: ids only, like a database row. */
-export type StoredTask = Omit<Task, 'state' | 'assignee'>;
+export type StoredTask = BoardTask;
 
 export interface DemoData {
   version: 1;

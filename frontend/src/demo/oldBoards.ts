@@ -1,4 +1,5 @@
-import { column, inThisLanguage, renumber } from './columns';
+import { column, renumber } from '../boardFile';
+import { inThisLanguage } from './columns';
 import type { DemoData } from './storage';
 
 // The first version of this page, on 2027-01-02, started with these tasks and

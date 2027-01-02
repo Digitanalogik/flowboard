@@ -269,14 +269,22 @@ export const fi = {
   Testing: 'Testaus',
   Done: 'Valmis',
 
-  // `src/demo`: the bar and the Manage dialog
+  // `src/demo`: the bar
   'Your tasks stay in this browser.': 'Tehtäväsi pysyvät tässä selaimessa.',
   'This browser does not keep your tasks.':
     'Tämä selain ei säilytä tehtäviäsi.',
   Install: 'Asenna',
+
+  // Manage board
   Manage: 'Hallinta',
   'Manage board': 'Taulun hallinta',
   Language: 'Kieli',
+  'This changes the board for everybody. The current one is first saved as a file on this device.':
+    'Taulu vaihtuu kaikilta käyttäjiltä. Nykyinen taulu tallentuu ensin tiedostona tälle laitteelle.',
+  'The export failed.': 'Vienti epäonnistui.',
+  'Board imported.': 'Taulu tuotu.',
+  'The server did not confirm the import. Check the board before you try again.':
+    'Palvelin ei vahvistanut tuontia. Tarkista taulu, ennen kuin yrität uudelleen.',
   'Every task, person and column in one file.':
     'Kaikki tehtävät, tekijät ja sarakkeet yhdessä tiedostossa.',
   'Export JSON': 'Vie JSON',
@@ -307,7 +315,7 @@ export const fi = {
   Replace: 'Korvaa',
   'Keep this board': 'Pidä tämä taulu',
 
-  // `src/demo`: a file that cannot be imported
+  // A file that cannot be imported
   'Nothing was imported.': 'Mitään ei tuotu.',
   'The file is too large.': 'Tiedosto on liian suuri.',
   'This browser has no room for the board.':
@@ -328,7 +336,7 @@ export const fi = {
   '"{state}" has more than {max} tasks.':
     'Sarakkeessa ”{state}” on yli {max} tehtävää.',
 
-  // `src/demo`: a change that the board refuses
+  // A change that the board refuses, here or on the server
   'The title must have 1 to {max} characters':
     'Otsikossa pitää olla 1–{max} merkkiä',
   'The name must have 1 to {max} characters':

@@ -6,7 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { toFile } from './boardFile';
+import { toFile } from '../boardFile';
 import { ManageBoard } from './ManageBoard';
 import { load, save, type StoredTask } from './storage';
 
@@ -81,7 +81,7 @@ it('has nothing to reset on an empty board', () => {
 
 it('replaces the board with the one in a file, after a yes', async () => {
   addTask('From the file');
-  const { text } = toFile(load());
+  const { text } = toFile(load(), 'todoviestin');
   localStorage.clear();
   addTask('Here now');
   show();
@@ -114,7 +114,7 @@ it('says why a file was not imported, and changes nothing', async () => {
 
 it('keeps the old board when the browser has no room for the new one', async () => {
   addTask('From the file');
-  const { text } = toFile(load());
+  const { text } = toFile(load(), 'todoviestin');
   show();
   pick(text);
   await screen.findByText('Replace this board?');

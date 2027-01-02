@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import type { Language } from './language';
+import type { Language } from '../i18n/language';
 
 const LANGUAGES: [code: Language, name: string][] = [
   ['fi', 'Suomi'],

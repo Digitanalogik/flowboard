@@ -1,3 +1,10 @@
+import {
+  byPosition,
+  column,
+  MAX_ACTIVE_TASKS_PER_COLUMN,
+  MAX_WORKFLOW_STATES,
+  renumber,
+} from '../boardFile';
 import { locale, t } from '../i18n';
 import type {
   Assignee,
@@ -13,7 +20,6 @@ import type {
   UpdateTaskInput,
   WorkflowState,
 } from '../types';
-import { byPosition, column, renumber } from './columns';
 import { load, newId, save, type DemoData, type StoredTask } from './storage';
 
 /**
@@ -22,9 +28,6 @@ import { load, newId, save, type DemoData, type StoredTask } from './storage';
  * `assignees.service.ts`. Change them here too, or the demo shows a board that
  * the real one does not have.
  */
-
-export const MAX_WORKFLOW_STATES = 50;
-export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
 
 class Refusal extends Error {
   constructor(
