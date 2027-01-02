@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type {
   Assignee,
   AssigneeInput,
@@ -27,7 +28,6 @@ export const UNAUTHORIZED_EVENT = 'flowboard:unauthorized';
 const CSRF_COOKIE_NAME = 'fb_csrf';
 const CSRF_HEADER = 'X-CSRF-Token';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const FORBIDDEN_MESSAGE = 'You do not have permission to perform that action.';
 
 function readCookie(name: string): string | undefined {
   if (typeof document === 'undefined') return undefined;
@@ -83,8 +83,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // such as an address that is not set up, says what has to change.
     const message =
       response.status === 403 && (detail ?? 'Forbidden') === 'Forbidden'
-        ? FORBIDDEN_MESSAGE
-        : (detail ?? `Request failed (${response.status})`);
+        ? t('You do not have permission to perform that action.')
+        : (detail ??
+          t('Request failed ({status})', { status: response.status }));
     throw new ApiError(message, response.status, body.currentTask);
   }
   if (response.status === 204) return undefined as T;

@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { t } from '../i18n';
 import { ManageBoard } from './ManageBoard';
 import { tasksAreKept } from './storage';
 import { useInstallOffer } from './useInstallOffer';
 
-export function DemoBar() {
+export function DemoBar({ languageSwitch }: { languageSwitch: ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const install = useInstallOffer();
@@ -15,12 +16,12 @@ export function DemoBar() {
       <footer className="demo-bar">
         <p>
           {tasksAreKept
-            ? 'Your tasks stay in this browser.'
-            : 'This browser does not keep your tasks.'}
+            ? t('Your tasks stay in this browser.')
+            : t('This browser does not keep your tasks.')}
         </p>
         {install && (
           <button type="button" className="button" onClick={install}>
-            Install
+            {t('Install')}
           </button>
         )}
         <button
@@ -28,11 +29,12 @@ export function DemoBar() {
           className="button ghost"
           onClick={() => setManaging(true)}
         >
-          Manage
+          {t('Manage')}
         </button>
       </footer>
       {managing && (
         <ManageBoard
+          languageSwitch={languageSwitch}
           onClose={() => setManaging(false)}
           onReplaced={() => {
             setManaging(false);

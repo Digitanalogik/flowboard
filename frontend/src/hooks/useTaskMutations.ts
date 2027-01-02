@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { t } from '../i18n';
 import { api, ApiError } from '../api';
 import type {
   Assignee,
@@ -31,7 +32,7 @@ export function useTaskMutations({
     onSuccess: async () => {
       await refreshTasks();
       onEditorSuccess();
-      notify('Task created.');
+      notify(t('Task created.'));
     },
   });
   const update = useMutation({
@@ -40,7 +41,7 @@ export function useTaskMutations({
     onSuccess: async () => {
       await refreshTasks();
       onEditorSuccess();
-      notify('Task updated.');
+      notify(t('Task updated.'));
     },
   });
   const archive = useMutation({
@@ -48,7 +49,7 @@ export function useTaskMutations({
     onSuccess: async () => {
       await refreshTasks();
       onEditorSuccess();
-      notify('Task moved to Archive.');
+      notify(t('Task moved to Archive.'));
     },
   });
   const remove = useMutation({
@@ -56,7 +57,7 @@ export function useTaskMutations({
     onSuccess: async () => {
       await refreshTasks();
       onEditorSuccess();
-      notify('Task permanently deleted.');
+      notify(t('Task permanently deleted.'));
     },
   });
   const assign = useMutation({
@@ -76,7 +77,7 @@ export function useTaskMutations({
     },
     onSuccess: refreshTasks,
     onError: e =>
-      notify(e instanceof Error ? e.message : 'Assignment failed', true),
+      notify(e instanceof Error ? e.message : t('Assignment failed'), true),
     onSettled: (_data, _error, variables) => {
       setPendingAssignIds(current => {
         if (!current.has(variables.task.id)) return current;
@@ -96,7 +97,7 @@ export function useTaskMutations({
       }),
     onSuccess: async (_saved, { state }) => {
       await refreshTasks();
-      notify(`Moved to ${state.name}.`);
+      notify(t('Moved to {state}.', { state: state.name }));
     },
     onError: reportMoveError,
   });
@@ -111,7 +112,7 @@ export function useTaskMutations({
     if (error instanceof ApiError && error.currentTask)
       handleConflictDetected(error.currentTask);
     else void refreshTasks();
-    notify(error instanceof Error ? error.message : 'Move failed', true);
+    notify(error instanceof Error ? error.message : t('Move failed'), true);
   }
 
   async function createTask(input: TaskInput) {

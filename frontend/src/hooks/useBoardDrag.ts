@@ -12,6 +12,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { t } from '../i18n';
 import { api } from '../api';
 import {
   projectTasks,
@@ -97,6 +98,7 @@ export function useBoardDrag({
   const pointerY = useRef<number | null>(null);
   const moveLocked = useRef(false);
   const announcement = useRef('');
+  const canceled = useRef(false);
   const boardRef = useRef<HTMLElement>(null);
   const keyboardFocusRestoreId = useRef<string | null>(null);
   const [focusAfterRollback, setFocusAfterRollback] = useState<{
@@ -107,9 +109,15 @@ export function useBoardDrag({
   const setTarget = useCallback(
     (target: DropTarget | null) => {
       targetRef.current = target;
+      canceled.current = false;
       announcement.current = target
-        ? `${states.find(state => state.id === target.stateId)?.name ?? 'Column'}, position ${target.targetIndex + 1}.`
-        : 'Outside a drop target. Release to cancel.';
+        ? t('{state}, position {index}.', {
+            state:
+              states.find(state => state.id === target.stateId)?.name ??
+              t('Column'),
+            index: target.targetIndex + 1,
+          })
+        : t('Outside a drop target. Release to cancel.');
       setDropTarget(current =>
         current?.stateId === target?.stateId &&
         current?.targetIndex === target?.targetIndex
@@ -193,7 +201,9 @@ export function useBoardDrag({
       const moving = previous.find(task => task.id === id);
       const destinationState = states.find(state => state.id === stateId);
       if (!moving || !destinationState)
-        throw new Error('The board changed. Please try moving the task again.');
+        throw new Error(
+          t('The board changed. Please try moving the task again.')
+        );
       client.setQueryData<Task[]>(
         ['tasks', false],
         projectTasks(previous, id, { stateId, targetIndex }, destinationState)
@@ -233,7 +243,7 @@ export function useBoardDrag({
           ])
         );
       setSettlingDrop(null);
-      notify(error instanceof Error ? error.message : 'Move failed', true);
+      notify(error instanceof Error ? error.message : t('Move failed'), true);
     },
     onSettled: async () => {
       try {
@@ -372,15 +382,19 @@ export function useBoardDrag({
       filtered ||
       !states.some(state => state.id === target.stateId)
     ) {
-      announcement.current = 'Move canceled. The task was not moved.';
+      canceled.current = true;
+      announcement.current = t('Move canceled. The task was not moved.');
       clearDrag();
       return;
     }
     if (!sameTaskOrder(currentSession.tasks, tasks)) {
-      announcement.current = 'The board changed. Move canceled.';
+      canceled.current = true;
+      announcement.current = t('The board changed. Move canceled.');
       clearDrag();
       notify(
-        'The board changed while dragging. Please try moving the task again.',
+        t(
+          'The board changed while dragging. Please try moving the task again.'
+        ),
         true
       );
       return;
@@ -412,20 +426,22 @@ export function useBoardDrag({
     measuring: { droppable: { strategy: MeasuringStrategy.Always } },
     accessibility: {
       screenReaderInstructions: {
-        draggable:
-          'Press Space or Enter to pick up a task. Use Up and Down to reorder, Left and Right to change column. Press Space or Enter to drop, or Escape to cancel.',
+        draggable: t(
+          'Press Space or Enter to pick up a task. Use Up and Down to reorder, Left and Right to change column. Press Space or Enter to drop, or Escape to cancel.'
+        ),
       },
       announcements: {
         onDragStart: ({ active }) =>
-          `Picked up ${active.data.current?.task.title ?? 'task'}.`,
+          t('Picked up {title}.', {
+            title: active.data.current?.task.title ?? t('task'),
+          }),
         onDragMove: () => announcement.current,
         onDragOver: () => announcement.current,
         onDragEnd: ({ over }) =>
-          over ||
-          (announcement.current && !announcement.current.includes('canceled'))
-            ? `Drag ended. ${announcement.current}`
-            : 'Move canceled. The task was not moved.',
-        onDragCancel: () => 'Move canceled. The task was not moved.',
+          over || (announcement.current && !canceled.current)
+            ? `${t('Drag ended.')} ${announcement.current}`
+            : t('Move canceled. The task was not moved.'),
+        onDragCancel: () => t('Move canceled. The task was not moved.'),
       },
     },
     onDragStart: dragStart,

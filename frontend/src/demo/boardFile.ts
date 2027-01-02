@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Assignee, WorkflowState } from '../types';
 import { byPosition, column, renumber } from './columns';
 import { MAX_ACTIVE_TASKS_PER_COLUMN, MAX_WORKFLOW_STATES } from './server';
@@ -98,7 +99,8 @@ function readRows<Row extends { id: string }>(
   fields: Record<string, Check>
 ): Row[] {
   const values = file[list];
-  if (!Array.isArray(values)) throw new Error(`The list "${list}" is missing.`);
+  if (!Array.isArray(values))
+    throw new Error(t('The list "{list}" is missing.', { list }));
   const ids = new Set<unknown>();
   return values.map((value: Record<string, unknown> | null, index) => {
     // Only the known fields are taken from the file.
@@ -107,10 +109,15 @@ function readRows<Row extends { id: string }>(
       row[field] = value?.[field];
       if (!isValid(row[field]))
         throw new Error(
-          `${list}[${index}].${field} is missing or has a wrong value.`
+          t('{place} is missing or has a wrong value.', {
+            place: `${list}[${index}].${field}`,
+          })
         );
     }
-    if (ids.has(row.id)) throw new Error(`${list}[${index}].id is not unique.`);
+    if (ids.has(row.id))
+      throw new Error(
+        t('{place} is not unique.', { place: `${list}[${index}].id` })
+      );
     ids.add(row.id);
     return row as unknown as Row;
   });
@@ -122,12 +129,14 @@ export function fromFile(text: string): BoardFile {
   try {
     file = JSON.parse(text) as typeof file;
   } catch {
-    throw new Error('The file is not JSON.');
+    throw new Error(t('The file is not JSON.'));
   }
   if (file?.format !== 'flowboard')
-    throw new Error('The file is not an exported board.');
+    throw new Error(t('The file is not an exported board.'));
   if (file.version !== 1)
-    throw new Error('The file comes from a newer version. Reload this page.');
+    throw new Error(
+      t('The file comes from a newer version. Reload this page.')
+    );
   const board: BoardFile = {
     format: 'flowboard',
     version: 1,
@@ -139,24 +148,37 @@ export function fromFile(text: string): BoardFile {
 
   const { states, assignees, tasks } = board;
   if (states.length < 1 || states.length > MAX_WORKFLOW_STATES)
-    throw new Error(`A board has 1 to ${MAX_WORKFLOW_STATES} columns.`);
+    throw new Error(
+      t('A board has 1 to {max} columns.', { max: MAX_WORKFLOW_STATES })
+    );
   const names = new Set(states.map(state => state.name.toLowerCase()));
   if (names.size < states.length)
-    throw new Error('Two columns have the same name.');
+    throw new Error(t('Two columns have the same name.'));
   const has = (rows: { id: string }[], id: string) =>
     rows.some(row => row.id === id);
   tasks.forEach(({ stateId, assigneeId }, index) => {
     if (!has(states, stateId))
-      throw new Error(`tasks[${index}].stateId is not a column in the file.`);
+      throw new Error(
+        t('{place} is not a column in the file.', {
+          place: `tasks[${index}].stateId`,
+        })
+      );
     if (assigneeId !== null && !has(assignees, assigneeId))
-      throw new Error(`tasks[${index}].assigneeId is nobody in the file.`);
+      throw new Error(
+        t('{place} is nobody in the file.', {
+          place: `tasks[${index}].assigneeId`,
+        })
+      );
   });
   renumber(states.sort(byPosition));
   for (const state of states) {
     const active = column({ version: 1, states, assignees, tasks }, state.id);
     if (active.length > MAX_ACTIVE_TASKS_PER_COLUMN)
       throw new Error(
-        `"${state.name}" has more than ${MAX_ACTIVE_TASKS_PER_COLUMN} tasks.`
+        t('"{state}" has more than {max} tasks.', {
+          state: state.name,
+          max: MAX_ACTIVE_TASKS_PER_COLUMN,
+        })
       );
     renumber(active);
   }

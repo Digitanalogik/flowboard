@@ -28,6 +28,7 @@ import {
   type TaskCounts,
 } from './components/Managers';
 import { ToastProvider, useToasts } from './components/Toast';
+import { t } from './i18n';
 import { ArchivePage } from './pages/Archive';
 import { Board } from './pages/Board';
 import type { SessionInfo, Task } from './types';
@@ -40,9 +41,9 @@ type Theme = 'light' | 'dark';
  */
 const SIGN_IN_MARKER = 'signin';
 const SIGN_IN_TOASTS = new Map([
-  ['cancelled', 'Sign-in was cancelled.'],
-  ['denied', 'That account has no access to this board.'],
-  ['failed', 'Sign-in failed. Please try again.'],
+  ['cancelled', () => t('Sign-in was cancelled.')],
+  ['denied', () => t('That account has no access to this board.')],
+  ['failed', () => t('Sign-in failed. Please try again.')],
 ]);
 
 function signInOutcome(): string | null {
@@ -70,16 +71,19 @@ function SignInScreen() {
       <main className="route-content">
         <section className="empty-state" aria-labelledby="signin-heading">
           <h1 id="signin-heading" className="page-heading">
-            Sign in to Flowboard
+            {t('Sign in to Flowboard')}
           </h1>
           {denied ? (
             <p className="inline-error" role="alert">
-              This account has no access to the board. Ask the person who runs
-              Flowboard to add you, or use another account.
+              {t(
+                'This account has no access to the board. Ask the person who runs Flowboard to add you, or use another account.'
+              )}
             </p>
           ) : (
             <p className="muted">
-              Use your organisation account to view and edit the shared board.
+              {t(
+                'Use your organisation account to view and edit the shared board.'
+              )}
             </p>
           )}
           {/* A provider such as Google would otherwise sign the refused
@@ -89,7 +93,9 @@ function SignInScreen() {
             href={denied ? `${signInUrl}&prompt=select_account` : signInUrl}
           >
             <LogIn size={17} aria-hidden="true" />
-            <span>{denied ? 'Sign in with another account' : 'Sign in'}</span>
+            <span>
+              {denied ? t('Sign in with another account') : t('Sign in')}
+            </span>
           </a>
         </section>
       </main>
@@ -213,14 +219,14 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
   }, [theme]);
 
   // Tells tabs, history entries and the app switcher apart.
+  const page = signedOut
+    ? t('Sign in')
+    : location.pathname === '/archive'
+      ? t('Archive')
+      : t('Board');
   useEffect(() => {
-    const page = signedOut
-      ? 'Sign in'
-      : location.pathname === '/archive'
-        ? 'Archive'
-        : 'Board';
     document.title = `${page} · ${name}`;
-  }, [location.pathname, name, signedOut]);
+  }, [name, page]);
 
   // Explain a failed sign-in once, and take the marker out of the address so
   // that a reload does not repeat it. The router does the removal, because it
@@ -234,7 +240,7 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
     if (outcome === 'denied' && sessionPending) return;
     navigate(addressWithoutMarker(), { replace: true });
     if (outcome === 'denied' && signedOut) return;
-    push('error', message);
+    push('error', message());
   }, [navigate, push, sessionPending, signedOut]);
 
   // 401 from any request (board poll, mutation, refetch) clears cached board
@@ -268,7 +274,10 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
       // server, so keep the UI signed in and report it.
       const alreadyGone = error instanceof ApiError && error.status === 401;
       if (!alreadyGone) {
-        push('error', 'Sign out failed. Check your connection and try again.');
+        push(
+          'error',
+          t('Sign out failed. Check your connection and try again.')
+        );
         setSigningOut(false);
         return;
       }
@@ -308,37 +317,37 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
               <Columns3 size={21} />
             </span>
             <div>
-              <strong>Flowboard</strong>
-              <small>Shared workspace</small>
+              <strong>{name}</strong>
+              <small>{t('Shared workspace')}</small>
             </div>
           </div>
         )}
-        <nav aria-label="Primary navigation">
+        <nav aria-label={t('Primary navigation')}>
           <NavLink to="/board">
             <Workflow size={17} />
-            Board
+            {t('Board')}
           </NavLink>
           <NavLink to="/archive">
             <Archive size={17} />
-            Archive
+            {t('Archive')}
           </NavLink>
         </nav>
         <div className="header-actions">
           <button
             className="button ghost"
-            aria-label="Assignees"
+            aria-label={t('Assignees')}
             onClick={() => setManager('assignees')}
           >
             <Users size={17} aria-hidden="true" />
-            <span>Assignees</span>
+            <span>{t('Assignees')}</span>
           </button>
           <button
             className="button ghost"
-            aria-label="Workflow"
+            aria-label={t('Workflow')}
             onClick={() => setManager('states')}
           >
             <Settings2 size={17} aria-hidden="true" />
-            <span>Workflow</span>
+            <span>{t('Workflow')}</span>
           </button>
           {signedInLabel !== undefined && (
             <>
@@ -349,12 +358,12 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
               </span>
               <button
                 className="button ghost"
-                aria-label={`Sign out ${signedInLabel}`}
+                aria-label={t('Sign out {name}', { name: signedInLabel })}
                 disabled={signingOut}
                 onClick={() => void signOut()}
               >
                 <LogOut size={17} aria-hidden="true" />
-                <span>Sign out</span>
+                <span>{t('Sign out')}</span>
               </button>
             </>
           )}
@@ -362,7 +371,11 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
           <button
             className="icon-button theme-toggle"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            aria-label={
+              theme === 'dark'
+                ? t('Switch to light theme')
+                : t('Switch to dark theme')
+            }
           >
             {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
           </button>
@@ -376,7 +389,11 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
         </Routes>
       </div>
       {manager === 'assignees' && (
-        <Modal title="Manage assignees" onClose={() => setManager(null)} wide>
+        <Modal
+          title={t('Manage assignees')}
+          onClose={() => setManager(null)}
+          wide
+        >
           <AssigneeManager
             taskCounts={taskCounts}
             refreshTaskCounts={refreshTaskCounts}
@@ -385,7 +402,11 @@ function AppContent({ name = 'Flowboard', brand, headerExtra }: Edition) {
         </Modal>
       )}
       {manager === 'states' && (
-        <Modal title="Manage workflow" onClose={() => setManager(null)} wide>
+        <Modal
+          title={t('Manage workflow')}
+          onClose={() => setManager(null)}
+          wide
+        >
           <StateManager
             taskCounts={taskCounts}
             refreshTaskCounts={refreshTaskCounts}

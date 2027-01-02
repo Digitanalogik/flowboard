@@ -12,7 +12,13 @@ import { load, save, type StoredTask } from './storage';
 
 const onReplaced = vi.fn();
 const show = () =>
-  render(<ManageBoard onClose={vi.fn()} onReplaced={onReplaced} />);
+  render(
+    <ManageBoard
+      languageSwitch={null}
+      onClose={vi.fn()}
+      onReplaced={onReplaced}
+    />
+  );
 const press = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name }));
 const titles = () => load().tasks.map(task => task.title);

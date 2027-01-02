@@ -1,12 +1,14 @@
+import { t } from '../i18n';
 import type { Assignee, Task, WorkflowState } from '../types';
-import { inNewColors, withoutExamples } from './oldBoards';
+import { FIRST_COLUMNS, inThisLanguage } from './columns';
+import { inNewLook, withoutExamples } from './oldBoards';
 
 /** A task as it is saved: ids only, like a database row. */
 export type StoredTask = Omit<Task, 'state' | 'assignee'>;
 
 export interface DemoData {
   version: 1;
-  /** Missing from a board whose columns still have the first colours. */
+  /** Missing from a board that `inNewLook` has not seen yet. */
   look?: 1;
   states: WorkflowState[];
   assignees: Assignee[];
@@ -61,21 +63,13 @@ export function newId(): string {
     .join('-');
 }
 
-/** The columns of a new installation (`InitialSchema.ts`) and nothing in them. */
 function emptyBoard(): DemoData {
   const now = new Date().toISOString();
   return {
     version: 1,
-    states: (
-      [
-        ['ToDo', '#6b7280'],
-        ['In Progress', '#f59e0b'],
-        ['Testing', '#c47a45'],
-        ['Done', '#22c55e'],
-      ] as const
-    ).map(([name, color], position) => ({
+    states: FIRST_COLUMNS.map(([name, color], position) => ({
       id: newId(),
-      name,
+      name: t(name),
       color,
       position,
       isCompletionState: name === 'Done',
@@ -104,7 +98,7 @@ export function load(): DemoData {
   // People keep tasks here, so convert an old board in place and leave
   // `version` alone. A page from before the change, still open or cached, would
   // start over from a number that it does not know.
-  if (board?.version === 1) return inNewColors(withoutExamples(board));
+  if (board?.version === 1) return inNewLook(withoutExamples(board));
   const data = emptyBoard();
   save(data);
   return data;
@@ -112,6 +106,16 @@ export function load(): DemoData {
 
 export function save(data: DemoData): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...data, look: 1 }));
+}
+
+/** After a change of language. */
+export function translateColumns(): void {
+  const data = load();
+  try {
+    save({ ...data, states: inThisLanguage(data.states) });
+  } catch {
+    // The browser has no room left, so the columns keep their names.
+  }
 }
 
 /** Empties the board and the archive. Columns and people stay. */

@@ -1,4 +1,4 @@
-import { column, renumber } from './columns';
+import { column, inThisLanguage, renumber } from './columns';
 import type { DemoData } from './storage';
 
 // The first version of this page, on 2027-01-02, started with these tasks and
@@ -57,12 +57,15 @@ const NEW_COLORS = new Map([
   ['#a855f7', '#c47a45'],
 ]);
 
-/** Once, so a person can still choose one of the old colours afterwards. */
-export function inNewColors(data: DemoData): DemoData {
+/**
+ * The colours and the language of Todoviestin for the columns that the page
+ * itself made. Once, so a person can still choose an old one afterwards.
+ */
+export function inNewLook(data: DemoData): DemoData {
   if (data.look === 1) return data;
   return {
     ...data,
-    states: data.states.map(state => ({
+    states: inThisLanguage(data.states).map(state => ({
       ...state,
       color: NEW_COLORS.get(state.color) ?? state.color,
     })),

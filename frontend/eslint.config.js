@@ -45,6 +45,22 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/**/*.spec.tsx', 'src/demo/Brand.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          'JSXText[value=/[a-z]{2}/i]',
+          'JSXAttribute[name.name=/^(alt|aria-label|placeholder|title|message|confirmLabel|cancelLabel)$/] > Literal',
+        ].map(selector => ({
+          selector,
+          message: 'Put the text through `t`, so it gets a Finnish form too.',
+        })),
+      ],
+    },
+  },
+  {
     files: ['e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: {
       parser: tsParser,

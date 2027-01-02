@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, Search, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { locale, t } from '../i18n';
 import type { Task } from '../types';
 
 export function ArchivePage({
@@ -45,10 +46,10 @@ export function ArchivePage({
     onMutate: id => markPending(id, true),
     onSuccess: async () => {
       await refresh();
-      notify('Task restored to the board.');
+      notify(t('Task restored to the board.'));
     },
     onError: e =>
-      notify(e instanceof Error ? e.message : 'Restore failed', true),
+      notify(e instanceof Error ? e.message : t('Restore failed'), true),
     onSettled: (_data, _error, id) => markPending(id, false),
   });
   const remove = useMutation({
@@ -56,10 +57,10 @@ export function ArchivePage({
     onMutate: id => markPending(id, true),
     onSuccess: async () => {
       await refresh();
-      notify('Archived task permanently deleted.');
+      notify(t('Archived task permanently deleted.'));
     },
     onError: e =>
-      notify(e instanceof Error ? e.message : 'Delete failed', true),
+      notify(e instanceof Error ? e.message : t('Delete failed'), true),
     onSettled: (_data, _error, id) => markPending(id, false),
   });
 
@@ -67,38 +68,41 @@ export function ArchivePage({
     <main className="archive-page">
       <div className="page-heading">
         <div>
-          <h1>Archive</h1>
+          <h1>{t('Archive')}</h1>
           <p>
-            Archived work is kept safely until you restore or permanently delete
-            it.
+            {t(
+              'Archived work is kept safely until you restore or permanently delete it.'
+            )}
           </p>
         </div>
         <div className="search-field archive-search">
           <Search size={18} />
           <input
-            aria-label="Search archived tasks"
+            aria-label={t('Search archived tasks')}
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search archive…"
+            placeholder={t('Search archive…')}
           />
         </div>
       </div>
       {isLoading && (
         <div className="loading-panel">
           <span className="spinner" />
-          Loading archive…
+          {t('Loading archive…')}
         </div>
       )}
       {error && <div className="inline-error">{error.message}</div>}
       {!isLoading && !visible.length && (
         <div className="empty-state">
           <strong>
-            {search ? 'No archived tasks match.' : 'The archive is empty.'}
+            {search
+              ? t('No archived tasks match.')
+              : t('The archive is empty.')}
           </strong>
           <span>
             {search
-              ? 'Try another search phrase.'
-              : 'Tasks you archive from the board will appear here.'}
+              ? t('Try another search phrase.')
+              : t('Tasks you archive from the board will appear here.')}
           </span>
         </div>
       )}
@@ -109,23 +113,23 @@ export function ArchivePage({
               <span
                 className={`priority priority-${task.priority.toLowerCase()}`}
               >
-                {task.priority}
+                {t(task.priority)}
               </span>
               <h2>{task.title}</h2>
               {task.description && <p>{task.description}</p>}
               <div className="archive-meta">
                 <span>
-                  State: <strong>{task.state.name}</strong>
+                  {t('State:')} <strong>{task.state.name}</strong>
                 </span>
                 <span>
-                  Assignee:{' '}
-                  <strong>{task.assignee?.name ?? 'Unassigned'}</strong>
+                  {t('Assignee:')}{' '}
+                  <strong>{task.assignee?.name ?? t('Unassigned')}</strong>
                 </span>
                 <span>
-                  Archived:{' '}
+                  {t('Archived:')}{' '}
                   <strong>
                     {task.archivedAt
-                      ? new Date(task.archivedAt).toLocaleString()
+                      ? new Date(task.archivedAt).toLocaleString(locale())
                       : '—'}
                   </strong>
                 </span>
@@ -140,7 +144,7 @@ export function ArchivePage({
                 disabled={pendingTaskIds.has(task.id)}
               >
                 <ArchiveRestore size={17} />
-                Restore
+                {t('Restore')}
               </button>
               <button
                 className="button danger"
@@ -150,7 +154,7 @@ export function ArchivePage({
                 disabled={pendingTaskIds.has(task.id)}
               >
                 <Trash2 size={17} />
-                Delete forever
+                {t('Delete forever')}
               </button>
             </div>
           </article>
@@ -158,14 +162,16 @@ export function ArchivePage({
       </div>
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Delete archived task"
+        title={t('Delete archived task')}
         message={
           deleteTarget
-            ? `Permanently delete “${deleteTarget.title}”? This cannot be undone.`
+            ? t('Permanently delete “{title}”? This cannot be undone.', {
+                title: deleteTarget.title,
+              })
             : ''
         }
-        confirmLabel="Delete forever"
-        cancelLabel="Cancel"
+        confirmLabel={t('Delete forever')}
+        cancelLabel={t('Cancel')}
         danger
         onConfirm={() => {
           if (!deleteTarget) return;

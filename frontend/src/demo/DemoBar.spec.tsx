@@ -14,7 +14,7 @@ const show = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <DemoBar />
+        <DemoBar languageSwitch={null} />
       </MemoryRouter>
     </QueryClientProvider>
   );

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { t, tCount } from '../i18n';
 import type { WorkflowState } from '../types';
 
 /**
@@ -22,13 +23,13 @@ export function StateTabs({
     current.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }, [currentId]);
   return (
-    <nav className="state-tabs" aria-label="Columns">
+    <nav className="state-tabs" aria-label={t('Columns')}>
       {columns.map(({ state, count }) => (
         <button
           key={state.id}
           ref={state.id === currentId ? current : undefined}
           type="button"
-          aria-label={`${state.name}, ${count} ${count === 1 ? 'task' : 'tasks'}`}
+          aria-label={`${state.name}, ${tCount(count, '{count} task', '{count} tasks')}`}
           aria-current={state.id === currentId ? 'true' : undefined}
           onClick={() => onSelect(state.id)}
         >

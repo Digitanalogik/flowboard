@@ -5,6 +5,7 @@ import {
   GripVertical,
   UserRound,
 } from 'lucide-react';
+import { locale, t } from '../i18n';
 import { isTaskOverdue } from '../isTaskOverdue';
 import type { ButtonHTMLAttributes, Ref } from 'react';
 import type { Assignee, Task } from '../types';
@@ -71,12 +72,12 @@ function dueDateLabels(dueDate: string, today: Date) {
   const date = new Date(`${dueDate}T00:00:00`);
   const sameYear = date.getFullYear() === today.getFullYear();
   return {
-    short: date.toLocaleDateString(undefined, {
+    short: date.toLocaleDateString(locale(), {
       day: 'numeric',
       month: 'short',
       ...(sameYear ? {} : { year: 'numeric' }),
     }),
-    full: date.toLocaleDateString(),
+    full: date.toLocaleDateString(locale()),
   };
 }
 
@@ -124,7 +125,7 @@ function TaskCardContents({
             <button
               ref={dragHandleRef}
               className="drag-handle"
-              aria-label={`Drag ${task.title}`}
+              aria-label={t('Drag {title}', { title: task.title })}
               {...dragHandleProps}
               aria-disabled={dragDisabled}
             >
@@ -144,7 +145,7 @@ function TaskCardContents({
           </button>
         )}
         <span className={`priority priority-${task.priority.toLowerCase()}`}>
-          {task.priority}
+          {t(task.priority)}
         </span>
       </div>
       {task.description && (
@@ -153,7 +154,7 @@ function TaskCardContents({
       <div className="card-meta">
         <div
           className="quick-assignee"
-          title={preview ? undefined : 'Change assignee'}
+          title={preview ? undefined : t('Change assignee')}
         >
           {task.assignee ? (
             <span
@@ -170,16 +171,16 @@ function TaskCardContents({
           )}
           {preview ? (
             <span className="preview-assignee">
-              {task.assignee?.name ?? 'Unassigned'}
+              {task.assignee?.name ?? t('Unassigned')}
             </span>
           ) : (
             <select
               disabled={busy || assignPending}
-              aria-label={`Assignee for ${task.title}`}
+              aria-label={t('Assignee for {title}', { title: task.title })}
               value={task.assigneeId ?? ''}
               onChange={event => onAssign?.(event.target.value || null)}
             >
-              <option value="">Unassigned</option>
+              <option value="">{t('Unassigned')}</option>
               {assignees.map(person => (
                 <option key={person.id} value={person.id}>
                   {person.name}
@@ -199,12 +200,12 @@ function TaskCardContents({
           <button
             type="button"
             className="button move-button"
-            aria-label={`Move ${task.title}`}
+            aria-label={t('Move {title}', { title: task.title })}
             disabled={busy}
             onClick={onMove}
           >
             <ArrowRightLeft size={17} aria-hidden="true" />
-            <span>Move</span>
+            <span>{t('Move')}</span>
           </button>
         )}
       </div>
@@ -238,6 +239,7 @@ export function TaskCard({
     useSortable({
       id: task.id,
       data: { type: 'task', task },
+      attributes: { roleDescription: t('sortable') },
       disabled: dragDisabled,
       animateLayoutChanges: () => false,
       transition: null,

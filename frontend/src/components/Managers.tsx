@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
+import { t, tCount } from '../i18n';
 import { api } from '../api';
 import type { Assignee, Task, WorkflowState } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -21,7 +22,7 @@ import {
 } from './Modal';
 
 function errorText(error: unknown) {
-  return error instanceof Error ? error.message : 'Operation failed';
+  return error instanceof Error ? error.message : t('Operation failed');
 }
 
 /**
@@ -118,13 +119,13 @@ function AssigneeRow({
   return (
     <div className="manager-row">
       <input
-        aria-label={`Name for ${person.name}`}
+        aria-label={t('Name for {name}', { name: person.name })}
         value={name}
         onChange={e => setName(e.target.value)}
         maxLength={120}
       />
       <input
-        aria-label={`Color for ${person.name}`}
+        aria-label={t('Color for {name}', { name: person.name })}
         type="color"
         value={color}
         onChange={e => setColor(e.target.value)}
@@ -140,11 +141,11 @@ function AssigneeRow({
         }}
         disabled={!name.trim()}
       >
-        Save
+        {t('Save')}
       </button>
       <button
         className="icon-button danger-icon"
-        aria-label={`Delete ${person.name}`}
+        aria-label={t('Delete {name}', { name: person.name })}
         onClick={onDelete}
       >
         <Trash2 size={17} />
@@ -163,14 +164,15 @@ function assigneeDeleteMessage(
   person: Assignee,
   taskCounts: TaskCounts | null
 ) {
+  const question = t('Delete {name}?', { name: person.name });
   if (taskCounts === null) {
-    return `Delete ${person.name}? Checking active and archived task counts…`;
+    return `${question} ${t('Checking active and archived task counts…')}`;
   }
   if (taskCounts.status === 'loading') {
-    return `Delete ${person.name}? Task counts are still loading, so the number of affected active and archived tasks is not known yet.`;
+    return `${question} ${t('Task counts are still loading, so the number of affected active and archived tasks is not known yet.')}`;
   }
   if (taskCounts.status === 'error') {
-    return `Delete ${person.name}? Task counts could not be loaded, so the number of affected active and archived tasks is unknown.`;
+    return `${question} ${t('Task counts could not be loaded, so the number of affected active and archived tasks is unknown.')}`;
   }
   const active = taskCounts.active.filter(
     task => task.assigneeId === person.id
@@ -180,9 +182,18 @@ function assigneeDeleteMessage(
   ).length;
   const archivedImpact =
     archived === 0
-      ? 'No archived tasks are assigned to them.'
-      : `${archived} archived task${archived === 1 ? '' : 's'} will also become Unassigned.`;
-  return `Delete ${person.name}? ${active} assigned task${active === 1 ? '' : 's'} will become Unassigned. ${archivedImpact}`;
+      ? t('No archived tasks are assigned to them.')
+      : tCount(
+          archived,
+          '{count} archived task will also become Unassigned.',
+          '{count} archived tasks will also become Unassigned.'
+        );
+  const activeImpact = tCount(
+    active,
+    '{count} assigned task will become Unassigned.',
+    '{count} assigned tasks will become Unassigned.'
+  );
+  return `${question} ${activeImpact} ${archivedImpact}`;
 }
 
 export function AssigneeManager({
@@ -232,7 +243,7 @@ export function AssigneeManager({
     onSuccess: async () => {
       setName('');
       await refresh();
-      notify('Assignee created.');
+      notify(t('Assignee created.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -248,7 +259,7 @@ export function AssigneeManager({
     }) => api.updateAssignee(id, { name, avatarColor }),
     onSuccess: async () => {
       await refresh();
-      notify('Assignee updated.');
+      notify(t('Assignee updated.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -256,7 +267,7 @@ export function AssigneeManager({
     mutationFn: api.deleteAssignee,
     onSuccess: async () => {
       await refresh();
-      notify('Assignee deleted; their tasks are now unassigned.');
+      notify(t('Assignee deleted; their tasks are now unassigned.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -287,26 +298,27 @@ export function AssigneeManager({
   return (
     <div className="manager-stack">
       <p className="muted">
-        People can own one or more tasks. Removing a person safely leaves their
-        tasks unassigned.
+        {t(
+          'People can own one or more tasks. Removing a person safely leaves their tasks unassigned.'
+        )}
       </p>
       <form className="create-row" onSubmit={submit}>
         <input
-          aria-label="New assignee name"
-          placeholder="Full name"
+          aria-label={t('New assignee name')}
+          placeholder={t('Full name')}
           value={name}
           onChange={e => setName(e.target.value)}
           maxLength={120}
           required
         />
         <input
-          aria-label="Avatar color"
+          aria-label={t('Avatar color')}
           type="color"
           value={color}
           onChange={e => setColor(e.target.value)}
         />
         <button className="button primary" disabled={create.isPending}>
-          Add person
+          {t('Add person')}
         </button>
       </form>
       <div className="manager-list">
@@ -321,20 +333,20 @@ export function AssigneeManager({
           />
         ))}
         {!assignees.length && (
-          <div className="empty-state compact">No assignees yet.</div>
+          <div className="empty-state compact">{t('No assignees yet.')}</div>
         )}
       </div>
       <ConfirmDialog
         open={pendingDelete !== null && pendingPerson !== null}
         returnFocusRef={deleteTriggerRef}
-        title="Delete assignee"
+        title={t('Delete assignee')}
         message={
           pendingDelete && pendingPerson
             ? assigneeDeleteMessage(pendingPerson, pendingDelete.counts)
             : ''
         }
-        confirmLabel="Delete assignee"
-        cancelLabel="Cancel"
+        confirmLabel={t('Delete assignee')}
+        cancelLabel={t('Cancel')}
         danger
         onConfirm={() => {
           if (!pendingDelete || !pendingPerson) return;
@@ -370,20 +382,20 @@ function StateRow({
     <div className="manager-row state-row">
       <span className="position-number">{index + 1}</span>
       <input
-        aria-label={`Name for ${state.name}`}
+        aria-label={t('Name for {name}', { name: state.name })}
         value={name}
         onChange={e => setName(e.target.value)}
         maxLength={100}
       />
       <input
-        aria-label={`Color for ${state.name}`}
+        aria-label={t('Color for {name}', { name: state.name })}
         type="color"
         value={color}
         onChange={e => setColor(e.target.value)}
       />
       <button
         className="icon-button"
-        aria-label={`Move ${state.name} left`}
+        aria-label={t('Move {name} left', { name: state.name })}
         disabled={index === 0}
         onClick={() => onMove(-1)}
       >
@@ -391,7 +403,7 @@ function StateRow({
       </button>
       <button
         className="icon-button"
-        aria-label={`Move ${state.name} right`}
+        aria-label={t('Move {name} right', { name: state.name })}
         disabled={index === total - 1}
         onClick={() => onMove(1)}
       >
@@ -409,7 +421,7 @@ function StateRow({
             checked={completion}
             onChange={e => setCompletion(e.target.checked)}
           />
-          Completion column
+          {t('Completion column')}
         </label>
         <button
           className="button small"
@@ -421,12 +433,12 @@ function StateRow({
           }}
           disabled={!name.trim()}
         >
-          Save
+          {t('Save')}
         </button>
       </div>
       <button
         className="icon-button danger-icon"
-        aria-label={`Delete ${state.name}`}
+        aria-label={t('Delete {name}', { name: state.name })}
         onClick={onDelete}
       >
         <Trash2 size={17} />
@@ -455,11 +467,18 @@ function migrationHeading(
   state: WorkflowState,
   counts: StateTaskCounts | null
 ): string {
-  if (!counts) return `Move tasks before deleting “${state.name}”`;
+  const { name } = state;
+  if (!counts) return t('Move tasks before deleting “{name}”', { name });
   if (counts.active > 0) {
-    return `Move ${counts.active} active task(s) before deleting “${state.name}”`;
+    return t('Move {count} active task(s) before deleting “{name}”', {
+      count: counts.active,
+      name,
+    });
   }
-  return `Move ${counts.archived} archived task(s) before deleting “${state.name}”`;
+  return t('Move {count} archived task(s) before deleting “{name}”', {
+    count: counts.archived,
+    name,
+  });
 }
 
 function migrationCountsDetail(
@@ -468,15 +487,24 @@ function migrationCountsDetail(
 ): string {
   if (!counts) {
     return status === 'loading'
-      ? 'Task counts are still loading, so this state cannot be confirmed empty yet.'
-      : 'Task counts could not be loaded, so this state cannot be confirmed empty.';
+      ? t(
+          'Task counts are still loading, so this state cannot be confirmed empty yet.'
+        )
+      : t(
+          'Task counts could not be loaded, so this state cannot be confirmed empty.'
+        );
   }
   if (counts.active > 0) {
     return counts.archived === 0
-      ? 'No archived tasks are affected.'
-      : `${counts.archived} archived task(s) will also be moved to the destination state.`;
+      ? t('No archived tasks are affected.')
+      : t(
+          '{count} archived task(s) will also be moved to the destination state.',
+          { count: counts.archived }
+        );
   }
-  return 'This state has no active tasks; its archived tasks move to the destination state.';
+  return t(
+    'This state has no active tasks; its archived tasks move to the destination state.'
+  );
 }
 
 /**
@@ -549,7 +577,7 @@ function StateMigrationDialog({
       className="migration-box"
       role="alertdialog"
       aria-modal="true"
-      aria-label="Choose task destination"
+      aria-label={t('Choose task destination')}
       aria-describedby={detailId}
       tabIndex={-1}
     >
@@ -558,14 +586,14 @@ function StateMigrationDialog({
         {detail}
       </span>
       <label>
-        Destination state
+        {t('Destination state')}
         <select
           value={destinationId}
           onChange={event => onDestinationChange(event.target.value)}
         >
           {!destinationId && (
             <option value="" disabled>
-              Choose a destination…
+              {t('Choose a destination…')}
             </option>
           )}
           {options.map(state => (
@@ -577,14 +605,14 @@ function StateMigrationDialog({
       </label>
       <div className="row-actions">
         <button className="button ghost" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </button>
         <button
           className="button danger"
           disabled={confirmDisabled}
           onClick={onConfirm}
         >
-          Move tasks & delete
+          {t('Move tasks & delete')}
         </button>
       </div>
     </div>
@@ -676,7 +704,7 @@ export function StateManager({
       setName('');
       setCompletion(false);
       await refresh();
-      notify('Workflow state created.');
+      notify(t('Workflow state created.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -694,7 +722,7 @@ export function StateManager({
     }) => api.updateState(id, { name, color, isCompletionState }),
     onSuccess: async () => {
       await refresh();
-      notify('Workflow state updated.');
+      notify(t('Workflow state updated.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -720,7 +748,7 @@ export function StateManager({
         setPendingDelete(null);
       }
       await refresh();
-      notify('Workflow state deleted safely.');
+      notify(t('Workflow state deleted safely.'));
     },
     onError: e => notify(errorText(e), true),
   });
@@ -747,13 +775,13 @@ export function StateManager({
 
   async function askDelete(state: WorkflowState) {
     if (states.length === 1) {
-      notify('The final workflow state cannot be deleted.', true);
+      notify(t('The final workflow state cannot be deleted.'), true);
       return;
     }
     const latestStates = client.getQueryData<WorkflowState[]>(['states']) ?? [];
     const remaining = latestStates.filter(item => item.id !== state.id);
     if (remaining.length === 0) {
-      notify('The final workflow state cannot be deleted.', true);
+      notify(t('The final workflow state cannot be deleted.'), true);
       return;
     }
     const request = deleteRequestRef.current + 1;
@@ -783,8 +811,9 @@ export function StateManager({
   return (
     <div className="manager-stack">
       <p className="muted">
-        Columns keep this order after refresh. Tasks are never silently deleted
-        with a column.
+        {t(
+          'Columns keep this order after refresh. Tasks are never silently deleted with a column.'
+        )}
       </p>
       <form
         className="create-row"
@@ -799,15 +828,15 @@ export function StateManager({
         }}
       >
         <input
-          aria-label="New workflow state name"
-          placeholder="State name"
+          aria-label={t('New workflow state name')}
+          placeholder={t('State name')}
           value={name}
           onChange={e => setName(e.target.value)}
           maxLength={100}
           required
         />
         <input
-          aria-label="State color"
+          aria-label={t('State color')}
           type="color"
           value={color}
           onChange={e => setColor(e.target.value)}
@@ -820,10 +849,10 @@ export function StateManager({
             checked={completion}
             onChange={e => setCompletion(e.target.checked)}
           />
-          Mark as completion column
+          {t('Mark as completion column')}
         </label>
         <button className="button primary" disabled={create.isPending}>
-          Add state
+          {t('Add state')}
         </button>
       </form>
       <div className="manager-list">
@@ -854,12 +883,14 @@ export function StateManager({
           detail={[
             migrationCountsDetail(displayedCounts.status, pendingCounts),
             checking && displayedCounts.status === 'ready'
-              ? 'Refreshing active and archived task counts…'
+              ? t('Refreshing active and archived task counts…')
               : '',
             otherStates.length === 0
-              ? 'This is the only remaining workflow state, so it cannot be deleted.'
+              ? t(
+                  'This is the only remaining workflow state, so it cannot be deleted.'
+                )
               : destinationId === ''
-                ? 'Choose a destination column before deleting.'
+                ? t('Choose a destination column before deleting.')
                 : '',
           ]
             .filter(Boolean)
@@ -879,16 +910,21 @@ export function StateManager({
       <ConfirmDialog
         open={emptyDelete}
         returnFocusRef={deleteTriggerRef}
-        title="Delete workflow state"
+        title={t('Delete workflow state')}
         message={
           emptyDelete && pendingTarget
             ? checking
-              ? `Checking active and archived task counts before deleting “${pendingTarget.name}”…`
-              : `Delete the empty “${pendingTarget.name}” state?`
+              ? t(
+                  'Checking active and archived task counts before deleting “{name}”…',
+                  { name: pendingTarget.name }
+                )
+              : t('Delete the empty “{name}” state?', {
+                  name: pendingTarget.name,
+                })
             : ''
         }
-        confirmLabel="Delete state"
-        cancelLabel="Cancel"
+        confirmLabel={t('Delete state')}
+        cancelLabel={t('Cancel')}
         danger
         onConfirm={() => {
           if (!pendingTarget) return;

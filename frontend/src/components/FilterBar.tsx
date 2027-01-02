@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { t } from '../i18n';
 import type { BoardFilterKey } from '../hooks/useBoardFilters';
 import type { Assignee, Filters, WorkflowState } from '../types';
 
@@ -52,14 +53,14 @@ export function FilterBar({
   return (
     <fieldset
       className={panelOpen ? 'filter-bar is-open' : 'filter-bar'}
-      aria-label="Task filters"
+      aria-label={t('Task filters')}
       disabled={disabled}
     >
       <div className="search-field">
         <Search size={18} />
         <input
-          aria-label="Search title and description"
-          placeholder="Search tasks…"
+          aria-label={t('Search title and description')}
+          placeholder={t('Search tasks…')}
           value={filters.search}
           onChange={e => onFilterChange('q', e.target.value)}
         />
@@ -70,21 +71,23 @@ export function FilterBar({
         aria-controls="task-filter-panel"
         aria-expanded={panelOpen}
         aria-label={
-          activeCount > 0 ? `Filters, ${activeCount} active` : 'Filters'
+          activeCount > 0
+            ? t('Filters, {count} active', { count: activeCount })
+            : t('Filters')
         }
         onClick={() => setPanelOpen(open => !open)}
       >
         <SlidersHorizontal size={16} />
-        <span>Filters</span>
+        <span>{t('Filters')}</span>
         {activeCount > 0 && <span className="filter-count">{activeCount}</span>}
       </button>
       <div className="filter-panel" id="task-filter-panel">
         <select
-          aria-label="Filter by state"
+          aria-label={t('Filter by state')}
           value={filters.stateId}
           onChange={e => onFilterChange('state', e.target.value)}
         >
-          <option value="">All states</option>
+          <option value="">{t('All states')}</option>
           {states.map(state => (
             <option key={state.id} value={state.id}>
               {state.name}
@@ -92,12 +95,12 @@ export function FilterBar({
           ))}
         </select>
         <select
-          aria-label="Filter by assignee"
+          aria-label={t('Filter by assignee')}
           value={filters.assigneeId}
           onChange={e => onFilterChange('assignee', e.target.value)}
         >
-          <option value="">All assignees</option>
-          <option value="unassigned">Unassigned</option>
+          <option value="">{t('All assignees')}</option>
+          <option value="unassigned">{t('Unassigned')}</option>
           {assignees.map(person => (
             <option key={person.id} value={person.id}>
               {person.name}
@@ -105,25 +108,27 @@ export function FilterBar({
           ))}
         </select>
         <select
-          aria-label="Filter by priority"
+          aria-label={t('Filter by priority')}
           value={filters.priority}
           onChange={e => onFilterChange('priority', e.target.value)}
         >
-          <option value="">All priorities</option>
-          {['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map(priority => (
-            <option key={priority}>{priority}</option>
+          <option value="">{t('All priorities')}</option>
+          {(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map(priority => (
+            <option key={priority} value={priority}>
+              {t(priority)}
+            </option>
           ))}
         </select>
         <div className="filter-panel-actions">
           {filtered && (
             <button className="button ghost compact-button" onClick={onClear}>
               <X size={16} />
-              Clear filters
+              {t('Clear filters')}
             </button>
           )}
           <span className="filter-result">
             <SlidersHorizontal size={15} />
-            {visibleCount} shown
+            {t('{count} shown', { count: visibleCount })}
           </span>
         </div>
       </div>
