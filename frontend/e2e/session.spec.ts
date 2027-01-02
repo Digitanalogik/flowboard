@@ -232,19 +232,25 @@ for (const language of ['fi', 'en']) {
     await expect(
       page.getByRole('button', { name: /WWW@example\.test$/ })
     ).toBeVisible();
+    // Another device has another font, and CI found one that was wider.
+    await page.addStyleTag({
+      content: '.app-header { letter-spacing: 0.02em; }',
+    });
     const tooWide: string[] = [];
     for (const width of [
-      320, 360, 390, 480, 481, 640, 768, 820, 821, 960, 961, 1024, 1180, 1181,
-      1280, 1440,
+      320, 360, 380, 381, 390, 480, 600, 601, 640, 768, 820, 821, 960, 961,
+      1024, 1279, 1280, 1440,
     ]) {
       await page.setViewportSize({ width, height: 700 });
-      const [content, last] = await page.evaluate(() => [
-        document.documentElement.scrollWidth,
-        document.querySelector('.theme-toggle')?.getBoundingClientRect()
-          .right ?? Infinity,
-      ]);
-      if (Math.max(content, last) > width)
-        tooWide.push(`${width}: ${content}, ${last}`);
+      const content = await page.evaluate(
+        () => document.documentElement.scrollWidth
+      );
+      const logo = await bounds(page.locator('.brand'));
+      const links = await bounds(page.locator('.app-header nav'));
+      const last = await bounds(page.locator('.theme-toggle'));
+      const edges = [logo.x + logo.width, links.x, last.x + last.width];
+      if (content > width || edges[0] > edges[1] || edges[2] > width)
+        tooWide.push(`${width}: ${content}, ${edges.join(', ')}`);
     }
     expect(tooWide).toEqual([]);
     await page.setViewportSize({ width: 320, height: 568 });

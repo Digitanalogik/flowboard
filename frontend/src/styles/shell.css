@@ -164,7 +164,7 @@
 }
 
 /* Three buttons, the language and a signed-in name do not fit with labels. */
-@media (max-width: 1180px) {
+@media (max-width: 1279px) {
   .header-actions.is-full .button span {
     display: none;
   }
@@ -183,6 +183,7 @@
     gap: 8px;
   }
   .brand {
+    flex: none;
     min-width: 0;
   }
   .brand div,
@@ -197,16 +198,17 @@
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   /* The logo, two links and four buttons in one row. */
-  .brand {
-    flex: none;
-  }
   .app-header nav svg {
     display: none;
   }
+  .app-header nav a {
+    padding: 0 6px;
+    font-size: 13px;
+  }
   .header-actions .button {
-    padding: 8px;
+    padding: 8px 5px;
   }
 }
 
@@ -219,13 +221,11 @@
   .app-header nav a {
     padding: 0 4px;
   }
-  .header-actions {
-    gap: 2px;
-  }
   .header-actions .button {
     padding: 8px 3px;
   }
   .theme-toggle {
+    width: 32px;
     margin-left: 2px;
   }
 }
