@@ -9,7 +9,9 @@ const path = (relative: string) =>
 // it can reach the real bundle.
 export default defineConfig({
   root: path('./src/demo'),
-  publicDir: path('./public'),
+  // A new picture needs a new file name. Chrome compares only the names when it
+  // looks for a new icon for an installed app.
+  publicDir: path('./src/demo/public'),
   // Relative addresses, so the page works in any folder of a static host.
   base: './',
   plugins: [react()],

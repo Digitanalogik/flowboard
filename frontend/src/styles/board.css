@@ -205,12 +205,9 @@
   place-items: center;
   border: 0;
   border-radius: 18px;
-  background: var(--primary);
-  color: #fff;
+  background: var(--primary-fill);
+  color: var(--on-primary);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
-}
-:root[data-theme='dark'] .add-button {
-  color: #111827;
 }
 @media (max-width: 500px), (max-width: 640px) and (orientation: portrait) {
   .app-shell:has(.board) {

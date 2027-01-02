@@ -1,4 +1,4 @@
-import { column, renumber } from './columns';
+import { column, inThisLanguage, renumber } from './columns';
 import type { DemoData } from './storage';
 
 // The first version of this page, on 2027-01-02, started with these tasks and
@@ -49,4 +49,25 @@ export function withoutExamples(data: DemoData): DemoData {
   const board = { ...data, tasks, assignees };
   for (const state of board.states) renumber(column(board, state.id));
   return board;
+}
+
+const NEW_COLORS = new Map([
+  ['#64748b', '#6b7280'],
+  ['#3b82f6', '#f59e0b'],
+  ['#a855f7', '#c47a45'],
+]);
+
+/**
+ * The colours and the language of Todoviestin for the columns that the page
+ * itself made. Once, so a person can still choose an old one afterwards.
+ */
+export function inNewLook(data: DemoData): DemoData {
+  if (data.look === 1) return data;
+  return {
+    ...data,
+    states: inThisLanguage(data.states).map(state => ({
+      ...state,
+      color: NEW_COLORS.get(state.color) ?? state.color,
+    })),
+  };
 }

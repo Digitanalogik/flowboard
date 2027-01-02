@@ -4,12 +4,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, MemoryRouter } from 'react-router-dom';
-import App from '../App';
 import '../styles.css';
 import './demo.css';
-import { DemoBar } from './DemoBar';
+import './theme.css';
+import { Todoviestin } from './Todoviestin';
+import { savedLanguage, speak } from './language';
 import { answerInBrowser } from './server';
 
+speak(savedLanguage());
 answerInBrowser();
 
 const queryClient = new QueryClient({
@@ -37,8 +39,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <Router>
-        <App />
-        <DemoBar />
+        <Todoviestin />
       </Router>
     </QueryClientProvider>
   </StrictMode>

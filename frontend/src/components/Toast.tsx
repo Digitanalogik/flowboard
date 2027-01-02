@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { t } from '../i18n';
 
 export type ToastKind = 'success' | 'error' | 'info';
 
@@ -132,7 +133,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ push }}>
       {children}
-      <div className="toast-stack" role="region" aria-label="Notifications">
+      <div
+        className="toast-stack"
+        role="region"
+        aria-label={t('Notifications')}
+      >
         {toasts.map(toast => (
           <div
             key={toast.id}

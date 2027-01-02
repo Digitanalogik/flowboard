@@ -85,7 +85,7 @@ cd frontend
 npm run dev
 ```
 
-To try Flowboard without a backend, run `npm run build:demo` in `frontend/`. The folder `dist-demo/` works on any static host and keeps its tasks in the visitor's browser. It starts empty, can be installed on a phone, and moves a board to another browser as a JSON file.
+To try Flowboard without a backend, run `npm run build:demo` in `frontend/`. The folder `dist-demo/` works on any static host and keeps its tasks in the visitor's browser. The page is called Todoviestin and speaks Finnish and English. It starts empty, can be installed on a phone, and moves a board to another browser as a JSON file.
 
 `make verify` runs every check that needs no database or browser. [AGENTS.md](AGENTS.md#commands) lists the others and when to run them.
 

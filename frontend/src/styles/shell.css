@@ -7,7 +7,7 @@
   align-items: center;
   gap: 28px;
   padding: 0 24px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: color-mix(in srgb, var(--chrome) 94%, transparent);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -104,15 +104,12 @@
   background: var(--surface-2);
 }
 .button.primary {
-  color: #fff;
-  background: var(--primary);
-  border-color: var(--primary);
+  color: var(--on-primary);
+  background: var(--primary-fill);
+  border-color: var(--primary-fill);
 }
 .button.primary:hover {
   background: var(--primary-hover);
-}
-:root[data-theme='dark'] .button.primary {
-  color: #111827;
 }
 .button.ghost {
   background: transparent;

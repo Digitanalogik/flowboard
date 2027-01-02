@@ -1,3 +1,4 @@
+import { locale, t } from '../i18n';
 import type {
   Assignee,
   AssigneeInput,
@@ -41,17 +42,25 @@ const session: SessionInfo = {
   principal: null,
 };
 
-function text(value: string, label: string, max: number): string {
+function text(value: string, max: number, refusal: string): string {
   const trimmed = value.trim();
   if (trimmed.length < 1 || trimmed.length > max)
-    throw new Refusal(400, `${label} must have 1 to ${max} characters`);
+    throw new Refusal(400, refusal);
   return trimmed;
 }
+const titleFrom = (value: string) =>
+  text(
+    value,
+    200,
+    t('The title must have 1 to {max} characters', { max: 200 })
+  );
+const nameFrom = (value: string, max: number) =>
+  text(value, max, t('The name must have 1 to {max} characters', { max }));
 
 function stateOf(
   data: DemoData,
   id: string,
-  missing = 'Workflow state does not exist'
+  missing = t('Workflow state does not exist')
 ): WorkflowState {
   const state = data.states.find(candidate => candidate.id === id);
   if (!state) throw new Refusal(400, missing);
@@ -60,14 +69,16 @@ function stateOf(
 
 function assertAssignee(data: DemoData, id: string | null | undefined): void {
   if (id && !data.assignees.some(assignee => assignee.id === id))
-    throw new Refusal(400, 'Assignee does not exist');
+    throw new Refusal(400, t('Assignee does not exist'));
 }
 
 function assertRoom(data: DemoData, stateId: string, incoming = 1): void {
   if (column(data, stateId).length + incoming > MAX_ACTIVE_TASKS_PER_COLUMN)
     throw new Refusal(
       409,
-      `A workflow state cannot hold more than ${MAX_ACTIVE_TASKS_PER_COLUMN} active tasks`
+      t('A workflow state cannot hold more than {max} active tasks', {
+        max: MAX_ACTIVE_TASKS_PER_COLUMN,
+      })
     );
 }
 
@@ -105,7 +116,7 @@ function createTask(data: DemoData, input: TaskInput): Task {
   const now = new Date().toISOString();
   const task: StoredTask = {
     id: newId(),
-    title: text(input.title, 'title', 200),
+    title: titleFrom(input.title),
     description: input.description ?? '',
     stateId: input.stateId,
     assigneeId: input.assigneeId ?? null,
@@ -128,7 +139,7 @@ function updateTask(
 ): Task {
   const { expectedVersion, ...changes } = input;
   if (task.archivedAt !== null)
-    throw new Refusal(400, 'Archived tasks cannot be updated');
+    throw new Refusal(400, t('Archived tasks cannot be updated'));
   const stateId = changes.stateId ?? task.stateId;
   stateOf(data, stateId);
   assertAssignee(data, changes.assigneeId);
@@ -136,11 +147,12 @@ function updateTask(
   if (expectedVersion !== undefined && expectedVersion !== task.version)
     throw new Refusal(
       409,
-      'This task was updated by another session. Review the latest changes before saving.',
+      t(
+        'This task was updated by another session. Review the latest changes before saving.'
+      ),
       toTask(data, task)
     );
-  if (changes.title !== undefined)
-    changes.title = text(changes.title, 'title', 200);
+  if (changes.title !== undefined) changes.title = titleFrom(changes.title);
   const oldStateId = task.stateId;
   const changed = Object.entries(changes).some(
     ([key, value]) => task[key as keyof StoredTask] !== value
@@ -162,13 +174,16 @@ function moveTask(
   { stateId, targetIndex }: MoveTaskInput
 ): Task {
   if (task.archivedAt !== null)
-    throw new Refusal(400, 'Archived tasks cannot be moved');
-  stateOf(data, stateId, 'Destination workflow state does not exist');
+    throw new Refusal(400, t('Archived tasks cannot be moved'));
+  stateOf(data, stateId, t('Destination workflow state does not exist'));
   const oldStateId = task.stateId;
   if (stateId !== oldStateId) assertRoom(data, stateId);
   const neighbours = column(data, stateId).filter(other => other !== task);
   if (targetIndex < 0 || targetIndex > neighbours.length)
-    throw new Refusal(400, 'targetIndex is outside the destination column');
+    throw new Refusal(
+      400,
+      t('The board changed. Please try moving the task again.')
+    );
   neighbours.splice(targetIndex, 0, task);
   renumber(neighbours);
   if (stateId !== oldStateId) {
@@ -209,16 +224,18 @@ function assertFreeName(data: DemoData, name: string, ownId?: string): void {
       state.id !== ownId && state.name.toLowerCase() === name.toLowerCase()
   );
   if (taken)
-    throw new Refusal(409, 'A workflow state with this name already exists');
+    throw new Refusal(409, t('A workflow state with this name already exists'));
 }
 
 function createState(data: DemoData, input: StateInput): WorkflowState {
   if (data.states.length >= MAX_WORKFLOW_STATES)
     throw new Refusal(
       409,
-      `A workspace cannot have more than ${MAX_WORKFLOW_STATES} workflow states`
+      t('A workspace cannot have more than {max} workflow states', {
+        max: MAX_WORKFLOW_STATES,
+      })
     );
-  const name = text(input.name, 'name', 100);
+  const name = nameFrom(input.name, 100);
   assertFreeName(data, name);
   const now = new Date().toISOString();
   const state: WorkflowState = {
@@ -241,7 +258,7 @@ function updateState(
 ): WorkflowState {
   const changes = { ...input };
   if (changes.name !== undefined) {
-    changes.name = text(changes.name, 'name', 100);
+    changes.name = nameFrom(changes.name, 100);
     assertFreeName(data, changes.name, state.id);
   }
   return Object.assign(state, changes, {
@@ -259,10 +276,7 @@ function reorderStates(
     stateIds.length !== known.size ||
     stateIds.some(id => !known.has(id))
   )
-    throw new Refusal(
-      400,
-      'stateIds must contain every workflow state exactly once'
-    );
+    throw new Refusal(400, t('The columns changed. Please try again.'));
   for (const state of data.states) state.position = stateIds.indexOf(state.id);
   return data.states.sort(byPosition);
 }
@@ -273,14 +287,14 @@ function removeState(
   { moveTasksToStateId }: DeleteStateInput
 ): void {
   if (data.states.length === 1)
-    throw new Refusal(409, 'The final workflow state cannot be deleted');
+    throw new Refusal(409, t('The final workflow state cannot be deleted.'));
   if (moveTasksToStateId === source.id)
-    throw new Refusal(400, 'Destination state must differ from source');
+    throw new Refusal(400, t('Destination state must differ from source'));
   const active = column(data, source.id);
   if (active.length > 0 && !moveTasksToStateId)
     throw new Refusal(
       409,
-      'This state contains active tasks; a destination state is required'
+      t('This state contains active tasks; a destination state is required')
     );
   const left = data.states
     .filter(state => state.id !== source.id)
@@ -289,7 +303,7 @@ function removeState(
     ? stateOf(
         data,
         moveTasksToStateId,
-        'Destination workflow state does not exist'
+        t('Destination workflow state does not exist')
       )
     : left[0];
   if (active.length > 0) assertRoom(data, destination.id, active.length);
@@ -308,7 +322,7 @@ function createAssignee(data: DemoData, input: AssigneeInput): Assignee {
   const now = new Date().toISOString();
   const assignee: Assignee = {
     id: newId(),
-    name: text(input.name, 'name', 120),
+    name: nameFrom(input.name, 120),
     avatarColor: input.avatarColor ?? '#6366f1',
     createdAt: now,
     updatedAt: now,
@@ -322,8 +336,7 @@ function updateAssignee(
   input: Partial<AssigneeInput>
 ): Assignee {
   const changes = { ...input };
-  if (changes.name !== undefined)
-    changes.name = text(changes.name, 'name', 120);
+  if (changes.name !== undefined) changes.name = nameFrom(changes.name, 120);
   return Object.assign(assignee, changes, {
     updatedAt: new Date().toISOString(),
   });
@@ -341,10 +354,10 @@ function removeAssignee(data: DemoData, assignee: Assignee): void {
 function find<Row extends { id: string }>(
   rows: Row[],
   id: string,
-  name: string
+  missing: string
 ): Row {
   const row = rows.find(candidate => candidate.id === id);
-  if (!row) throw new Refusal(404, `${name} not found`);
+  if (!row) throw new Refusal(404, missing);
   return row;
 }
 
@@ -359,9 +372,9 @@ function route(
   const call = [method, kind, id && (id === 'reorder' ? id : ':id'), action]
     .filter(Boolean)
     .join(' ');
-  const task = () => find(data.tasks, id, 'Task');
-  const state = () => find(data.states, id, 'Workflow state');
-  const assignee = () => find(data.assignees, id, 'Assignee');
+  const task = () => find(data.tasks, id, t('Task not found'));
+  const state = () => find(data.states, id, t('Workflow state not found'));
+  const assignee = () => find(data.assignees, id, t('Assignee not found'));
   switch (call) {
     case 'GET tasks':
       return listTasks(data, url.searchParams.get('archived') === 'true');
@@ -388,7 +401,9 @@ function route(
     case 'DELETE states :id':
       return removeState(data, state(), (body ?? {}) as DeleteStateInput);
     case 'GET assignees':
-      return data.assignees.sort((a, b) => a.name.localeCompare(b.name));
+      return data.assignees.sort((a, b) =>
+        a.name.localeCompare(b.name, locale())
+      );
     case 'POST assignees':
       return createAssignee(data, body as AssigneeInput);
     case 'PATCH assignees :id':
@@ -434,7 +449,9 @@ export function answer(path: string, init: RequestInit = {}): Response {
       save(data);
     } catch {
       return json(507, {
-        message: 'This browser has no room left, so the change was not saved.',
+        message: t(
+          'This browser has no room left, so the change was not saved.'
+        ),
       });
     }
   }

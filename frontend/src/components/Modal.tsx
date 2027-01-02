@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { X } from 'lucide-react';
+import { t } from '../i18n';
 
 /**
  * Shared dialog keyboard model for `Modal` and `ConfirmDialog`.
@@ -224,7 +225,7 @@ export function Modal({
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={t('Close dialog')}
           >
             <X size={20} />
           </button>

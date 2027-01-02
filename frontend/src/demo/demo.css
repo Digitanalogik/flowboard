@@ -11,7 +11,7 @@
   gap: 8px;
   padding: 0 14px;
   border-top: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--chrome);
   color: var(--muted);
   font-size: 13px;
 }
@@ -40,11 +40,6 @@
 }
 .manage-board .button {
   min-height: 44px;
-}
-
-/* Nobody shares this board. */
-.brand small {
-  display: none;
 }
 
 /* The bar takes its height from the app, so the page does not get longer. */

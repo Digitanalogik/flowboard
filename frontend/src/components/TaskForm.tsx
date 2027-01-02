@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { t } from '../i18n';
 import { ApiError } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import type {
@@ -83,7 +84,7 @@ export function mergeDraftWithLatest(
 
 function summarizeDescription(description: string): string {
   const trimmed = description.trim();
-  if (!trimmed) return '(empty)';
+  if (!trimmed) return t('(empty)');
   return trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed;
 }
 
@@ -98,7 +99,7 @@ function describeServerChanges(
   if (latest.title !== baseline.title) {
     changes.push({
       field: 'title',
-      label: 'Title',
+      label: t('Title'),
       serverValue: latest.title,
       overlapsDraft: 'title' in dirty,
     });
@@ -107,7 +108,7 @@ function describeServerChanges(
     const trimmed = latest.description.trim();
     changes.push({
       field: 'description',
-      label: 'Description',
+      label: t('Description'),
       serverValue: summarizeDescription(latest.description),
       fullServerValue: trimmed.length > 80 ? latest.description : undefined,
       overlapsDraft: 'description' in dirty,
@@ -117,10 +118,10 @@ function describeServerChanges(
     const stateName =
       states.find(state => state.id === latest.stateId)?.name ??
       latest.state?.name ??
-      'Unknown state';
+      t('Unknown state');
     changes.push({
       field: 'stateId',
-      label: 'Workflow state',
+      label: t('Workflow state'),
       serverValue: stateName,
       overlapsDraft: 'stateId' in dirty,
     });
@@ -129,11 +130,11 @@ function describeServerChanges(
     const assigneeName = latest.assigneeId
       ? (assignees.find(person => person.id === latest.assigneeId)?.name ??
         latest.assignee?.name ??
-        'Assigned')
-      : 'Unassigned';
+        t('Assigned'))
+      : t('Unassigned');
     changes.push({
       field: 'assigneeId',
-      label: 'Assignee',
+      label: t('Assignee'),
       serverValue: assigneeName,
       overlapsDraft: 'assigneeId' in dirty,
     });
@@ -141,24 +142,24 @@ function describeServerChanges(
   if (latest.priority !== baseline.priority) {
     changes.push({
       field: 'priority',
-      label: 'Priority',
-      serverValue: latest.priority,
+      label: t('Priority'),
+      serverValue: t(latest.priority),
       overlapsDraft: 'priority' in dirty,
     });
   }
   if (latest.dueDate !== baseline.dueDate) {
     changes.push({
       field: 'dueDate',
-      label: 'Due date',
-      serverValue: latest.dueDate ?? 'None',
+      label: t('Due date'),
+      serverValue: latest.dueDate ?? t('None'),
       overlapsDraft: 'dueDate' in dirty,
     });
   }
   if (Boolean(latest.archivedAt) !== Boolean(baseline.archivedAt)) {
     changes.push({
       field: 'archivedAt',
-      label: 'Status',
-      serverValue: latest.archivedAt ? 'Archived' : 'Active',
+      label: t('Status'),
+      serverValue: latest.archivedAt ? t('Archived') : t('Active'),
       overlapsDraft: false,
     });
   }
@@ -307,7 +308,7 @@ export function TaskForm({
     event.preventDefault();
     if (conflict) return;
     if (!title.trim()) {
-      setError('Title is required.');
+      setError(t('Title is required.'));
       return;
     }
     setError('');
@@ -345,7 +346,7 @@ export function TaskForm({
         onConflictDetected?.(caught.currentTask);
         return;
       }
-      setError(caught instanceof Error ? caught.message : 'Saving failed');
+      setError(caught instanceof Error ? caught.message : t('Saving failed'));
     }
   }
 
@@ -355,7 +356,7 @@ export function TaskForm({
     try {
       await action();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Action failed');
+      setError(caught instanceof Error ? caught.message : t('Action failed'));
     }
   }
 
@@ -380,20 +381,22 @@ export function TaskForm({
           tabIndex={-1}
         >
           <div className="conflict-banner-header">
-            <strong>This task was updated elsewhere</strong>
+            <strong>{t('This task was updated elsewhere')}</strong>
             <span>
-              Latest v{conflict.latestTask.version} · Your draft is based on v
-              {baseline.version}
+              {t('Latest v{latest} · Your draft is based on v{base}', {
+                latest: conflict.latestTask.version,
+                base: baseline.version,
+              })}
             </span>
           </div>
           <p className="conflict-banner-copy">
-            Your draft has been preserved. Review the latest changes below, then
-            keep your edits on top of the latest version or load the latest
-            version.
+            {t(
+              'Your draft has been preserved. Review the latest changes below, then keep your edits on top of the latest version or load the latest version.'
+            )}
           </p>
           {conflict.latestTask.archivedAt && (
             <p className="conflict-warning">
-              This task was archived in another session.
+              {t('This task was archived in another session.')}
             </p>
           )}
           {serverChanges.length > 0 && (
@@ -404,12 +407,12 @@ export function TaskForm({
                   {change.overlapsDraft && (
                     <span className="conflict-overlap">
                       {' '}
-                      (also edited in your draft)
+                      {t('(also edited in your draft)')}
                     </span>
                   )}
                   {change.fullServerValue && (
                     <details className="conflict-full-description">
-                      <summary>View full server description</summary>
+                      <summary>{t('View full server description')}</summary>
                       <div className="conflict-full-description-body">
                         {change.fullServerValue}
                       </div>
@@ -426,7 +429,7 @@ export function TaskForm({
               disabled={busy}
               onClick={handleKeepMyEdits}
             >
-              Keep my edits
+              {t('Keep my edits')}
             </button>
             <button
               type="button"
@@ -434,7 +437,7 @@ export function TaskForm({
               disabled={busy}
               onClick={handleLoadLatest}
             >
-              Load latest version
+              {t('Load latest version')}
             </button>
           </div>
         </div>
@@ -446,7 +449,7 @@ export function TaskForm({
       )}
       <label>
         <span className="field-label">
-          Title <span aria-hidden="true">*</span>
+          {t('Title')} <span aria-hidden="true">*</span>
         </span>
         <input
           id="task-title"
@@ -457,7 +460,7 @@ export function TaskForm({
         />
       </label>
       <label>
-        <span className="field-label">Description</span>
+        <span className="field-label">{t('Description')}</span>
         <textarea
           value={description}
           onChange={e => setDescription(e.target.value)}
@@ -468,7 +471,7 @@ export function TaskForm({
       <div className="form-grid">
         <label>
           <span className="field-label">
-            Workflow state <span aria-hidden="true">*</span>
+            {t('Workflow state')} <span aria-hidden="true">*</span>
           </span>
           <select
             value={stateId}
@@ -483,12 +486,12 @@ export function TaskForm({
           </select>
         </label>
         <label>
-          <span className="field-label">Assignee</span>
+          <span className="field-label">{t('Assignee')}</span>
           <select
             value={assigneeId}
             onChange={e => setAssigneeId(e.target.value)}
           >
-            <option value="">Unassigned</option>
+            <option value="">{t('Unassigned')}</option>
             {availableAssignees.map(person => (
               <option key={person.id} value={person.id}>
                 {person.name}
@@ -498,7 +501,7 @@ export function TaskForm({
         </label>
         <label>
           <span className="field-label">
-            Priority <span aria-hidden="true">*</span>
+            {t('Priority')} <span aria-hidden="true">*</span>
           </span>
           <select
             value={priority}
@@ -506,12 +509,14 @@ export function TaskForm({
             required
           >
             {priorities.map(value => (
-              <option key={value}>{value}</option>
+              <option key={value} value={value}>
+                {t(value)}
+              </option>
             ))}
           </select>
         </label>
         <label>
-          <span className="field-label">Due date</span>
+          <span className="field-label">{t('Due date')}</span>
           <input
             type="date"
             value={dueDate}
@@ -528,7 +533,7 @@ export function TaskForm({
               disabled={busy}
               onClick={() => setConfirmingAction('archive')}
             >
-              Archive
+              {t('Archive|verb')}
             </button>
             <button
               type="button"
@@ -536,7 +541,7 @@ export function TaskForm({
               disabled={busy}
               onClick={() => setConfirmingAction('delete')}
             >
-              Delete permanently
+              {t('Delete permanently')}
             </button>
           </div>
         )}
@@ -547,20 +552,20 @@ export function TaskForm({
           onClick={onCancel}
           disabled={busy}
         >
-          Cancel
+          {t('Cancel')}
         </button>
         <button className="button primary" disabled={busy || Boolean(conflict)}>
-          {busy ? 'Saving…' : task ? 'Save changes' : 'Create task'}
+          {busy ? t('Saving…') : task ? t('Save changes') : t('Create task')}
         </button>
       </footer>
       {task && (
         <>
           <ConfirmDialog
             open={confirmingAction === 'archive'}
-            title="Archive task"
-            message="Archive this task? You can restore it later."
-            confirmLabel="Archive task"
-            cancelLabel="Cancel"
+            title={t('Archive task')}
+            message={t('Archive this task? You can restore it later.')}
+            confirmLabel={t('Archive task')}
+            cancelLabel={t('Cancel')}
             onConfirm={() => {
               setConfirmingAction(null);
               void runFormAction(onArchive);
@@ -569,10 +574,10 @@ export function TaskForm({
           />
           <ConfirmDialog
             open={confirmingAction === 'delete'}
-            title="Delete task permanently"
-            message="Permanently delete this task? This cannot be undone."
-            confirmLabel="Delete permanently"
-            cancelLabel="Cancel"
+            title={t('Delete task permanently')}
+            message={t('Permanently delete this task? This cannot be undone.')}
+            confirmLabel={t('Delete permanently')}
+            cancelLabel={t('Cancel')}
             danger
             onConfirm={() => {
               setConfirmingAction(null);

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
+import { t } from '../i18n';
 import { api } from '../api';
 import { FilterBar } from '../components/FilterBar';
 import { KanbanColumn } from '../components/KanbanColumn';
@@ -166,7 +167,7 @@ export function Board({
     return (
       <div className="loading-panel">
         <span className="spinner" />
-        Loading workspace…
+        {t('Loading workspace…')}
       </div>
     );
   const queryError =
@@ -177,7 +178,7 @@ export function Board({
   )
     return (
       <div className="empty-state error-state">
-        <strong>Could not load the board.</strong>
+        <strong>{t('Could not load the board.')}</strong>
         <span>{queryError.message}</span>
         <button
           className="button"
@@ -189,7 +190,7 @@ export function Board({
             ])
           }
         >
-          Try again
+          {t('Try again')}
         </button>
       </div>
     );
@@ -216,19 +217,20 @@ export function Board({
       />
       {queryError && (
         <p className="filter-note" role="status">
-          Could not refresh the board. Showing the last loaded tasks.{' '}
+          {t('Could not refresh the board. Showing the last loaded tasks.')}{' '}
           <button
             className="link-button"
             onClick={() => void mutations.refreshTasks()}
           >
-            Retry
+            {t('Retry')}
           </button>
         </p>
       )}
       {filtered && !phone && (
         <p className="filter-note">
-          Active filters are stored in the URL. Dragging is paused until filters
-          are cleared to keep persistent ordering unambiguous.
+          {t(
+            'Active filters are stored in the URL. Dragging is paused until filters are cleared to keep persistent ordering unambiguous.'
+          )}
         </p>
       )}
       {phone && !listingHits && (
@@ -245,7 +247,7 @@ export function Board({
         <main
           ref={drag.boardRef}
           className={listingHits ? 'board board-hits' : 'board'}
-          aria-label="Kanban board"
+          aria-label={t('Kanban board')}
           aria-busy={drag.busy}
           tabIndex={-1}
           onScroll={tabs.followScroll}
@@ -269,7 +271,7 @@ export function Board({
             />
           ))}
           {listingHits && columns.length === 0 && (
-            <p className="column-empty">No task matches the search.</p>
+            <p className="column-empty">{t('No task matches the search.')}</p>
           )}
         </main>
         <DragOverlay
@@ -284,7 +286,7 @@ export function Board({
         <button
           type="button"
           className="add-button"
-          aria-label="Add task"
+          aria-label={t('Add task')}
           disabled={drag.controlsDisabled}
           onClick={() => setEditor({ stateId: shownStates[0].id })}
         >
@@ -317,7 +319,7 @@ export function Board({
       )}
       {editor && (
         <Modal
-          title={editor.task ? 'Edit task' : 'Create task'}
+          title={editor.task ? t('Edit task') : t('Create task')}
           onClose={closeEditor}
           wide
           // Archiving a task removes its card and moving it to another column

@@ -120,6 +120,7 @@
     width: calc(100% - 28px);
   }
   .archive-search {
+    flex: none;
     width: 100%;
   }
   .archive-actions {

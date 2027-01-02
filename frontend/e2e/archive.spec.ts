@@ -117,6 +117,10 @@ for (const viewport of [
     const search = page.getByLabel('Search archived tasks');
     const titles = page.locator('.archive-card h2');
 
+    // One row high, also on a phone, where the field stands under the heading.
+    const field = await page.locator('.archive-search').boundingBox();
+    expect(field?.height).toBe(40);
+
     // A phrase from a title only.
     await search.fill('warehouse');
     await expect(titles).toHaveCount(1);

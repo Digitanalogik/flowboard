@@ -1,6 +1,8 @@
+import type { CSSProperties } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, type SortingStrategy } from '@dnd-kit/sortable';
 import { Plus } from 'lucide-react';
+import { t } from '../i18n';
 import type { Assignee, Task, WorkflowState } from '../types';
 import { TaskCard } from './TaskCard';
 
@@ -50,6 +52,7 @@ export function KanbanColumn({
       ref={setNodeRef}
       data-state-id={state.id}
       aria-label={showHeader ? undefined : state.name}
+      style={{ '--state-color': state.color } as CSSProperties}
     >
       {showHeader && (
         <header className="column-header">
@@ -58,13 +61,15 @@ export function KanbanColumn({
             style={{ backgroundColor: state.color }}
           />
           <h2>{state.name}</h2>
-          <span className="count-badge">{tasks.length}</span>
+          <span className={`count-badge ${tasks.length ? '' : 'is-empty'}`}>
+            {tasks.length}
+          </span>
           {onAdd && (
             <button
               className="icon-button"
               disabled={busy}
               onClick={onAdd}
-              aria-label={`Add task to ${state.name}`}
+              aria-label={t('Add task to {state}', { state: state.name })}
             >
               <Plus size={18} />
             </button>
@@ -93,8 +98,8 @@ export function KanbanColumn({
           {!tasks.length && (
             <div className="column-empty">
               {onMove
-                ? 'No tasks in this state.'
-                : 'Drop work here or create a task.'}
+                ? t('No tasks in this state.')
+                : t('Drop work here or create a task.')}
             </div>
           )}
         </div>
