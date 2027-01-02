@@ -28,6 +28,10 @@ for (const [device, viewport] of [
         page.locator('.kanban-column').nth(index).getByText(TITLE);
       const [todo, done] = [column(0), column(3)];
 
+      // The board starts with four columns and nothing in them.
+      await expect(page.locator('.kanban-column')).toHaveCount(4);
+      await expect(page.locator('.task-card')).toHaveCount(0);
+
       // Create.
       await page
         .getByRole('button', {
@@ -66,16 +70,31 @@ for (const [device, viewport] of [
       await page.getByRole('link', { name: 'Board', exact: true }).click();
       await expect(done).toBeVisible();
 
-      // Reset asks first.
-      await page.getByRole('button', { name: 'Reset' }).click();
-      await page
-        .getByRole('alertdialog')
-        .getByRole('button', { name: 'Reset' })
-        .click();
-      await expect(page.getByText(TITLE)).toHaveCount(0);
-      await expect(
-        page.locator('.kanban-column').first().locator('.task-card')
-      ).toHaveCount(3);
+      // Export the board, empty it, and bring it back from the file.
+      const manage = page.getByRole('dialog', { name: 'Manage board' });
+      const asked = page.getByRole('alertdialog');
+      await page.getByRole('button', { name: 'Manage' }).click();
+      const downloading = page.waitForEvent('download');
+      await manage.getByRole('button', { name: 'Export JSON' }).click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toMatch(
+        /^flowboard-\d{4}-\d{2}-\d{2}\.json$/
+      );
+      await manage.getByRole('button', { name: 'Reset' }).click();
+      await asked.getByRole('button', { name: 'Delete tasks' }).click();
+      await expect(manage).toBeHidden();
+      await expect(page.locator('.task-card')).toHaveCount(0);
+      await expect(page.locator('.kanban-column')).toHaveCount(4);
+
+      await page.getByRole('button', { name: 'Manage' }).click();
+      const choosing = page.waitForEvent('filechooser');
+      await manage.getByRole('button', { name: 'Import JSON' }).click();
+      await (await choosing).setFiles(await download.path());
+      await asked.getByRole('button', { name: 'Replace' }).click();
+      await expect(manage).toBeHidden();
+      await expect(done).toBeVisible();
+      await page.reload();
+      await expect(done).toBeVisible();
 
       expect(calls).toEqual([]);
       expect(

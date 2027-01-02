@@ -1,5 +1,5 @@
 {
-  "name": "Flowboard demo",
+  "name": "Flowboard",
   "short_name": "Flowboard",
   "description": "A Kanban board that keeps its tasks in this browser.",
   "start_url": "./#/board",

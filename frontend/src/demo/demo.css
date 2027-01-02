@@ -8,8 +8,7 @@
   height: var(--demo-bar);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   padding: 0 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
@@ -17,14 +16,35 @@
   font-size: 13px;
 }
 .demo-bar p {
+  flex: 1;
   margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.2;
 }
-.demo-bar strong {
-  margin-right: 4px;
-  color: var(--text);
+.demo-bar > .button {
+  min-height: 32px;
+  padding: 4px 12px;
+}
+.manage-board > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.manage-board > div:last-of-type {
+  border: 0;
+}
+.manage-board p {
+  margin: 0;
+}
+.manage-board .button {
+  min-height: 44px;
+}
+
+/* Nobody shares this board. */
+.brand small {
+  display: none;
 }
 
 /* The bar takes its height from the app, so the page does not get longer. */

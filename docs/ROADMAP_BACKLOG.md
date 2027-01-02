@@ -66,7 +66,7 @@ Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) 
 | ----- | --------------- | ------ | ------------------- | -------- | ------- |
 | BL-68 | P2 S            | WS-2   | BL-60, BL-64        | -        | Add the licence the maintainer chooses, a security policy, and a README that opens with pictures and the shortest working start. |
 | BL-69 | P2 M            | WS-4   | BL-65, BL-68, BL-93 | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
-| BL-70 | P2 S            | WS-4   | BL-55               | -        | Publish the static demo, which keeps tasks in the visitor's browser and needs no server, sign-in or database. **Waits on maintainer:** the address and the host |
+| BL-70 | P2 S            | WS-4   | BL-55               | -        | Publish the browser version from every release tag. It is online since 2027-01-02, and each update is an upload by hand. **Waits on maintainer:** how the host takes files |
 | BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---

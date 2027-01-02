@@ -1,4 +1,5 @@
-import type { Assignee, Priority, Task, WorkflowState } from '../types';
+import type { Assignee, Task, WorkflowState } from '../types';
+import { withoutExamples } from './oldExamples';
 
 /** A task as it is saved: ids only, like a database row. */
 export type StoredTask = Omit<Task, 'state' | 'assignee'>;
@@ -58,105 +59,51 @@ export function newId(): string {
     .join('-');
 }
 
-function inDays(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-export function exampleBoard(): DemoData {
+/** The columns of a new installation (`InitialSchema.ts`) and nothing in them. */
+function emptyBoard(): DemoData {
   const now = new Date().toISOString();
-  const stamps = { createdAt: now, updatedAt: now };
-  const states = (
-    [
-      ['ToDo', '#64748b'],
-      ['In Progress', '#3b82f6'],
-      ['Testing', '#a855f7'],
-      ['Done', '#22c55e'],
-    ] as const
-  ).map(([name, color], position) => ({
-    id: newId(),
-    name,
-    color,
-    position,
-    isCompletionState: name === 'Done',
-    ...stamps,
-  }));
-  const assignees = (
-    [
-      ['Alex', '#6366f1'],
-      ['Sam', '#0d9488'],
-    ] as const
-  ).map(([name, avatarColor]) => ({
-    id: newId(),
-    name,
-    avatarColor,
-    ...stamps,
-  }));
-  const [alex, sam] = assignees;
-  const columns: [string, string, Priority, string | null, number | null][][] =
-    [
-      [
-        [
-          'Open this card',
-          'Change anything and save. Then reload the page: the change is still here.',
-          'HIGH',
-          null,
-          null,
-        ],
-        ['Renew the passport', 'Bring two photos.', 'MEDIUM', alex.id, 21],
-        ['Buy coffee', '', 'LOW', null, 1],
-      ],
-      [
-        [
-          'Move me to Done',
-          'Use the Move button on a phone. On a computer, drag the card.',
-          'HIGH',
-          sam.id,
-          2,
-        ],
-        ['Plan the summer trip', 'Trains first.', 'MEDIUM', alex.id, 30],
-      ],
-      [['Fix the bike light', 'Ride once in the dark.', 'LOW', sam.id, 4]],
-      [['Pay the electricity bill', '', 'CRITICAL', alex.id, -1]],
-    ];
   return {
     version: 1,
-    states,
-    assignees,
-    tasks: columns.flatMap((cards, column) =>
-      cards.map(
-        ([title, description, priority, assigneeId, due], position) => ({
-          id: newId(),
-          title,
-          description,
-          stateId: states[column].id,
-          assigneeId,
-          priority,
-          dueDate: due === null ? null : inDays(due),
-          position,
-          version: 1,
-          archivedAt: null,
-          ...stamps,
-        })
-      )
-    ),
+    states: (
+      [
+        ['ToDo', '#64748b'],
+        ['In Progress', '#3b82f6'],
+        ['Testing', '#a855f7'],
+        ['Done', '#22c55e'],
+      ] as const
+    ).map(([name, color], position) => ({
+      id: newId(),
+      name,
+      color,
+      position,
+      isCompletionState: name === 'Done',
+      createdAt: now,
+      updatedAt: now,
+    })),
+    assignees: [],
+    tasks: [],
   };
+}
+
+function saved(): DemoData | null {
+  try {
+    return JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? 'null'
+    ) as DemoData | null;
+  } catch {
+    // Unreadable text cannot be repaired, so the board starts empty.
+    return null;
+  }
 }
 
 /** Every request reads the store again, so two open tabs see one board. */
 export function load(): DemoData {
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? 'null'
-    ) as DemoData | null;
-    // People keep tasks here. A new format has to convert the old one.
-    if (saved?.version === 1) return saved;
-  } catch {
-    // Unreadable text cannot be repaired, so the example board comes back.
-  }
-  const data = exampleBoard();
+  const board = saved();
+  // People keep tasks here, so convert an old board in place and leave
+  // `version` alone. A page from before the change, still open or cached, would
+  // start over from a number that it does not know.
+  if (board?.version === 1) return withoutExamples(board);
+  const data = emptyBoard();
   save(data);
   return data;
 }
@@ -165,6 +112,7 @@ export function save(data: DemoData): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
-export function reset(): void {
-  save(exampleBoard());
+/** Empties the board and the archive. Columns and people stay. */
+export function deleteTasks(): void {
+  save({ ...load(), tasks: [] });
 }

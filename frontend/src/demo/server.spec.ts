@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignee, Task, WorkflowState } from '../types';
 import { answer } from './server';
-import { reset, STORAGE_KEY } from './storage';
+import { deleteTasks, STORAGE_KEY } from './storage';
 
 async function call<Body>(
   method: string,
@@ -39,16 +39,41 @@ async function expectNoGaps(): Promise<void> {
     );
 }
 
-describe('demo server', () => {
+describe('a new board', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('starts with an example board and keeps it', async () => {
-    const first = await tasks();
-    expect(first.length).toBeGreaterThan(4);
-    expect(await tasks()).toEqual(first);
-    expect(localStorage.getItem(STORAGE_KEY)).toContain(first[0].title);
+  it('has the columns of a new installation and nothing else', async () => {
+    const first = await states();
+    expect(first.map(state => state.name)).toEqual([
+      'ToDo',
+      'In Progress',
+      'Testing',
+      'Done',
+    ]);
+    expect(
+      first.filter(state => state.isCompletionState).map(state => state.name)
+    ).toEqual(['Done']);
+    expect(await tasks()).toEqual([]);
+    expect(await tasks(true)).toEqual([]);
+    expect((await call('GET', '/assignees')).body).toEqual([]);
+    expect(await states()).toEqual(first);
+  });
+
+  it('replaces a board that cannot be read', async () => {
+    localStorage.setItem(STORAGE_KEY, '{"version":1,');
+    expect(await states()).toHaveLength(4);
+    expect(await tasks()).toEqual([]);
+  });
+});
+
+describe('demo server', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    for (const state of await states())
+      for (const number of [1, 2, 3])
+        await create(`${state.name} ${number}`, state.id);
   });
 
   it('saves a new task last in its column', async () => {
@@ -188,13 +213,15 @@ describe('demo server', () => {
   });
 
   it('unassigns the tasks of a deleted person', async () => {
-    const [person] = (await call<Assignee[]>('GET', '/assignees')).body;
-    const before = await tasks();
+    const person = (
+      await call<Assignee>('POST', '/assignees', { name: 'Maija' })
+    ).body;
+    const [first] = await tasks();
+    await call('PATCH', `/tasks/${first.id}`, { assigneeId: person.id });
+    expect((await tasks())[0].assignee?.name).toBe('Maija');
     await call('DELETE', `/assignees/${person.id}`);
-    expect(await tasks()).toHaveLength(before.length);
-    expect(
-      (await tasks()).filter(task => task.assigneeId === person.id)
-    ).toEqual([]);
+    expect(await tasks()).toHaveLength(12);
+    expect((await tasks())[0].assignee).toBeNull();
   });
 
   it('says so when the browser has no room, and keeps the old board', async () => {
@@ -215,10 +242,15 @@ describe('demo server', () => {
     expect(await tasks()).toEqual(before);
   });
 
-  it('brings the example board back on reset', async () => {
-    const [todo] = await states();
-    await create('Mine', todo.id);
-    reset();
-    expect((await tasks()).map(task => task.title)).not.toContain('Mine');
+  it('loses its tasks but not its columns and people in a reset', async () => {
+    await call('POST', '/states', { name: 'Ideas', color: '#000000' });
+    await call('POST', '/assignees', { name: 'Maija' });
+    const [first] = await tasks();
+    await call('POST', `/tasks/${first.id}/archive`);
+    deleteTasks();
+    expect(await tasks()).toEqual([]);
+    expect(await tasks(true)).toEqual([]);
+    expect(await states()).toHaveLength(5);
+    expect((await call<Assignee[]>('GET', '/assignees')).body).toHaveLength(1);
   });
 });

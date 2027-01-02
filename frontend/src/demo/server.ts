@@ -12,6 +12,7 @@ import type {
   UpdateTaskInput,
   WorkflowState,
 } from '../types';
+import { byPosition, column, renumber } from './columns';
 import { load, newId, save, type DemoData, type StoredTask } from './storage';
 
 /**
@@ -21,8 +22,8 @@ import { load, newId, save, type DemoData, type StoredTask } from './storage';
  * the real one does not have.
  */
 
-const MAX_WORKFLOW_STATES = 50;
-const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
+export const MAX_WORKFLOW_STATES = 50;
+export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
 
 class Refusal extends Error {
   constructor(
@@ -45,22 +46,6 @@ function text(value: string, label: string, max: number): string {
   if (trimmed.length < 1 || trimmed.length > max)
     throw new Refusal(400, `${label} must have 1 to ${max} characters`);
   return trimmed;
-}
-
-function byPosition(a: { position: number }, b: { position: number }): number {
-  return a.position - b.position;
-}
-
-function renumber(rows: { position: number }[]): void {
-  rows.forEach((row, index) => {
-    row.position = index;
-  });
-}
-
-function column(data: DemoData, stateId: string): StoredTask[] {
-  return data.tasks
-    .filter(task => task.archivedAt === null && task.stateId === stateId)
-    .sort(byPosition);
 }
 
 function stateOf(
