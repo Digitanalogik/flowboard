@@ -1,10 +1,10 @@
 # Flowboard on AWS
 
-What we have decided, measured and priced. The scripts for the browser version and a private test server ran on AWS on 2027-01-02, all but `demo.sh remove`. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. The cluster estimates below apply only to the Kubernetes option.
+What we have decided, measured and priced. The browser-version and test-server scripts ran on AWS on 2027-01-02, except `demo.sh remove`. One-week bill check: 2027-01-03 evening–2027-01-10; 1.0.8 freezes the AWS code under measurement. [BL-77](backlog/BL-77.md) waits for the maintainer to select the environment for issue #24. Cluster estimates: Kubernetes only.
 
 ## Commands
 
-The scripts use your own AWS credentials, show the account, and ask before they create or delete anything. Both have `status` and `help`.
+The scripts use your AWS credentials, show the account, and ask before creating or deleting anything. Both have `status` and `help`.
 
 | To | Run |
 | --- | --- |
@@ -19,7 +19,7 @@ The scripts use your own AWS credentials, show the account, and ask before they 
 
 ## Decisions
 
-The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-02. The last two follow from the prices and limits below.
+The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-02; the last two follow from prices and limits below.
 
 1. **Lowest cost first.** One person tests. No load balancer and no second server.
 2. **Use the maintainer's existing account.** It gets no sign-up credits, because AWS gives those only to people who have never had an account. Do not suggest a new account to get them.
@@ -44,7 +44,7 @@ The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-0
 
 ## What the options cost
 
-US dollars a month in Stockholm (`eu-north-1`), without VAT, from AWS's price lists of December 2026. Check them again before relying on a small difference. "40 hours" means that everything that can stop is stopped the rest of the time.
+US dollars a month in Stockholm (`eu-north-1`), without VAT, from AWS's December 2026 price lists. Re-check before relying on small differences. "40 hours" means everything that can stop is stopped the rest of the time.
 
 | Option | 40 hours | Always on |
 | --- | ---: | ---: |

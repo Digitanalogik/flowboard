@@ -60,8 +60,8 @@ A merging PR adds its own row here, in ID order, with its commit or its branch n
 | BL-59 | - | `ws/bl59-app-manifest` | An app icon in the tab, a standalone home-screen manifest with Critical tasks and Archive shortcuts, a title per page, and a browser bar that follows the theme in use. |
 | BL-60 | - | `ws/bl60-maintenance` | Dev-only `glob` advisories cleared through the 15.0.21 override; browser tests start beside a running dev server. |
 | BL-65 | AUD-29 | `ws/bl65-listed-tiles` | Sign-in refuses accounts without a matching role or a listed, verified email. `OIDC_UNMAPPED_ACCESS=viewer` lets them read the board, as before. |
-| BL-70 | - | `18192a2` | Browser version Todoviestin built and published with `aws/demo/demo.sh` (S3 + CloudFront), Finnish and English, starts empty with Install, Export, Import and Reset; `ws/aws-deployment`. |
+| BL-70 | - | `18192a2` | Browser version Todoviestin built and published with `aws/demo/demo.sh` (S3 + CloudFront), Finnish and English; real-phone and cross-device evidence pending; `ws/aws-deployment`. |
 | BL-78 | - | `b1b1ab8` | Validated worktree slots before Compose use and removal, added slot recovery, and tested the generated setup commands and failure paths in the runbook. |
 | BL-79 | - | `ws/bl79-request-origin` | Other websites can no longer read or change the board through a visitor's browser: a known host name, a known origin for writes, and JSON bodies only. |
 | BL-80 | - | `ws/bl80-api-query` | Bounded database waits (`503` + `Retry-After` on a timeout), a readiness probe with its own connection, and `400` for a NUL character. |
-| BL-83 | - | `18192a2` | Private AWS test server (`aws/dev-server`) built and run twice on 2027-01-02: no open port, off unless started, nightly stop; `ws/aws-deployment`. The week's bill check is still pending. |
+| BL-83 | - | `18192a2` | Private AWS test server (`aws/dev-server`) built and run twice on 2027-01-02: no open port, off unless started, nightly stop; one-week bill check from 2027-01-03 evening. |

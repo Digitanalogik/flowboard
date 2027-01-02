@@ -32,9 +32,9 @@ Waves 0–2 built the foundation. The next three releases are ordered by what th
 
 The targets come from the maintainer's own board. They are aims, not promises.
 
-### 1.0.8 · Browser version and phone layout (interim, released 2027-01-02)
+### 1.0.8 · Browser version and phone layout (interim, candidate for 2027-01-02)
 
-Delivered, in [DELIVERED.md](DELIVERED.md): `BL-70` (browser version Todoviestin, published with `aws/demo/demo.sh`) and `BL-83` (private AWS test server, run twice on 2027-01-02). Built but not yet decided: the one-state phone layout with tabs and a Move menu on the phone (`BL-61`, `BL-62` — phone-only so far; seven days of real-phone use decide). No backend, API or schema change. Still open: a real-phone trial and the week's AWS bill. Next is `1.1.0` (phone held upright); `BL-61` and `BL-62` gate it.
+Delivered: `BL-70` (Todoviestin via `aws/demo/demo.sh`) and `BL-83` (AWS test server, run twice on 2027-01-02). Maintainer accepted both closures with evidence pending: real-phone trial, cross-device export/import, update persistence, and one-week AWS bill check (2027-01-03 evening–2027-01-10). The release freezes the AWS code under measurement. Phone layout (`BL-61`, `BL-62`) still undecided: seven days of real-phone use decide. No backend, API or schema change. Next: `1.1.0`.
 
 ### 1.0.7 · Daily use runs smoothly (released 2027-01-01)
 
