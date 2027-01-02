@@ -39,7 +39,8 @@ The maintainer decided the first three on 2027-01-01 and the fourth on 2027-01-0
 
 - **A browser keeps a separate board for every address.** Export yours before you move here, and before `remove`: a deleted address never comes back.
 - CloudFront's **Free plan** costs nothing and never bills for more. It covers 1 million requests and 100 GB a month. An account can have three, but none while it is on AWS's own Free Tier plan.
-- The plan requires a firewall (web ACL), which costs 5 dollars a month without the plan. The template makes both, and `demo.sh` checks the plan after every publish. `off` answers 403, and `on` brings the same address back.
+- The plan requires a firewall (web ACL), which costs 5 dollars a month without the plan. The template makes both, and `publish` checks the plan every time.
+- `off` answers 403, and `on` brings the address back. `remove` turns it off, ends the plan and deletes the rest.
 
 ## What the options cost
 
@@ -76,7 +77,7 @@ Measured with 1.0.6 in Compose on x86, with its container limits:
 
 Without Docker, 1.0.7 needs about 140 MB with a few tasks and 225 MB with 10,000 archived ones (x86, sign-in off). Node takes most of it.
 
-So a server with 0.5 GB, such as a `t3.nano`, could hold Flowboard only without Docker, with a swap file and with everything built elsewhere. It is also no saving: always on, a `t3.nano` and its address cost more than the `t4g.small` with its free hours.
+So a server with 0.5 GB, such as a `t3.nano`, could hold Flowboard only without Docker, with a swap file and built elsewhere. It saves nothing either: always on, it costs more than a `t4g.small` with its free hours.
 
 Images and build files take about 1.7 GB. In an Amazon Linux container on x86 the first start used 38 seconds of processor time and managed with 1,200 MB and no swap file. On a `t4g.small` (ARM) the board answered in about six minutes, with 3.6 GB of disk in use.
 
