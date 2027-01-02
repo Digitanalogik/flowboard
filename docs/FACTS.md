@@ -6,9 +6,9 @@ Generated from the source by `node scripts/check-doc-facts.mjs --write`. Do not 
 | Fact | Value |
 | --- | --- |
 | Runtime | Node `26` (.nvmrc); engines.node `>=26.0.0` backend, `>=26.0.0` frontend |
-| Package versions | `flowboard-backend` 1.0.7; `flowboard-frontend` 1.0.7 |
-| Compose image tag default | `1.0.7` |
-| Kustomize image tags | `1.0.7` |
+| Package versions | `flowboard-backend` 1.0.8; `flowboard-frontend` 1.0.8 |
+| Compose image tag default | `1.0.8` |
+| Kustomize image tags | `1.0.8` |
 | HTTP routes | 24 |
 <!-- facts:end -->
 
@@ -19,12 +19,12 @@ Written by `node scripts/check-doc-facts.mjs --write-release` in the release pul
 <!-- release-snapshot:start -->
 | Fact | Value |
 | --- | --- |
-| Release | 1.0.7 |
-| Production source | 79 files; 12,136 LOC |
+| Release | 1.0.8 |
+| Production source | 100 files; 14,938 LOC |
 | Backend unit tests | 10 suites; 181 cases |
 | Backend integration tests | 13 suites; 162 cases |
-| Frontend unit tests | 17 suites; 183 cases |
-| Browser E2E | 10 suites; 59 cases |
+| Frontend unit tests | 27 suites; 243 cases |
+| Browser E2E | 12 suites; 71 cases |
 <!-- release-snapshot:end -->
 
 ## How they are counted

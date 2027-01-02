@@ -27,7 +27,7 @@ configMapGenerator:
       # callback follows the HTTPS origin. The base and lan-nodeport overlays
       # keep AUTH_MODE=disabled_trusted_lan.
       #
-      # The pinned application tag (1.0.7) carries the BL-48/BL-49/BL-53 auth
+      # The pinned application tag (1.0.8) carries the BL-48/BL-49/BL-53 auth
       # code, so this overlay enforces sessions on the pinned tags. Before
       # applying, substitute the real issuer, client id and callback host in
       # the private copy, and provide OIDC_CLIENT_SECRET through the external
@@ -41,7 +41,7 @@ configMapGenerator:
 images:
   - name: localhost/digitanalogik/flowboard-backend
     newName: localhost/digitanalogik/flowboard-backend
-    newTag: 1.0.7
+    newTag: 1.0.8
   - name: localhost/digitanalogik/flowboard-frontend
     newName: localhost/digitanalogik/flowboard-frontend
-    newTag: 1.0.7
+    newTag: 1.0.8

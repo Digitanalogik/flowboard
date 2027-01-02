@@ -31,7 +31,7 @@ configMapGenerator:
       - AUTH_MODE=disabled_trusted_lan
       - PUBLIC_INTERNET_MODE=false
       # BL-49/BL-53: OIDC session login is opt-in via AUTH_MODE=enforced.
-      # The pinned 1.0.7 image carries the BL-48/BL-49/BL-53 auth code, so
+      # The pinned 1.0.8 image carries the BL-48/BL-49/BL-53 auth code, so
       # AUTH_MODE=enforced is honoured by the pinned tag. Non-secret provider
       # identity lives here;
       # OIDC_CLIENT_SECRET is read from the external flowboard-oidc Secret via
@@ -44,7 +44,7 @@ configMapGenerator:
       - OIDC_MEMBER_ROLES=member,flowboard-member
       - OIDC_ADMIN_EMAILS=
       - OIDC_MEMBER_EMAILS=
-      # Refuses accounts that match no role and no email. The pinned 1.0.7
+      # Refuses accounts that match no role and no email. The pinned 1.0.8
       # image honours this setting; images up to 1.0.6 ignore it and let such
       # accounts read the whole board.
       - OIDC_UNMAPPED_ACCESS=deny

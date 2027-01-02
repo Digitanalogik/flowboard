@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: database-migration
-          image: localhost/digitanalogik/flowboard-backend:1.0.7
+          image: localhost/digitanalogik/flowboard-backend:1.0.8
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c"]
           args:
@@ -73,7 +73,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: backend
-          image: localhost/digitanalogik/flowboard-backend:1.0.7
+          image: localhost/digitanalogik/flowboard-backend:1.0.8
           imagePullPolicy: IfNotPresent
           command: ["node", "dist/main.js"]
           envFrom:

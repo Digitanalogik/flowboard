@@ -1,10 +1,10 @@
 # Flowboard delivery plan
 
-**Register state · 2027-01-02 · rolled up through `0f5e3cf` (`v1.0.7`).** The original plan was written at baseline `75ca639`.
+**Register state · 2027-01-02 · rolled up through `18192a2` (`main`, before the `1.0.8` release prep).** The original plan was written at baseline `75ca639`.
 
 Open work only. Finished items are in [DELIVERED.md](DELIVERED.md); every open item has a spec in [backlog/](backlog/).
 
-**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
+**Release verdict · Wave 0 and Wave 1 are delivered.** Partial updates persist relations and preserve overlapping edits, ordering is constrained and row-locked in PostgreSQL, keyboard drag pickup and drop geometry are stable, and CI boots the real read-only container stack ([DELIVERED.md](DELIVERED.md)). Wave 2's delivery slices are complete, and `1.0.7` is released for trusted LANs. The interim `1.0.8` adds the browser version and the AWS scripts with no backend change. The `BL-21` child slices continue beside the value releases below. Keep deployments on a trusted LAN until Wave 4's **Public-Internet Launch Gate** (`BL-27`, whose child slices are delivered, on top of the delivered `BL-42` staging ingress) passes full negative-access verification and the live ingress evidence linked from `BL-42` is recorded.
 
 ---
 
@@ -31,6 +31,10 @@ Waves 0–2 built the foundation. The next three releases are ordered by what th
 | 1.3.0   | 30 Apr 2027 | Ready to announce       | A licence, a clear README, ready-made images, a demo in the browser, and labels for several projects  | A stranger starts Flowboard from the README alone                    |
 
 The targets come from the maintainer's own board. They are aims, not promises.
+
+### 1.0.8 · Browser version and phone layout (interim, released 2027-01-02)
+
+Delivered, in [DELIVERED.md](DELIVERED.md): `BL-70` (browser version Todoviestin, published with `aws/demo/demo.sh`) and `BL-83` (private AWS test server, run twice on 2027-01-02). Built but not yet decided: the one-state phone layout with tabs and a Move menu on the phone (`BL-61`, `BL-62` — phone-only so far; seven days of real-phone use decide). No backend, API or schema change. Still open: a real-phone trial and the week's AWS bill. Next is `1.1.0` (phone held upright); `BL-61` and `BL-62` gate it.
 
 ### 1.0.7 · Daily use runs smoothly (released 2027-01-01)
 
@@ -66,7 +70,6 @@ Start the archive slices when the [measured triggers](backlog/BL-21.md#trigger) 
 | ----- | --------------- | ------ | ------------------- | -------- | ------- |
 | BL-68 | P2 S            | WS-2   | BL-60, BL-64        | -        | Add the licence the maintainer chooses, a security policy, and a README that opens with pictures and the shortest working start. |
 | BL-69 | P2 M            | WS-4   | BL-65, BL-68, BL-93 | -        | Publish versioned, immutable container images from release tags, so nobody has to build Flowboard to run it. |
-| BL-70 | P2 S            | WS-4   | BL-55               | -        | Publish the browser version from every release tag. `aws/demo/demo.sh` puts it on AWS for nothing a month. **Waits on maintainer:** choose the new AWS address or the present host, then try it on a real phone |
 | BL-71 | P2 L            | WS-1   | BL-64               | -        | Add coloured labels and a label filter, so several projects share one board. **Split:** pending — schema and API first, then card, form and filter UI |
 
 ---
@@ -100,7 +103,7 @@ Use `BL-76` for field feedback. Confirm a week of daily use without a blocker be
 | K A1/B, D A1–2/B1 · request origin and database waits | `BL-79` and `BL-80` merged, including discarding a timed-out connection. Check the real candidate through its proxy. A per-statement limit is not a request deadline. |
 | K A2/D, D A3/B1 · authority | [Session invalidation](backlog/BL-67.md), [viewer controls](backlog/BL-91.md) and [role policy](backlog/BL-27.md) have separate checks. Decide who may administer a shared board before inviting others. |
 | K A3/D, D D1–3 · phone | `BL-58` reached the 170 px target with a pinned header. Phones have the Move menu, and [other screens](backlog/BL-62.md) come next. Filtered results allow a state change. Reordering requires the full list. The maintainer chose tabs after comparing both layouts. Validate them on [real devices](backlog/BL-76.md). |
-| K A4/B, D A4–5/B2 · environments | [Choose the target](backlog/BL-77.md) before building. [Private testing](backlog/BL-83.md) uses disposable data. Neither a reboot nor a different identity provider proves launch readiness. |
+| K A4/B, D A4–5/B2 · environments | [Choose the target](backlog/BL-77.md) before building. Private AWS testing uses disposable data. Neither a reboot nor a different identity provider proves launch readiness. |
 | K C, D C1–2 · scale and tenancy | [Measure the serving process](backlog/BL-21.md). Replace full-list counts before pagination. Keep drag rollback. Require a real machine client for `BL-43` and a second team for [isolation](backlog/BL-44.md). Labels group work without changing access. |
 | K A5/E, D A6/E · process | Keep independent review and reservations. Compare active branches to the register at handoff. Record the exact tested image in the release PR. Keep `BL-52` retired. File individual [experiments](backlog/BL-28.md) only for observed friction. Mine, quick add, undo and history are suggestions, not commitments. |
 
@@ -161,10 +164,9 @@ Follow the [claim and setup steps](WORKTREE_WORKFLOW.md#1-claim) and confirm tha
 
 | ID    | Priority / size | Stream | After | Evidence | Outcome |
 | ----- | --------------- | ------ | ----- | -------- | ------- |
-| BL-83 | P2 M            | WS-4   | -     | -        | Give the maintainer a private test server on AWS that is off unless somebody starts it, has no open port, and costs about a dollar a month. It ran on AWS on 2027-01-02. **Waits on maintainer:** the week's bill |
 | BL-92 | P2 S            | WS-4   | BL-25 | -        | Back up and restore a board that runs in Compose with one command each. Only the cluster has backups today, and a board in daily use should not depend on one disk. |
 
-Neither holds up a release. `BL-92` can start at any time. `BL-83` ran on AWS on 2027-01-02; [Flowboard on AWS](AWS.md) has its commands, decisions and prices.
+It holds up no release and `BL-92` can start at any time.
 
 ---
 
