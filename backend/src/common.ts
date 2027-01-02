@@ -180,6 +180,8 @@ export function translateDatabaseError(
       return new BadRequestException('Referenced resource does not exist');
     }
     case '23514':
+    // A text that is too long. Emoji variants count once in the DTO check.
+    case '22001':
       return new BadRequestException(
         'Invalid value violates database constraint'
       );

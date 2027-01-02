@@ -34,6 +34,9 @@ export const fiServer: Record<string, string> = {
   'targetIndex is outside the destination column':
     'Taulu muuttui. Siirrä tehtävä uudelleen.',
   'Two columns have the same name': 'Kahdella sarakkeella on sama nimi.',
+  'The board has changed. Look at it again before you replace it.':
+    'Taulu on muuttunut. Katso se uudelleen ennen kuin korvaat sen.',
+  'Saved board not found': 'Talletettua taulua ei ole enää.',
   'Sign-in failed': 'Kirjautuminen epäonnistui.',
   'Sign-in is not available': 'Kirjautuminen ei ole käytettävissä.',
   'Sign-in is not configured': 'Kirjautumista ei ole otettu käyttöön.',

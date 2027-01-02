@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - **Finnish and English.** The app opens in Finnish in a browser that speaks Finnish or whose clock is in Finland, and a FI/EN switch changes it: in the header on a wide screen, under Manage board on a narrow one. Column names stay as people wrote them (`BL-94`).
-- **The whole board as a file.** Manage board exports every task, person and column to JSON and imports such a file in place of the board. An import replaces everybody's board. With sign-in on, only an admin can do it. The app saves the current board to a file first. The browser version uses the same files, so a board can move either way. Through the `public-ingress` overlay a file can be at most 256 kB (`BL-94`).
+- **The whole board as a file.** Manage board exports every task, person and column to JSON and imports such a file in place of the board. An import replaces everybody's board. With sign-in on, only an admin can do it. The server keeps the ten latest boards that were replaced, and an admin can bring one back under Manage board. So a task you deleted can still be in such a copy. If somebody changes the board while you confirm, the app asks again. The browser version uses the same files, so a board can move either way. Through the `public-ingress` overlay a file can be at most 256 kB (`BL-94`).
 - **Worktrees live in `../flowboard-worktrees/`.** Remove finished ones before you update. Merge `main` into an open one, then move it with `git worktree move`.
 
 ## 1.0.8 — 2027-01-02

@@ -59,3 +59,21 @@
 .manage-board .button {
   min-height: 44px;
 }
+
+.manage-board label {
+  display: grid;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  gap: 8px;
+  min-width: 0;
+}
+.manage-board select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}

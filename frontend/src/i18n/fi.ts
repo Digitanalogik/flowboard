@@ -279,10 +279,18 @@ export const fi = {
   Manage: 'Hallinta',
   'Manage board': 'Taulun hallinta',
   Language: 'Kieli',
-  'This changes the board for everybody. The current one is first saved as a file on this device.':
-    'Taulu vaihtuu kaikilta käyttäjiltä. Nykyinen taulu tallentuu ensin tiedostona tälle laitteelle.',
+  'This changes the board for everybody. The server keeps the current one, and you can bring it back here.':
+    'Taulu vaihtuu kaikilta käyttäjiltä. Nykyinen taulu jää palvelimelle talteen, ja voit palauttaa sen täältä.',
+  'The board has changed. Replace it anyway?':
+    'Taulu on muuttunut. Korvataanko se silti?',
+  'The earlier board has {tasks}, {columns} and {people}.':
+    'Aiemmassa taulussa on {tasks}, {columns} ja {people}.',
+  'Brings back a board that was replaced.': 'Palauttaa korvatun taulun.',
+  'Bring back': 'Palauta',
+  'Exported {name}. It is larger than 10 MB, so no board can import it.':
+    'Viety tiedostoon {name}. Se on yli 10 megatavua, joten sitä ei voi tuoda mihinkään tauluun.',
   'The export failed.': 'Vienti epäonnistui.',
-  'Board imported.': 'Taulu tuotu.',
+  'The board was replaced.': 'Taulu vaihdettu.',
   'The server did not confirm the import. Check the board before you try again.':
     'Palvelin ei vahvistanut tuontia. Tarkista taulu, ennen kuin yrität uudelleen.',
   'Every task, person and column in one file.':

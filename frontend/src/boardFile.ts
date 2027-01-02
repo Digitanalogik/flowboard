@@ -5,6 +5,9 @@ import type { Assignee, BoardFile, BoardTask, WorkflowState } from './types';
 export const MAX_WORKFLOW_STATES = 50;
 export const MAX_ACTIVE_TASKS_PER_COLUMN = 1000;
 
+/** The largest body that the backend and Nginx take for an import. */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
 /** What a file keeps of a board. */
 export type BoardRows = Pick<BoardFile, 'states' | 'assignees' | 'tasks'>;
 
@@ -49,32 +52,51 @@ export function toFile(
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return {
     name: `${product}-${day}.json`,
-    text: `${JSON.stringify(file, null, 2)}\n`,
+    // Without line breaks, so the file is as large as the import that sends it.
+    text: JSON.stringify(file),
   };
 }
 
-// The limits follow the backend's `*.dto.ts`.
+// The limits follow the backend's `board.dto.ts`, so that whatever a server
+// exports can be read here, and whatever passes here is taken by a server.
 type Check = (value: unknown) => boolean;
 const matches =
   (pattern: RegExp): Check =>
   value =>
     typeof value === 'string' && pattern.test(value);
+/** As `validator` counts: an emoji is one, also with a variant mark. */
+const lengthOf = (text: string) =>
+  text.length -
+  (text.match(/[^\uFE0F\uFE0E][\uFE0F\uFE0E]/g) ?? []).length -
+  (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) ?? []).length;
 const isText =
   (shortest: number, longest: number): Check =>
   value =>
     typeof value === 'string' &&
-    value.trim().length >= shortest &&
-    value.length <= longest;
+    lengthOf(value) >= shortest &&
+    lengthOf(value) <= longest;
 const isWhole =
   (smallest: number): Check =>
   value =>
-    Number.isSafeInteger(value) && (value as number) >= smallest;
-const isMoment: Check = value =>
-  typeof value === 'string' && !Number.isNaN(Date.parse(value));
-const isDay: Check = value =>
-  matches(/^\d{4}-\d{2}-\d{2}$/)(value) && isMoment(value);
+    Number.isInteger(value) &&
+    (value as number) >= smallest &&
+    (value as number) <= 1_000_000_000;
+const isMoment: Check = value => {
+  if (
+    typeof value !== 'string' ||
+    !/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/.test(value)
+  )
+    return false;
+  // `Date` reads 30 February as 2 March.
+  const date = new Date(value);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 19) === value.slice(0, 19)
+  );
+};
+const isDay: Check = value => isMoment(`${value}T00:00:00Z`);
 const isId = matches(/^[\w-]{1,64}$/);
-const isColor = matches(/^#([\da-f]{3,4}){1,2}$/i);
+const isColor = matches(/^#?([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i);
 const orNull =
   (check: Check): Check =>
   value =>
@@ -112,6 +134,15 @@ const TASK = {
   updatedAt: isMoment,
 } satisfies Record<keyof BoardTask, Check>;
 
+/** Trims names as the backend does, and gives a colour the "#" CSS needs. */
+function normal(field: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (field === 'name' || field === 'title') return value.trim();
+  return /color$/i.test(field) && isColor(value)
+    ? `#${value.replace('#', '')}`
+    : value;
+}
+
 function readRows<Row extends { id: string }>(
   file: Record<string, unknown>,
   list: string,
@@ -125,7 +156,7 @@ function readRows<Row extends { id: string }>(
     // Only the known fields are taken from the file.
     const row: Record<string, unknown> = {};
     for (const [field, isValid] of Object.entries(fields)) {
-      row[field] = value?.[field];
+      row[field] = normal(field, value?.[field]);
       if (!isValid(row[field]))
         throw new Error(
           t('{place} is missing or has a wrong value.', {

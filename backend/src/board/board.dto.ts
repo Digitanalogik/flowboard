@@ -10,7 +10,6 @@ import {
   IsHexColor,
   IsInt,
   IsString,
-  IsUUID,
   Length,
   Matches,
   Max,
@@ -35,13 +34,23 @@ const nullable = () => ValidateIf((_, value) => value !== null);
 
 const ISO_MOMENT = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 
+/** `Date` reads 30 February as 2 March, and PostgreSQL refuses it. */
+function isRealMoment(value: string): boolean {
+  const date = new Date(value);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 19) === value.slice(0, 19)
+  );
+}
+
+/** Only links the rows of one file: an import gives every row a new id. */
+const FILE_ID = /^[\w-]{1,64}$/;
+
 @ValidatorConstraint({ name: 'isMoment', async: false })
 class IsMomentConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return (
-      typeof value === 'string' &&
-      ISO_MOMENT.test(value) &&
-      !Number.isNaN(Date.parse(value))
+      typeof value === 'string' && ISO_MOMENT.test(value) && isRealMoment(value)
     );
   }
 
@@ -51,8 +60,8 @@ class IsMomentConstraint implements ValidatorConstraintInterface {
 }
 
 class BoardRowDto {
-  @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @ApiProperty()
+  @Matches(FILE_ID)
   id: string;
 
   @ApiProperty({ format: 'date-time' })
@@ -113,13 +122,13 @@ export class BoardTaskDto extends BoardRowDto {
   @MaxLength(20_000)
   description: string;
 
-  @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @ApiProperty()
+  @Matches(FILE_ID)
   stateId: string;
 
-  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   @nullable()
-  @IsUUID()
+  @Matches(FILE_ID)
   assigneeId: string | null;
 
   @ApiProperty({ enum: TaskPriority, enumName: 'TaskPriority' })
@@ -191,4 +200,23 @@ export class BoardFileDto {
   @ValidateNested({ each: true })
   @Type(() => BoardTaskDto)
   tasks: BoardTaskDto[];
+}
+
+/** A board that an import replaced. */
+@ApiSchema({ additionalProperties: false })
+export class BoardBackupDto {
+  @ApiProperty({ format: 'uuid' })
+  id: string;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt: string;
+
+  @ApiProperty({ type: 'integer' })
+  states: number;
+
+  @ApiProperty({ type: 'integer' })
+  assignees: number;
+
+  @ApiProperty({ type: 'integer' })
+  tasks: number;
 }

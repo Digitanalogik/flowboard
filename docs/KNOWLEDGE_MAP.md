@@ -118,7 +118,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 - `DELETE /api/states/:id` takes `moveTasksToStateId` in the body or the query, because some proxies drop `DELETE` bodies. Active tasks without a destination give `409`. An invalid destination, or two that disagree, gives `400`.
 - If only archived tasks remain and no destination is given, they move to the first remaining column.
 
-**The whole board.** `GET /api/board/export` reads everything, also the archive, from one moment. `POST /api/board/import` replaces everything in one transaction, for an `admin` only. Ids and times come from the file, and positions are numbered again. A task that was already there gets a higher `version`, so an open form gets a conflict.
+**The whole board.** `GET /api/board/export` reads everything, also the archive, from one moment. `POST /api/board/import` replaces everything in one transaction, for an `admin` only. It needs the `X-Board-Revision` of the export it replaces, and answers `412` if anything has changed since. Every row gets a new id, so a page that was open before cannot change the new board. The replaced board stays in `board_backups`, which keeps the ten latest, and `POST /api/board/backups/:id/restore` brings one back without a size limit.
 
 **Limits, health and logs**
 
@@ -172,7 +172,7 @@ The controllers and the OpenAPI document at `/api/docs-json` list the routes. `m
 
 **Languages.** Every text goes through `t`, and the build stops at one that `fi.ts` lacks. `tServer` translates the backend's English answers, except field errors. Column names are shared data and stay as they are.
 
-**Manage board.** Before an import the app saves the current board to a file. Without an answer from the server it asks the person to check the board, because the import may be saved.
+**Manage board.** If the board changed after the question, the app asks again. `boardFile.ts` and `board.dto.ts` accept the same files: change them together. Without an answer from the server it asks the person to check the board, because the import may be saved.
 
 **Dialogs.** `Modal` and `ConfirmDialog` share one stack, and only the topmost reacts to Escape and Tab. Closing returns focus to the trigger, or to a fallback region if the trigger is gone.
 

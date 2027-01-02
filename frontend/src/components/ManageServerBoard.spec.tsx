@@ -15,6 +15,8 @@ import { ManageServerBoard } from './ManageServerBoard';
 const calls = vi.hoisted(() => ({
   exportBoard: vi.fn(),
   importBoard: vi.fn(),
+  boardBackups: vi.fn(),
+  restoreBoard: vi.fn(),
 }));
 vi.mock('../api', async importOriginal => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -43,7 +45,6 @@ const board = (name: string): BoardFile => ({
 
 const notify = vi.fn();
 const onClose = vi.fn();
-const saved: string[] = [];
 const show = (canImport = true) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -70,8 +71,10 @@ async function importFile() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  saved.length = 0;
-  calls.exportBoard.mockResolvedValue(board('Current'));
+  calls.boardBackups.mockResolvedValue([]);
+  calls.exportBoard
+    .mockResolvedValue({ board: board('Current'), revision: 'second' })
+    .mockResolvedValueOnce({ board: board('Current'), revision: 'first' });
   vi.stubGlobal(
     'URL',
     Object.assign(URL, {
@@ -79,11 +82,7 @@ beforeEach(() => {
       revokeObjectURL: () => undefined,
     })
   );
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-    this: HTMLAnchorElement
-  ) {
-    saved.push(this.download);
-  });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
 });
 afterEach(() => {
   cleanup();
@@ -91,25 +90,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('saves the current board before it is replaced', async () => {
+it('replaces exactly the board that the question was about', async () => {
   show();
-  calls.importBoard.mockImplementation(async () => {
-    expect(saved).toEqual([expect.stringMatching(/^flowboard-before-import-/)]);
-  });
   await importFile();
-  await waitFor(() => expect(notify).toHaveBeenCalledWith('Board imported.'));
-  expect(calls.importBoard).toHaveBeenCalledWith(board('New'));
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith('The board was replaced.')
+  );
+  expect(calls.importBoard).toHaveBeenCalledWith(board('New'), 'first');
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it('sends nothing when the current board cannot be saved first', async () => {
+it('asks again when somebody changed the board after the question', async () => {
   show();
-  calls.exportBoard
-    .mockResolvedValueOnce(board('Current'))
-    .mockRejectedValueOnce(new ApiError('Too busy', 503));
+  calls.importBoard.mockRejectedValueOnce(new ApiError('Changed', 412));
   await importFile();
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Nothing was imported. Too busy'
+  await screen.findByText('The board has changed. Replace it anyway?');
+  expect(notify).not.toHaveBeenCalled();
+  press('Replace');
+  await waitFor(() => expect(notify).toHaveBeenCalledOnce());
+  expect(calls.importBoard).toHaveBeenLastCalledWith(board('New'), 'second');
+});
+
+it('brings back a board that the server kept', async () => {
+  calls.boardBackups.mockResolvedValue([
+    { id: 'late', createdAt: at, states: 4, assignees: 2, tasks: 7 },
+    { id: 'early', createdAt: at, states: 1, assignees: 0, tasks: 1 },
+  ]);
+  show();
+  fireEvent.change(await screen.findByRole('combobox'), {
+    target: { value: 'early' },
+  });
+  press('Bring back');
+  await screen.findByText(
+    /The earlier board has 1 task, 1 column and 0 people\./
+  );
+  press('Replace');
+  await waitFor(() =>
+    expect(calls.restoreBoard).toHaveBeenCalledWith('early', 'first')
   );
   expect(calls.importBoard).not.toHaveBeenCalled();
 });
@@ -142,6 +159,7 @@ it.each([new ApiError('Lost', 503), new TypeError('Failed to fetch')])(
 it('offers only the export to somebody who is not an admin', async () => {
   show(false);
   expect(screen.queryByRole('button', { name: 'Import JSON' })).toBeNull();
+  expect(calls.boardBackups).not.toHaveBeenCalled();
   press('Export JSON');
   expect(await screen.findByRole('status')).toHaveTextContent(
     /Exported flowboard-\d{4}-\d{2}-\d{2}\.json/

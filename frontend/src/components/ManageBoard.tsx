@@ -1,23 +1,47 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { fromFile, toFile, type BoardRows } from '../boardFile';
+import { ApiError } from '../api';
+import { fromFile, MAX_FILE_BYTES, toFile, type BoardRows } from '../boardFile';
 import { t, tCount } from '../i18n';
 import type { BoardFile } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 
-/** Saves the board as a file on this device and returns the file's name. */
-export function download(board: BoardRows, product: string): string {
+/** Hands the board to the browser as a file. Nobody can tell if it was saved. */
+function download(board: BoardRows, product: string) {
   const { name, text } = toFile(board, product);
-  const address = URL.createObjectURL(
-    new Blob([text], { type: 'application/json' })
-  );
+  const file = new Blob([text], { type: 'application/json' });
+  const address = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = address;
   link.download = name;
   link.click();
   // Later, because a phone can start reading the file after this task.
   setTimeout(() => URL.revokeObjectURL(address), 60_000);
-  return name;
+  return { name, tooLarge: file.size > MAX_FILE_BYTES };
+}
+
+/** The board as it is now. */
+export interface CurrentBoard {
+  board: BoardRows;
+  /** Lets a server see that the board is still this one. */
+  revision: string;
+}
+
+/** A board that waits for a yes. */
+export interface NextBoard {
+  /** For example "The file has 3 tasks, 4 columns and 1 person." */
+  summary: string;
+  /** Puts it in place of the current board, or throws and changes nothing. */
+  replace: (revision: string) => void | Promise<void>;
+}
+
+/** Counts the rows of a board in words. */
+export function amounts(states: number, assignees: number, tasks: number) {
+  return {
+    tasks: tCount(tasks, '{count} task', '{count} tasks'),
+    columns: tCount(states, '{count} column', '{count} columns'),
+    people: tCount(assignees, '{count} person', '{count} people'),
+  };
 }
 
 /** Language, export and import, for a board on a server or in this browser. */
@@ -29,26 +53,29 @@ export function ManageBoard({
   read,
   replace,
   onClose,
-  children,
+  more,
 }: {
   /** The start of the file's name. */
   product: string;
   languageSwitch: ReactNode;
   canImport?: boolean;
-  /** One more sentence in the question before an import. */
+  /** One more sentence in the question before a board is replaced. */
   importNote?: string;
-  read: () => BoardRows | Promise<BoardRows>;
+  read: () => CurrentBoard | Promise<CurrentBoard>;
   /** Puts the file in place of the board, or throws and changes nothing. */
-  replace: (file: BoardFile) => void | Promise<void>;
+  replace: (file: BoardFile, revision: string) => void | Promise<void>;
   onClose: () => void;
-  /** More rows. */
-  children?: ReactNode;
+  /** More rows. `ask` opens the question for a board from another place. */
+  more?: (ask: (next: NextBoard) => void, busy: boolean) => ReactNode;
 }) {
   const picker = useRef<HTMLInputElement>(null);
-  const [incoming, setIncoming] = useState<{
-    file: BoardFile;
-    /** Tasks on the board that the file replaces. */
+  const [question, setQuestion] = useState<{
+    next: NextBoard;
+    /** Tasks on the board that goes away. */
     amount: number;
+    revision: string;
+    /** The board was another one when the person said yes. */
+    again: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean }>();
@@ -68,23 +95,49 @@ export function ManageBoard({
 
   const exportBoard = () =>
     run(async () => {
-      const name = download(await read(), product);
-      setNote({ text: t('Exported {name}.', { name }), failed: false });
+      const { name, tooLarge } = download((await read()).board, product);
+      setNote({
+        text: tooLarge
+          ? t(
+              'Exported {name}. It is larger than 10 MB, so no board can import it.',
+              { name }
+            )
+          : t('Exported {name}.', { name }),
+        failed: tooLarge,
+      });
     }, t('The export failed.'));
+
+  async function ask(next: NextBoard, again = false) {
+    const { board, revision } = await read();
+    setQuestion({ next, amount: board.tasks.length, revision, again });
+  }
 
   const open = (picked: File) =>
     run(async () => {
-      // The server takes 10 MB and a browser keeps about 5, and a video picked
-      // by mistake is larger.
-      if (picked.size > 10_000_000)
+      if (picked.size > MAX_FILE_BYTES)
         throw new Error(t('The file is too large.'));
       const file = fromFile(await picked.text());
-      setIncoming({ file, amount: (await read()).tasks.length });
+      const { states, assignees, tasks } = file;
+      await ask({
+        summary: t(
+          'The file has {tasks}, {columns} and {people}.',
+          amounts(states.length, assignees.length, tasks.length)
+        ),
+        replace: revision => replace(file, revision),
+      });
     }, t('Nothing was imported.'));
 
-  const importBoard = (file: BoardFile) => {
-    setIncoming(null);
-    return run(async () => replace(file), t('Nothing was imported.'));
+  const confirm = (next: NextBoard, revision: string) => {
+    setQuestion(null);
+    return run(async () => {
+      try {
+        await next.replace(revision);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 412) throw error;
+        // Somebody changed the board, so the yes was about another one.
+        await ask(next, true);
+      }
+    }, t('Nothing was imported.'));
   };
 
   return (
@@ -131,7 +184,10 @@ export function ManageBoard({
             />
           </div>
         )}
-        {children}
+        {more?.(
+          next => void run(() => ask(next), t('Nothing was imported.')),
+          busy
+        )}
         {note && (
           <p
             className={note.failed ? 'inline-error' : undefined}
@@ -142,35 +198,36 @@ export function ManageBoard({
         )}
       </div>
       <ConfirmDialog
-        open={incoming !== null}
-        title={t('Replace this board?')}
+        open={question !== null}
+        title={
+          question?.again
+            ? t('The board has changed. Replace it anyway?')
+            : t('Replace this board?')
+        }
         message={
-          incoming ? question(incoming.file, incoming.amount, importNote) : ''
+          question
+            ? [
+                question.next.summary,
+                question.amount
+                  ? t(
+                      'What is on this board now is deleted, also its {tasks}.',
+                      {
+                        tasks: amounts(0, 0, question.amount).tasks,
+                      }
+                    )
+                  : t('What is on this board now is deleted.'),
+                ...(importNote ? [importNote] : []),
+              ].join(' ')
+            : ''
         }
         confirmLabel={t('Replace')}
         cancelLabel={t('Keep this board')}
-        danger={(incoming?.amount ?? 0) > 0}
-        onCancel={() => setIncoming(null)}
-        onConfirm={() => incoming && void importBoard(incoming.file)}
+        danger={(question?.amount ?? 0) > 0}
+        onCancel={() => setQuestion(null)}
+        onConfirm={() =>
+          question && void confirm(question.next, question.revision)
+        }
       />
     </Modal>
   );
-}
-
-function question(file: BoardFile, amount: number, note?: string): string {
-  const tasks = (count: number) =>
-    tCount(count, '{count} task', '{count} tasks');
-  return [
-    t('The file has {tasks}, {columns} and {people}.', {
-      tasks: tasks(file.tasks.length),
-      columns: tCount(file.states.length, '{count} column', '{count} columns'),
-      people: tCount(file.assignees.length, '{count} person', '{count} people'),
-    }),
-    amount
-      ? t('What is on this board now is deleted, also its {tasks}.', {
-          tasks: tasks(amount),
-        })
-      : t('What is on this board now is deleted.'),
-    ...(note ? [note] : []),
-  ].join(' ');
 }

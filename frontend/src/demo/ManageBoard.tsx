@@ -22,7 +22,7 @@ export function ManageBoard({
     <ManageAnyBoard
       product="todoviestin"
       languageSwitch={languageSwitch}
-      read={load}
+      read={() => ({ board: load(), revision: '' })}
       replace={({ states, assignees, tasks }) => {
         try {
           save({
@@ -37,39 +37,42 @@ export function ManageBoard({
         onReplaced();
       }}
       onClose={onClose}
-    >
-      <div>
-        <p>
-          {t(
-            'Deletes every task, also from the archive. Columns and people stay.'
-          )}
-        </p>
-        <button
-          type="button"
-          className="button subtle-danger"
-          disabled={amount === 0}
-          onClick={() => setResetting(true)}
-        >
-          {t('Reset')}
-        </button>
-      </div>
-      <ConfirmDialog
-        open={resetting}
-        title={t('Delete {tasks}?', {
-          tasks: tCount(amount, '{count} task', '{count} tasks'),
-        })}
-        message={t(
-          'The board and the archive become empty. Export the board first if you may need the tasks again.'
-        )}
-        confirmLabel={t('Delete tasks')}
-        cancelLabel={t('Keep my tasks')}
-        danger
-        onCancel={() => setResetting(false)}
-        onConfirm={() => {
-          deleteTasks();
-          onReplaced();
-        }}
-      />
-    </ManageAnyBoard>
+      more={() => (
+        <>
+          <div>
+            <p>
+              {t(
+                'Deletes every task, also from the archive. Columns and people stay.'
+              )}
+            </p>
+            <button
+              type="button"
+              className="button subtle-danger"
+              disabled={amount === 0}
+              onClick={() => setResetting(true)}
+            >
+              {t('Reset')}
+            </button>
+          </div>
+          <ConfirmDialog
+            open={resetting}
+            title={t('Delete {tasks}?', {
+              tasks: tCount(amount, '{count} task', '{count} tasks'),
+            })}
+            message={t(
+              'The board and the archive become empty. Export the board first if you may need the tasks again.'
+            )}
+            confirmLabel={t('Delete tasks')}
+            cancelLabel={t('Keep my tasks')}
+            danger
+            onCancel={() => setResetting(false)}
+            onConfirm={() => {
+              deleteTasks();
+              onReplaced();
+            }}
+          />
+        </>
+      )}
+    />
   );
 }

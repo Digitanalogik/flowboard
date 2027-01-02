@@ -188,6 +188,7 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
     expect(tableNames).not.toContain('workflow_states');
     expect(tableNames).not.toContain('assignees');
     expect(tableNames).not.toContain('tasks');
+    expect(tableNames).not.toContain('board_backups');
 
     const enums: Array<{ typname: string }> = await integrationDataSource.query(
       "SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e'"

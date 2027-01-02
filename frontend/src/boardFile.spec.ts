@@ -151,3 +151,32 @@ it('closes the gaps and drops what it does not know', () => {
   expect(board.tasks[0].position).toBe(0);
   expect(board.tasks[0]).not.toHaveProperty('onclick');
 });
+
+it('reads whatever a server takes', () => {
+  const board = fromFile(
+    edit(rows => {
+      rows.tasks[0].title = '😀'.repeat(110);
+      rows.tasks[1].title = '✔️'.repeat(150);
+      rows.tasks[2].title = ` ${'a'.repeat(200)} `;
+      rows.states[0].color = 'ABCDEF';
+      rows.states[1].color = '#abcd';
+    })
+  );
+  expect(board.tasks.map(task => task.title.length)).toEqual([220, 300, 200]);
+  // CSS needs the "#".
+  expect(board.states[0].color).toBe('#ABCDEF');
+  expect(board.states[1].color).toBe('#abcd');
+});
+
+it.each<[string, string, unknown]>([
+  ['a title of 201 emoji', 'title', '😀'.repeat(201)],
+  ['30 February', 'dueDate', '2027-02-30'],
+  ['30 February as a time', 'createdAt', '2027-02-30T10:00:00.000Z'],
+  ['a day as a time', 'createdAt', '2027-02-28'],
+  ['a local time', 'updatedAt', '2027-02-28T10:00:00'],
+  ['a huge version', 'version', 1_000_000_001],
+])('refuses what a server refuses: %s', (_, field, value) => {
+  expect(() => fromFile(edit(rows => (rows.tasks[0][field] = value)))).toThrow(
+    `tasks[0].${field}`
+  );
+});

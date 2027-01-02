@@ -6,6 +6,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import helmet from 'helmet';
 import { parseAuthMode, parseSessionConfig } from './auth/auth-config';
 import { parseCookies } from './auth/cookies';
+import { BOARD_REVISION_HEADER } from './board/board.controller';
 import {
   attachPrincipal,
   type RequestPrincipal,
@@ -237,7 +238,7 @@ export function configureApp(app: INestApplication) {
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     credentials: false,
     // BL-24: let cross-origin consumers correlate responses with server logs.
-    exposedHeaders: [REQUEST_ID_HEADER],
+    exposedHeaders: [REQUEST_ID_HEADER, BOARD_REVISION_HEADER],
   });
 
   // BL-13 / AUD-13: keep the OpenAPI surface off in production unless an

@@ -43,6 +43,7 @@ describe('the answers of the backend', () => {
     'Conflicting moveTasksToStateId in query and body',
     'Send the body as JSON, with Content-Type: application/json.',
     'Two rows in {max} have the same id',
+    'Export the board first, and send its X-Board-Revision.',
   ];
   const messages = [
     ...backend.matchAll(/new \w+Exception\(\s*(?:'([^']+)'|`([^`]+)`)/g),

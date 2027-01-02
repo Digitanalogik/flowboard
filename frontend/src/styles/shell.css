@@ -155,9 +155,24 @@
   margin-left: 5px;
 }
 
+/* An email is long. The Sign out button has it in its accessible name. */
+.session-identity {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Three buttons, the language and a signed-in name do not fit with labels. */
 @media (max-width: 1180px) {
   .header-actions.is-full .button span {
+    display: none;
+  }
+}
+
+/* Before the header changes to its small form, so the name leaves first. */
+@media (max-width: 960px) {
+  .header-actions .session-identity {
     display: none;
   }
 }
@@ -172,12 +187,6 @@
   }
   .brand div,
   .header-actions .button span {
-    display: none;
-  }
-  /* The signed-in identity is long (an email) and the Sign out button keeps its
-     accessible name through aria-label, so the label text leaves the row
-     instead of pushing the header wider than a 390px phone. */
-  .header-actions .session-identity {
     display: none;
   }
   .app-header nav a {
@@ -214,7 +223,7 @@
     gap: 2px;
   }
   .header-actions .button {
-    padding: 8px 5px;
+    padding: 8px 3px;
   }
   .theme-toggle {
     margin-left: 2px;

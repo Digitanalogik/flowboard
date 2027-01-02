@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { BoardFile } from '../src/types';
+import type { BoardBackup, BoardFile } from '../src/types';
 import { bounds, fixtureTask, states, workspace } from './fixtures';
 
 const file: BoardFile = {
@@ -28,6 +28,14 @@ const exportedTask: BoardFile['tasks'][number] = {
   updatedAt: file.exportedAt,
 };
 
+const backup: BoardBackup = {
+  id: '7d0f1c0e-58a4-4f0e-9d0a-0c5b1d1c7a11',
+  createdAt: file.exportedAt,
+  states: 4,
+  assignees: 2,
+  tasks: 12,
+};
+
 for (const [device, viewport] of [
   ['small phone', { width: 320, height: 568 }],
   ['phone', { width: 390, height: 844 }],
@@ -39,12 +47,18 @@ for (const [device, viewport] of [
     await page.setViewportSize(viewport);
     await workspace(page);
     const sent: unknown[] = [];
+    const revisions: (string | undefined)[] = [];
     await page.route('**/api/board/**', async route => {
-      if (route.request().method() === 'GET')
+      const request = route.request();
+      if (request.url().endsWith('/backups'))
+        return route.fulfill({ json: [backup] });
+      if (request.method() === 'GET')
         return route.fulfill({
+          headers: { 'X-Board-Revision': 'today' },
           json: { ...file, tasks: [exportedTask] },
         });
-      sent.push(route.request().postDataJSON());
+      revisions.push(request.headers()['x-board-revision']);
+      sent.push(request.postDataJSON());
       return route.fulfill({ status: 204 });
     });
     const fits = () =>
@@ -84,13 +98,21 @@ for (const [device, viewport] of [
     const question = page.getByRole('alertdialog');
     await expect(question).toContainText('Taulu vaihtuu kaikilta käyttäjiltä.');
     expect(await fits()).toBe(true);
-    const backup = page.waitForEvent('download');
     await question.getByRole('button', { name: 'Korvaa' }).click();
-    expect((await backup).suggestedFilename()).toContain('before-import');
-    await expect(page.getByText('Taulu tuotu.')).toBeVisible();
+    await expect(page.getByText('Taulu vaihdettu.')).toBeVisible();
     await expect(dialog).toBeHidden();
     const text = await readFile(await exported.path(), 'utf8');
     expect(sent).toEqual([JSON.parse(text)]);
+
+    // The way back.
+    await page.getByRole('button', { name: 'Taulun hallinta' }).click();
+    await expect(dialog.getByRole('combobox')).toHaveValue(backup.id);
+    expect(await fits()).toBe(true);
+    await dialog.getByRole('button', { name: 'Palauta', exact: true }).click();
+    await expect(question).toContainText('Aiemmassa taulussa on 12 tehtävää');
+    await question.getByRole('button', { name: 'Korvaa' }).click();
+    await expect(dialog).toBeHidden();
+    expect(revisions).toEqual(['today', 'today']);
   });
 }
 

@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { InMemorySessionStore } from '../../src/auth/session-store';
+import { BoardService } from '../../src/board/board.service';
 import type { Role } from '../../src/auth/request-principal';
-import type { BoardFileDto } from '../../src/board/board.dto';
+import type { BoardBackupDto, BoardFileDto } from '../../src/board/board.dto';
 import {
   seedAssignee,
   seedTask,
@@ -62,18 +63,62 @@ describe('the board as one file', () => {
   let harness: ResourceHarness;
   const call = <T>(method: string, path: string, body?: unknown) =>
     requestJson<T>(harness.app, method, `/api${path}`, body);
-  const exported = async () => {
-    const { status, body } = await call<BoardFile>('GET', '/board/export');
-    expect(status).toBe(200);
-    return body;
+  const read = async () => {
+    const response = await fetch(
+      `${integrationAppUrl(harness.app)}/api/board/export`
+    );
+    expect(response.status).toBe(200);
+    return {
+      board: (await response.json()) as BoardFile,
+      revision: response.headers.get('x-board-revision') ?? '',
+    };
   };
-  const load = (body: unknown) =>
-    call<ApiErrorBody>('POST', '/board/import', body);
+  const exported = async () => (await read()).board;
+  async function replace(path: string, revision: string, body?: unknown) {
+    const response = await fetch(
+      `${integrationAppUrl(harness.app)}/api/board/${path}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(revision ? { 'x-board-revision': revision } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }
+    );
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: (text ? JSON.parse(text) : {}) as ApiErrorBody,
+    };
+  }
+  /** Replaces the board as it is right now. */
+  const load = async (body: unknown) =>
+    replace('import', (await read()).revision, body);
+  const backups = async () =>
+    (await call<BoardBackupDto[]>('GET', '/board/backups')).body;
   const content = ({ states, assignees, tasks }: BoardFile) => ({
     states,
     assignees,
     tasks,
   });
+  /** An import gives new ids, so this compares what the ids point to. */
+  const meaning = ({ states, assignees, tasks }: BoardFile) => {
+    const column = new Map(states.map(state => [state.id, state.name]));
+    const person = new Map(assignees.map(row => [row.id, row.name]));
+    return {
+      states: states.map(state => ({ ...state, id: '' })),
+      assignees: assignees.map(row => ({ ...row, id: '' })),
+      tasks: tasks
+        .map(({ stateId, assigneeId, ...task }) => ({
+          ...task,
+          id: '',
+          state: column.get(stateId),
+          assignee: assigneeId && person.get(assigneeId),
+        }))
+        .sort((a, b) => (a.title < b.title ? -1 : 1)),
+    };
+  };
 
   beforeEach(async () => {
     harness = await startResourceHarness();
@@ -108,7 +153,7 @@ describe('the board as one file', () => {
       'Only',
     ]);
     expect((await load(before)).status).toBe(204);
-    expect(content(await exported())).toEqual(content(before));
+    expect(meaning(await exported())).toEqual(meaning(before));
   });
 
   it('numbers columns and active cards again, and leaves archived ones', async () => {
@@ -137,27 +182,170 @@ describe('the board as one file', () => {
     ]);
   });
 
-  it('gives a form that was open before the import a conflict', async () => {
-    const [state] = (await call<StateBody[]>('GET', '/states')).body;
+  it('gives every row a new id, so an old page cannot hit the new board', async () => {
+    const [state, other] = (await call<StateBody[]>('GET', '/states')).body;
+    const person = await seedAssignee(harness.app, { name: 'Somebody' });
     const task = await seedTask(harness.app, {
       title: 'Before',
       stateId: state.id,
       priority: 'LOW',
     });
+    const file = await exported();
+    // Twice, and without the task in between, as in the review of PR 89.
+    expect((await load(file)).status).toBe(204);
+    expect((await load({ ...file, tasks: [] })).status).toBe(204);
+    expect((await load(file)).status).toBe(204);
     const before = await exported();
-    await call('PATCH', `/tasks/${task.id}`, { title: 'Edited' });
-    expect((await load(before)).status).toBe(204);
 
-    const stale = await call<ApiErrorBody & { currentTask: TaskBody }>(
-      'PATCH',
-      `/tasks/${task.id}`,
-      { title: 'From the open form', expectedVersion: 2 }
-    );
-    expect(stale.status).toBe(409);
-    expect(stale.body.currentTask).toMatchObject({
+    const old = `/tasks/${task.id}`;
+    const answers = [
+      await call('PATCH', old, { title: 'Old form', expectedVersion: 1 }),
+      await call('PATCH', old, { assigneeId: null }),
+      await call('PATCH', `${old}/move`, { stateId: other.id, targetIndex: 0 }),
+      await call('POST', `${old}/archive`),
+      await call('POST', `${old}/restore`),
+      await call('DELETE', old),
+      await call('DELETE', `/assignees/${person.id}`),
+      await call('PATCH', `/assignees/${person.id}`, { name: 'Old' }),
+      await call('DELETE', `/states/${state.id}`, {
+        moveTasksToStateId: other.id,
+      }),
+      await call('PATCH', `/states/${state.id}`, { name: 'Old' }),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 404));
+    const invalid = [
+      await call('POST', '/tasks', {
+        title: 'New',
+        stateId: state.id,
+        priority: 'LOW',
+      }),
+      await call('PATCH', '/states/reorder', {
+        stateIds: [other.id, state.id],
+      }),
+    ];
+    expect(invalid.map(({ status }) => status)).toEqual([400, 400]);
+    expect(content(await exported())).toEqual(content(before));
+  });
+
+  it.each<[string, () => Promise<{ status: number }>]>([
+    [
+      'an edited task',
+      async () => {
+        const [task] = (await call<TaskBody[]>('GET', '/tasks')).body;
+        return call('PATCH', `/tasks/${task.id}`, { title: 'Edited' });
+      },
+    ],
+    [
+      'a moved task',
+      async () => {
+        const [task] = (await call<TaskBody[]>('GET', '/tasks')).body;
+        const states = (await call<StateBody[]>('GET', '/states')).body;
+        return call('PATCH', `/tasks/${task.id}/move`, {
+          stateId: states[2].id,
+          targetIndex: 0,
+        });
+      },
+    ],
+    ['a new person', () => call('POST', '/assignees', { name: 'New' })],
+    [
+      'a new column',
+      () => call('POST', '/states', { name: 'New', color: '#ffffff' }),
+    ],
+  ])('asks again when the board got %s after the question', async (_, edit) => {
+    const [state] = (await call<StateBody[]>('GET', '/states')).body;
+    await seedTask(harness.app, {
       title: 'Before',
-      version: 3,
+      stateId: state.id,
+      priority: 'LOW',
     });
+    const { revision } = await read();
+    expect((await edit()).status).toBeLessThan(300);
+    const after = await exported();
+    expect((await replace('import', revision, file())).status).toBe(412);
+    expect((await replace('import', '', file())).status).toBe(428);
+    expect(content(await exported())).toEqual(content(after));
+    expect(await backups()).toEqual([]);
+  });
+
+  it('loses no edit that races with an import', async () => {
+    const [state] = (await call<StateBody[]>('GET', '/states')).body;
+    const task = await seedTask(harness.app, {
+      title: 'Start',
+      stateId: state.id,
+      priority: 'LOW',
+    });
+    const { revision } = await read();
+    const edits = Array.from({ length: 8 }, (_, n) => async () => {
+      const title = `Edit ${n}`;
+      const answer = await call('PATCH', `/tasks/${task.id}`, { title });
+      return answer.status === 200;
+    });
+    const people = Array.from({ length: 8 }, (_, n) => async () => {
+      await call('POST', '/assignees', { name: `Person ${n}` });
+    });
+    const [imported, edited] = await Promise.all([
+      replace('import', revision, file()),
+      Promise.all(edits.map(edit => edit())),
+      Promise.all(people.map(add => add())),
+    ]);
+    if (imported.status === 204) {
+      // The import was first, so no edit was accepted.
+      expect(edited).not.toContain(true);
+      // A person is on the new board, or else in the copy.
+      expect(await backups()).toHaveLength(1);
+      const [{ board }] = await harness.query<{ board: BoardFile }>(
+        `SELECT "board" FROM "board_backups"`
+      );
+      const names = [...board.assignees, ...(await exported()).assignees];
+      expect(names).toHaveLength(8);
+    } else {
+      expect(imported.status).toBe(412);
+      expect((await exported()).tasks).toHaveLength(1);
+    }
+  });
+
+  it('keeps the replaced board and brings it back, whatever it holds', async () => {
+    const person = await seedAssignee(harness.app, {
+      name: 'Väinö',
+      // The API takes a colour without its "#".
+      avatarColor: 'abcdef',
+    });
+    const [state] = (await call<StateBody[]>('GET', '/states')).body;
+    for (const title of ['😀'.repeat(110), 'Archived'])
+      await seedTask(harness.app, {
+        title,
+        description: 'Rivi 1\nRivi 2 "lainaus"',
+        stateId: state.id,
+        assigneeId: person.id,
+        priority: 'HIGH',
+      });
+    const last = (await call<TaskBody[]>('GET', '/tasks')).body[1];
+    await call('POST', `/tasks/${last.id}/archive`);
+    const before = await exported();
+
+    expect((await load(file())).status).toBe(204);
+    const [backup] = await backups();
+    expect(backup).toMatchObject({ states: 4, assignees: 1, tasks: 2 });
+    const stale = await replace(`backups/${backup.id}/restore`, 'old');
+    expect(stale.status).toBe(412);
+
+    const restore = async (id: string) =>
+      replace(`backups/${id}/restore`, (await read()).revision);
+    expect((await restore(randomUUID())).status).toBe(404);
+    expect((await restore(backup.id)).status).toBe(204);
+    expect(meaning(await exported())).toEqual(meaning(before));
+    // The restore can be taken back as well.
+    expect((await backups()).map(({ tasks }) => tasks)).toEqual([0, 2]);
+  });
+
+  it('keeps the ten latest boards', async () => {
+    for (let n = 1; n <= 12; n++) {
+      const states = Array.from({ length: n }, (_, i) => column(`C${i}`, i));
+      expect((await load(file({ states }))).status).toBe(204);
+    }
+    expect((await backups()).map(({ states }) => states)).toEqual([
+      11, 10, 9, 8, 7, 6, 5, 4, 3, 2,
+    ]);
   });
 
   it('refuses a file with a fault and keeps the board', async () => {
@@ -178,7 +366,8 @@ describe('the board as one file', () => {
       ['a time of no use', withTask({ createdAt: '2027-W01' }), 'createdAt'],
       ['year zero', withTask({ createdAt: `0000${moment.slice(4)}` }), 'creat'],
       ['a huge version', withTask({ version: 2 ** 31 - 1 }), 'version'],
-      ['an id that is no UUID', withTask({ id: 'a' }), 'id'],
+      ['30 February', withTask({ createdAt: '2027-02-30T10:00:00Z' }), 'creat'],
+      ['an id with a space', withTask({ id: 'a b' }), 'id'],
       ['a NUL character', withTask({ title: 'a\0b' }), 'cannot store'],
       ['an unknown column', withTask({ stateId: randomUUID() }), 'state'],
       ['an unknown person', withTask({ assigneeId: randomUUID() }), 'Assignee'],
@@ -220,6 +409,7 @@ describe('the board as one file', () => {
     );
     expect(status).toBe(400);
     expect(content(await exported())).toEqual(content(before));
+    expect(await backups()).toEqual([]);
   });
 
   it('stays whole while other people write', async () => {
@@ -229,18 +419,22 @@ describe('the board as one file', () => {
       tasks: Array.from({ length: 30 }, (_, n) => card(only.id, `T${n}`, n)),
     });
     expect((await load(board)).status).toBe(204);
+    const now = await read();
+    const [nowOnly, nowOther] = now.board.states;
     const answers = await Promise.all([
-      ...Array.from({ length: 3 }, () => load(board)),
-      ...board.tasks.slice(0, 12).map((task, n) =>
+      ...Array.from({ length: 3 }, () =>
+        replace('import', now.revision, board)
+      ),
+      ...now.board.tasks.slice(0, 12).map((task, n) =>
         call('PATCH', `/tasks/${task.id}/move`, {
-          stateId: n % 2 ? other.id : only.id,
+          stateId: n % 2 ? nowOther.id : nowOnly.id,
           targetIndex: 0,
         })
       ),
       ...Array.from({ length: 6 }, (_, n) =>
         call('POST', '/tasks', {
           title: `New ${n}`,
-          stateId: other.id,
+          stateId: nowOther.id,
           priority: 'LOW',
         })
       ),
@@ -248,7 +442,10 @@ describe('the board as one file', () => {
       call('POST', '/assignees', { name: 'Somebody' }),
     ]);
     expect(answers.filter(({ status }) => status >= 500)).toEqual([]);
-    expect(answers.some(({ status }) => status === 204)).toBe(true);
+    // One import at the most: the others were asked about another board.
+    expect(answers.filter(({ status }) => status === 204).length).toBeLessThan(
+      2
+    );
     const gaps = await harness.query(
       `SELECT "state_id" FROM "tasks" WHERE "archived_at" IS NULL
        GROUP BY "state_id"
@@ -271,6 +468,12 @@ describe('the board as one file', () => {
     // Nginx gives up after 30 s.
     expect(Date.now() - started).toBeLessThan(15_000);
     expect((await exported()).tasks).toHaveLength(10_000);
+    // The way back has no limit for a file.
+    expect((await load(file())).status).toBe(204);
+    const [{ id }] = await backups();
+    const { revision } = await read();
+    expect((await replace(`backups/${id}/restore`, revision)).status).toBe(204);
+    expect((await exported()).tasks).toHaveLength(10_000);
 
     expect((await call('POST', '/tasks', big)).status).toBe(413);
     expect(
@@ -292,7 +495,11 @@ describe('the board as one file, with sign-in on', () => {
     else process.env.AUTH_MODE = previous;
   });
 
-  async function send(roles: Role[] | null, body?: unknown): Promise<number> {
+  async function send(
+    roles: Role[] | null,
+    body?: unknown,
+    path = body === undefined ? 'export' : 'import'
+  ): Promise<number> {
     const headers: Record<string, string> = {};
     if (roles) {
       const store = harness.app.get(InMemorySessionStore, { strict: false });
@@ -307,9 +514,14 @@ describe('the board as one file, with sign-in on', () => {
       headers.cookie = `fb_session=${id}; fb_csrf=${store.getSession(id)?.csrfToken}`;
       headers['x-csrf-token'] = store.getSession(id)?.csrfToken ?? '';
     }
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      headers['x-board-revision'] = (
+        await harness.app.get(BoardService).export()
+      ).revision;
+    }
     const response = await fetch(
-      `${integrationAppUrl(harness.app)}/api/board/${body === undefined ? 'export' : 'import'}`,
+      `${integrationAppUrl(harness.app)}/api/board/${path}`,
       {
         method: body === undefined ? 'GET' : 'POST',
         headers,
@@ -327,6 +539,19 @@ describe('the board as one file, with sign-in on', () => {
     expect(await send(['viewer'], file())).toBe(403);
     expect(await send(['viewer', 'member'], file())).toBe(403);
     expect(await send(['viewer', 'member', 'admin'], file())).toBe(204);
+  });
+
+  it('shows and restores the replaced boards only to an admin', async () => {
+    const admin: Role[] = ['viewer', 'member', 'admin'];
+    expect(await send(admin, file())).toBe(204);
+    const [{ id }] = await harness.app.get(BoardService).backups();
+    const restore = `backups/${id}/restore`;
+    expect(await send(null, undefined, 'backups')).toBe(401);
+    expect(await send(['viewer', 'member'], undefined, 'backups')).toBe(403);
+    expect(await send(admin, undefined, 'backups')).toBe(200);
+    expect(await send(null, {}, restore)).toBe(401);
+    expect(await send(['viewer', 'member'], {}, restore)).toBe(403);
+    expect(await send(admin, {}, restore)).toBe(204);
   });
 
   it('reads a large body only from an admin', async () => {

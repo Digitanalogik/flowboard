@@ -103,6 +103,8 @@ const operations = [
   ['delete', 'tasks/{id}', 204],
   ['get', 'board/export', 200, 'BoardFileDto'],
   ['post', 'board/import', 204, null, 'BoardFileDto'],
+  ['get', 'board/backups', 200, 'BoardBackupDto[]'],
+  ['post', 'board/backups/{id}/restore', 204],
 ];
 
 // BL-49 auth session operations: the browser handshake redirects (302) and the
@@ -131,7 +133,7 @@ function checkBody(body, name, label) {
   assert.ok(Object.keys(component?.properties ?? {}).length, name);
 }
 
-test('OpenAPI 3.1 covers all 22 resource operations, request bodies and statuses', () => {
+test('OpenAPI 3.1 covers all 24 resource operations, request bodies and statuses', () => {
   assert.match(document.openapi, /^3\.1\.\d+$/);
   const methods = Object.values(document.paths).flatMap(path =>
     Object.keys(path)
@@ -175,6 +177,17 @@ test('OpenAPI 3.1 covers all 22 resource operations, request bodies and statuses
               },
             ]
           : [];
+      const headers = path.startsWith('board/')
+        ? [
+            {
+              name: 'X-Board-Revision',
+              in: 'header',
+              description: 'From the export of the board that this replaces',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ]
+        : [];
       assert.deepEqual(
         parameters,
         [
@@ -185,6 +198,7 @@ test('OpenAPI 3.1 covers all 22 resource operations, request bodies and statuses
             schema: { type: 'string', format: 'uuid' },
           },
           ...queryParameters,
+          ...headers,
         ],
         label
       );
@@ -341,6 +355,7 @@ const contracts = {
   BoardStateDto: 'UI.WorkflowState',
   BoardAssigneeDto: 'UI.Assignee',
   BoardTaskDto: 'UI.BoardTask',
+  BoardBackupDto: 'UI.BoardBackup',
 };
 
 test('DTOs match frontend/src/types.ts including optional keys, nulls and enums', () => {

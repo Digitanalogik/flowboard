@@ -99,6 +99,15 @@ export interface Filters {
   priority: string;
 }
 
+/** A board that an import replaced. The server keeps the latest ones. */
+export interface BoardBackup {
+  id: string;
+  createdAt: string;
+  states: number;
+  assignees: number;
+  tasks: number;
+}
+
 export type AuthMode = 'disabled_trusted_lan' | 'enforced';
 export type Role = 'viewer' | 'member' | 'admin';
 
