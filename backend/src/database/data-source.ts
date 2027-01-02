@@ -5,8 +5,6 @@ import type { DataSourceOptions } from 'typeorm';
 import { Assignee, Task, WorkflowState } from './entities';
 import { TimeoutDroppingClient } from './pg-client';
 import { InitialSchema1710000000000 } from './migrations/1710000000000-InitialSchema';
-import { ActivePositionMetadata1710000001000 } from './migrations/1710000001000-ActivePositionMetadata';
-import { BoardBackups1710000002000 } from './migrations/1710000002000-BoardBackups';
 
 /**
  * Database TLS posture (BL-12, AUD-14): `DB_SSL=true` verifies the server
@@ -101,11 +99,7 @@ export const AppDataSource = new DataSource({
   database: connection.database,
   ssl: connection.ssl,
   entities: [WorkflowState, Assignee, Task],
-  migrations: [
-    InitialSchema1710000000000,
-    ActivePositionMetadata1710000001000,
-    BoardBackups1710000002000,
-  ],
+  migrations: [InitialSchema1710000000000],
   synchronize: false,
   migrationsRun: false,
   logging: process.env.DB_LOGGING === 'true',

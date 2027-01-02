@@ -162,22 +162,19 @@ describe('PostgreSQL 19 integration harness (BL-09)', () => {
     const applied: Array<{ name: string }> = await integrationDataSource.query(
       'SELECT name FROM migrations ORDER BY id DESC'
     );
-    expect(applied.map(row => row.name)).toContain(
-      'ActivePositionMetadata1710000001000'
-    );
+    expect(applied.map(row => row.name)).toEqual([
+      'InitialSchema1710000000000',
+    ]);
 
-    for (const { name } of applied) {
+    for (let i = 0; i < applied.length; i++) {
       await integrationDataSource.undoLastMigration();
-      if (name === 'ActivePositionMetadata1710000001000') {
-        // The next undo can recreate the empty relation before baseline down().
-        expect(
-          await integrationDataSource.query(
-            "SELECT to_regclass('public.typeorm_metadata') AS metadata"
-          )
-        ).toEqual([{ metadata: null }]);
-        await expectSeedStates();
-      }
     }
+    // The squashed baseline down() removes the typeorm_metadata entry too.
+    expect(
+      await integrationDataSource.query(
+        "SELECT to_regclass('public.typeorm_metadata') AS metadata"
+      )
+    ).toEqual([{ metadata: null }]);
     expect(await integrationDataSource.showMigrations()).toBe(true);
 
     const tables: Array<{ table_name: string }> =

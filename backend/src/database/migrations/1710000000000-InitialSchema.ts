@@ -1,11 +1,13 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Single fresh-baseline schema (BL-33): no legacy installation exists, so
- * ordering constraints, `version`, and the `active_position` generated
- * column ship inline in the initial CREATE TABLE instead of a second
- * migration, and the redundant `pgcrypto` extension is gone (native
- * `gen_random_uuid()` is PostgreSQL 13+).
+ * The single squashed baseline for the 0-day prototype: no external
+ * installation exists, so ordering constraints, `version`, the
+ * `active_position` generated column, its `typeorm_metadata` row and the
+ * `board_backups` table all ship here instead of separate migrations, and
+ * the redundant `pgcrypto` extension is gone (native `gen_random_uuid()`
+ * is PostgreSQL 13+). Keep it one migration until the first official
+ * external release.
  */
 export class InitialSchema1710000000000 implements MigrationInterface {
   name = 'InitialSchema1710000000000';
@@ -81,12 +83,59 @@ export class InitialSchema1710000000000 implements MigrationInterface {
         ('Testing', '#a855f7', 2, false),
         ('Done', '#22c55e', 3, true)
     `);
+    // The boards that an import replaced, so that an admin can bring one
+    // back. `number` is their order, because a clock can be set back.
+    await queryRunner.query(`
+      CREATE TABLE "board_backups" (
+        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        "number" bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+        "created_at" timestamptz NOT NULL DEFAULT clock_timestamp(),
+        "states" integer NOT NULL,
+        "assignees" integer NOT NULL,
+        "tasks" integer NOT NULL,
+        "board" json NOT NULL
+      )
+    `);
+    // TypeORM 1.1 can create this table before running pending migrations.
+    await queryRunner.query(`
+      CREATE TABLE IF NOT EXISTS "typeorm_metadata" (
+        "type" varchar NOT NULL,
+        "database" varchar,
+        "schema" varchar,
+        "table" varchar,
+        "name" varchar,
+        "value" text
+      )
+    `);
+    // The PostgreSQL driver compares the original expression text from this
+    // row. PostgreSQL's own deparsed expression includes an implicit ELSE.
+    await queryRunner.query(`
+      INSERT INTO "typeorm_metadata" ("type", "database", "schema", "table", "name", "value")
+      VALUES ('GENERATED_COLUMN', current_database(), current_schema(), 'tasks',
+              'active_position', 'CASE WHEN "archived_at" IS NULL THEN "position" END')
+    `);
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query('DROP TABLE IF EXISTS "board_backups"');
     await queryRunner.query('DROP TABLE IF EXISTS "tasks"');
     await queryRunner.query('DROP TABLE IF EXISTS "assignees"');
     await queryRunner.query('DROP TABLE IF EXISTS "workflow_states"');
     await queryRunner.query('DROP TYPE IF EXISTS "task_priority_enum"');
+    await queryRunner.query(`
+      DELETE FROM "typeorm_metadata"
+      WHERE "type" = 'GENERATED_COLUMN' AND "database" = current_database()
+        AND "schema" = current_schema() AND "table" = 'tasks'
+        AND "name" = 'active_position'
+    `);
+    // Preserve unrelated metadata if other objects share the table.
+    await queryRunner.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM "typeorm_metadata") THEN
+          DROP TABLE "typeorm_metadata";
+        END IF;
+      END $$
+    `);
   }
 }

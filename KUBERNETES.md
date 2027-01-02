@@ -247,7 +247,7 @@ Keep the `database-backup-export` label. It is what stops this pod from reaching
 
 ### Restore
 
-**A restore replaces everything in the database.** Put the archive in a folder you can write to, stop the backend, and check that its pods are gone:
+**A restore replaces everything in the database, and only into a clean target database.** `--clean` drops only objects listed in the archive, so objects a newer schema added would survive. Use a fresh database or volume. Put the archive in a folder you can write to, stop the backend, and check that its pods are gone:
 
 ```bash
 kubectl -n flowboard scale deployment/flowboard-backend --replicas=0
@@ -280,14 +280,7 @@ Prepare the release in a pull request:
 1. Change the version everywhere it is pinned: both `package.json` files and their lockfiles, `compose.yaml`, both deployments in `kubernetes/base`, `newTag` in both overlays, `README.md`, and `TAG` in this file.
 2. Describe the changes in `CHANGELOG.md`.
 3. Run `node scripts/check-doc-facts.mjs --write` and `node scripts/check-doc-facts.mjs --write-release`. Then `make docs-check` names any version you missed.
-4. Try the candidate: the integration tests, `make e2e`, and the [container check](docs/KNOWLEDGE_MAP.md#container-check), which starts from an empty database. To prove that you can go back, add two lines to that check, just before `down --volumes`. They start the previous release on the same data and test it:
-
-   ```bash
-   IMAGE_TAG=<previous version> docker compose --env-file .env.example up -d --no-build --wait
-   ./kubernetes/scripts/smoke-test.sh "$CORS_ORIGINS"
-   ```
-
-   Keep `--no-build`. Without it, Compose builds a missing image from the new code and gives it the old version's name.
+4. Try the candidate: the integration tests, `make e2e`, and the [container check](docs/KNOWLEDGE_MAP.md#container-check), which starts from an empty database. There is no previous-release compatibility proof until the first official external release: migrations stay squashed to a single baseline, so take a backup before upgrading and restore into a clean database if you must go back.
 5. Hand it over for [review](docs/REVIEW.md), and merge it.
 6. Wait until CI on `main` is green, and only then create the tag and the GitHub release. A tag can never be changed.
 
@@ -309,7 +302,7 @@ kubectl -n flowboard rollout status deployment/flowboard-backend --timeout=5m
 kubectl -n flowboard rollout status deployment/flowboard-frontend --timeout=5m
 ```
 
-Each release must run on the next release's database schema, so the data can normally stay. If it cannot, [restore](#restore) the backup taken before the upgrade.
+Until the first official external release, an older prototype image is not guaranteed to run on a newer schema. Take a backup before upgrading, and if you roll back, [restore](#restore) that backup into a clean database (a fresh volume), not onto the upgraded one.
 
 ### Stop without losing data
 

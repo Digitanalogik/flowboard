@@ -50,7 +50,7 @@ Ask the user before changing any of these.
 
 **Database**
 
-- `synchronize` stays off. A schema change is a committed migration registered in `backend/src/database/data-source.ts`, and the previous release must still run on the new schema.
+- `synchronize` stays off. Back up before upgrading; migrations stay squashed to a single baseline until the first official external release, and backups restore into a clean database.
 - Never `repository.save()` a loaded entity for a partial update. Its relation objects undo changed foreign keys, and its stale fields overwrite other people's edits. Run a targeted `UPDATE` of the changed columns in a transaction, then read the row again.
 - Positions run from 0 without gaps in each column. Lock the affected `workflow_states` rows in ascending UUID order before reading counts or positions: `FOR NO KEY UPDATE` for task writes, `FOR UPDATE` for changes to the columns themselves. Keep the database constraints that reject negative and duplicate positions.
 - Renumber with one parameterised bulk `UPDATE` that leaves the neighbours' `version` and `updated_at` alone. `tasks.position` stays `NOT NULL`, also on archived rows.
@@ -87,7 +87,7 @@ Ask the user before changing any of these.
 
 ## Working
 
-1. Work in your own worktree on `ws/bl<nn>-<slug>`, never in the primary checkout. Run `npm ci` there instead of linking `node_modules`. Edit only the paths in the item's spec. Only one branch at a time may add a migration.
+1. Work in your own worktree on `ws/bl<nn>-<slug>`, never in the primary checkout. Run `npm ci` there. Edit only the paths in the item's spec. Only one branch at a time may add a migration.
 2. Strict TypeScript, no `any`, no `!`. Prettier and ESLint decide the rest. Colours come from the CSS custom properties, and motion respects `prefers-reduced-motion`. Code, UI and docs are in English. Commit messages may be Finnish.
 3. Keep the docs true in the same PR. Describe what the code does now, and do not cite delivered items or type counts. Move your row to `docs/DELIVERED.md` and delete its spec.
 4. Report what you ran and what it showed. Say which tests used mocks or stubbed HTTP, and what you skipped.

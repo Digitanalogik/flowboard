@@ -87,7 +87,8 @@ snapshot() { # container
   psql_admin "$container" -tA \
     -c "SELECT 'workflow_states:'||count(*)||':'||coalesce(md5(string_agg(t::text,'|' ORDER BY t::text)),'') FROM (SELECT * FROM workflow_states) t" \
     -c "SELECT 'assignees:'||count(*)||':'||coalesce(md5(string_agg(t::text,'|' ORDER BY t::text)),'') FROM (SELECT * FROM assignees) t" \
-    -c "SELECT 'tasks:'||count(*)||':'||coalesce(md5(string_agg(t::text,'|' ORDER BY t::text)),'') FROM (SELECT * FROM tasks) t"
+    -c "SELECT 'tasks:'||count(*)||':'||coalesce(md5(string_agg(t::text,'|' ORDER BY t::text)),'') FROM (SELECT * FROM tasks) t" \
+    -c "SELECT 'board_backups:'||count(*)||':'||coalesce(md5(string_agg(t::text,'|' ORDER BY t::text)),'') FROM (SELECT * FROM board_backups) t"
 }
 migrate_as_app() { # port
   local port="$1"
